@@ -47,7 +47,7 @@ export async function logAuditEvent(
 
 export async function logAuthAuditEvent(
   userIdentifier: string, // Email or UID
-  action: 'Conta criada' | 'Conta ativada' | 'Primeiro Login' | 'Login Google' | 'Senha criada' | 'Senha alterada' | 'Logout' | 'Reset solicitado' | 'Reset concluído',
+  action: 'Conta criada' | 'Conta ativada' | 'Primeiro Login' | 'Login Google' | 'Acesso Conta Demonstração' | 'Senha criada' | 'Senha alterada' | 'Logout' | 'Reset solicitado' | 'Reset concluído',
   details?: any
 ): Promise<void> {
   if (!db) {

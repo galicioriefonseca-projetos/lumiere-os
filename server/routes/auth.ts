@@ -1,7 +1,15 @@
 import { Router } from "express";
+import { z } from "zod";
 import { env } from "../config/env.js";
-import { getAdminAuth, getAdminDb } from "../firebaseAdmin.js";
+import { getAdminAuth, getAdminDb, isFirebaseAdminCredentialError } from "../firebaseAdmin.js";
 import { authLimiter } from "../middleware/rateLimiter.js";
+import { verifyIdToken } from "../shared/auth.js";
+import {
+  DEMO_DISPLAY_NAME,
+  DEMO_SALON_ID,
+  isDemoEmail,
+  provisionDemoLoginSession,
+} from "../services/demoAccountService.js";
 
 const router = Router();
 
@@ -520,18 +528,18 @@ async function resolveMembershipAndRepairUser(params: {
   }
 
   // 7. Verificar se é o usuário Demo
-  const demoEmail = process.env.VITE_DEMO_USER_EMAIL || "leandropfonseca20@gmail.com";
-  if (cleanEmail && cleanEmail === demoEmail.toLowerCase()) {
-    const demoSalonId = "tutorial_lumiere_studio";
-    const demoSalonSnap = await adminDb.collection("salons").doc(demoSalonId).get();
+  const envDemoEmail = (process.env.VITE_DEMO_USER_EMAIL || "").trim().toLowerCase();
+  if (cleanEmail && (isDemoEmail(cleanEmail) || (envDemoEmail && cleanEmail === envDemoEmail))) {
+    const demoSalonSnap = await adminDb.collection("salons").doc(DEMO_SALON_ID).get();
     const demoProfile = {
       id: uid,
-      fullName: displayName || "Administrador de Demonstração",
+      fullName: displayName || DEMO_DISPLAY_NAME,
       email: cleanEmail,
       phone: phone || "",
       role: "owner",
-      salonId: demoSalonId,
+      salonId: DEMO_SALON_ID,
       isActive: true,
+      isDemoUser: true,
       createdAt: now,
       updatedAt: now,
     };
@@ -540,7 +548,7 @@ async function resolveMembershipAndRepairUser(params: {
       found: true,
       status: "synced",
       role: "owner",
-      salonId: demoSalonId,
+      salonId: DEMO_SALON_ID,
       salonData: demoSalonSnap.exists ? { id: demoSalonSnap.id, ...demoSalonSnap.data() } : null,
       user: demoProfile,
     };
@@ -938,6 +946,84 @@ router.post("/sync-google-account", async (req, res) => {
   } catch (err: any) {
     console.error("[SyncGoogleAccount] Erro ao sincronizar conta Google:", err);
     return res.status(500).json({ error: err?.message || "Erro interno na sincronização da conta Google." });
+  }
+});
+
+const demoLoginRequestSchema = z.object({
+  source: z.enum(["login", "landing", "tour"]).optional(),
+});
+
+router.post("/demo-login", authLimiter, async (req, res) => {
+  const parsed = demoLoginRequestSchema.safeParse(req.body || {});
+  if (!parsed.success) {
+    return res.status(400).json({ ok: false, error: "Parâmetros inválidos para acesso demonstração." });
+  }
+
+  try {
+    const session = await provisionDemoLoginSession();
+    return res.status(200).json({
+      ok: true,
+      ...session,
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Não foi possível iniciar a conta demonstração.";
+    console.error("[DemoLogin] Erro ao provisionar sessão demo:", err);
+    return res.status(500).json({
+      ok: false,
+      error: message,
+    });
+  }
+});
+
+const demoResetRequestSchema = z.object({
+  salonId: z.literal(DEMO_SALON_ID),
+});
+
+router.post("/demo-reset", authLimiter, async (req, res) => {
+  const parsed = demoResetRequestSchema.safeParse(req.body || {});
+  if (!parsed.success) {
+    return res.status(400).json({ ok: false, error: "Somente a conta demonstração pode ser restaurada." });
+  }
+
+  try {
+    const decoded = await verifyIdToken(req);
+    const email = String(decoded.email || "").trim().toLowerCase();
+    const isAllowed = isDemoEmail(email) || decoded.is_demo === true;
+
+    if (!isAllowed) {
+      const adminDb = getAdminDb();
+      const userSnap = await adminDb.collection("users").doc(decoded.uid).get();
+      const uData = userSnap.data();
+      const isPlatform = uData?.role === "platform_admin" || decoded.role === "platform_admin";
+      if (!isPlatform && uData?.salonId !== DEMO_SALON_ID) {
+        return res.status(403).json({ ok: false, error: "Acesso restrito ao ambiente de demonstração." });
+      }
+    }
+
+    const adminDb = getAdminDb();
+    await adminDb.collection("salons").doc(DEMO_SALON_ID).set(
+      {
+        demoSeedVersion: 0,
+        updatedAt: Date.now(),
+      },
+      { merge: true }
+    );
+
+    return res.status(200).json({
+      ok: true,
+      salonId: DEMO_SALON_ID,
+      clientReseedRequired: true,
+    });
+  } catch (err: unknown) {
+    if (isFirebaseAdminCredentialError(err)) {
+      return res.status(200).json({
+        ok: true,
+        salonId: DEMO_SALON_ID,
+        clientReseedRequired: true,
+      });
+    }
+    const message = err instanceof Error ? err.message : "Falha ao validar reinício da conta demo.";
+    return res.status(401).json({ ok: false, error: message });
   }
 });
 

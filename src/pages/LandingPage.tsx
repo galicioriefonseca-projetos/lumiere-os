@@ -32,12 +32,14 @@ import {
   PieChart,
   CheckCircle2,
   Clock,
-  Laptop
+  Laptop,
+  Play
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import PWAInstallButton from '../components/PWAInstallButton';
 import { LumiMascotAvatar } from '../components/lumi/LumiMascotAvatar';
 import { useAuth } from '../contexts/AuthContext';
+import { DEMO_SALON_ID, isDemoEmailAddress } from '../lib/seedTutorialSalon';
 
 type BillingCycle = 'MONTHLY' | 'SEMIANNUALLY' | 'YEARLY';
 type Plan = { 
@@ -265,13 +267,15 @@ const faqs = [
 
 export default function LandingPage() {
   const navigate = useNavigate();
-  const { currentUser, userData, isPlatformAdmin, loading: authLoading } = useAuth();
+  const { currentUser, userData, isPlatformAdmin, signInAsDemo, loading: authLoading } = useAuth();
   const [cycle, setCycle] = useState<BillingCycle>('MONTHLY');
   const [mobileOpen, setMobileOpen] = useState(false);
   const [activeSegmentTab, setActiveSegmentTab] = useState(0);
   const [selectedLumiInsight, setSelectedLumiInsight] = useState<number>(0);
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(null);
   const [contactModalOpen, setContactModalOpen] = useState(false);
+  const [demoLoading, setDemoLoading] = useState(false);
+  const [demoError, setDemoError] = useState<string | null>(null);
 
   // Redirect PWA app launches seamlessly to user panel or login
   useEffect(() => {
@@ -330,6 +334,31 @@ export default function LandingPage() {
   const openWhatsAppContact = () => {
     const text = encodeURIComponent('Olá! Gostaria de conversar com a equipe do LumièreOS sobre a gestão da minha empresa e equipe.');
     window.open(`https://wa.me/5517996140963?text=${text}`, '_blank');
+  };
+
+  const handleExploreDemo = async () => {
+    if (demoLoading) return;
+    const isRealActiveUser = Boolean(
+      currentUser &&
+      userData &&
+      !isDemoEmailAddress(currentUser.email) &&
+      userData.salonId !== DEMO_SALON_ID
+    );
+    if (isRealActiveUser) {
+      navigate('/login?demo=1');
+      return;
+    }
+    setDemoLoading(true);
+    setDemoError(null);
+    try {
+      await signInAsDemo('landing');
+      navigate('/dashboard');
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Não foi possível abrir a conta demonstração agora.';
+      setDemoError(message);
+    } finally {
+      setDemoLoading(false);
+    }
   };
 
   const activeInsight = lumiInsightsDemo[selectedLumiInsight] || lumiInsightsDemo[0];
@@ -438,14 +467,29 @@ export default function LandingPage() {
               Substitua planilhas fragmentadas e cálculos manuais por uma plataforma executiva completa. Fluxo de caixa, DRE gerencial, comissões automáticas, metas de equipe e Inteligência Artificial no mesmo lugar.
             </motion.p>
 
-            <div className="mt-9 flex flex-col justify-center gap-3 sm:flex-row">
-              <Button onClick={() => go('planos')} className="h-14 rounded-xl bg-[#171717] px-8 text-sm font-semibold text-white shadow-lg shadow-black/10 hover:bg-[#2B2B2B]">
+            <div className="mt-9 flex flex-col justify-center gap-3 sm:flex-row sm:flex-wrap">
+              <Button onClick={() => go('planos')} className="h-14 rounded-xl bg-[#171717] px-8 text-sm font-semibold text-white shadow-lg shadow-black/10 hover:bg-[#2B2B2B] whitespace-nowrap">
                 Ver ferramentas e planos <ArrowRight className="ml-2 h-4 w-4" />
               </Button>
-              <Button variant="outline" onClick={() => navigate('/diagnostico')} className="h-14 rounded-xl border-[#D8D4CC] bg-white/70 px-8 text-sm text-[#333] hover:bg-white">
+              <Button
+                id="btn-landing-demo-account"
+                variant="outline"
+                onClick={handleExploreDemo}
+                disabled={demoLoading}
+                className="h-14 rounded-xl border-[#B89B5E] bg-[#FFFDF8] px-7 text-sm font-semibold text-[#8A6D36] hover:bg-[#F5F1E9] hover:text-[#171717] whitespace-nowrap"
+              >
+                <Play className="mr-2 h-4 w-4 fill-current" />
+                {demoLoading ? 'Preparando Conta Demo...' : 'Explorar Conta Demo'}
+              </Button>
+              <Button variant="outline" onClick={() => navigate('/diagnostico')} className="h-14 rounded-xl border-[#D8D4CC] bg-white/70 px-7 text-sm text-[#333] hover:bg-white whitespace-nowrap">
                 Fazer diagnóstico gratuito do negócio
               </Button>
             </div>
+            {demoError && (
+              <p className="mt-3 text-xs font-medium text-red-700" role="alert">
+                {demoError}
+              </p>
+            )}
 
             <div className="mt-7 flex flex-wrap justify-center gap-x-7 gap-y-2 text-xs text-[#77746D]">
               <span className="inline-flex items-center gap-1.5"><Check className="h-3.5 w-3.5 text-emerald-600" /> Finanças, DRE e comissões automáticas</span>

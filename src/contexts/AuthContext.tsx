@@ -4,7 +4,7 @@ import { auth, db } from '@/lib/firebase';
 import { doc, getDoc, onSnapshot, setDoc, updateDoc, collection, query, where, getDocs } from 'firebase/firestore';
 import { User, Salon, Role } from '../types';
 import { AuthService } from '../services/AuthService';
-import { ensureTutorialSalon } from '@/lib/seedTutorialSalon';
+import { DEMO_SALON_ID, ensureTutorialSalon, isDemoEmailAddress } from '@/lib/seedTutorialSalon';
 import { logAuthAuditEvent } from '../lib/audit';
 
 interface AuthContextType {
@@ -39,6 +39,7 @@ interface AuthContextType {
     optionalFullName?: string,
     choices?: { primaryFunction?: string; additionalFunctions?: string[] }
   ) => Promise<AuthUser | null>;
+  signInAsDemo: (source?: 'login' | 'landing' | 'tour') => Promise<AuthUser>;
   demoRole?: Role | null;
   setDemoRole?: (role: Role | null) => void;
   diagnostics?: {
@@ -65,6 +66,7 @@ const AuthContext = createContext<AuthContextType>({
   signInWithGoogle: async () => { throw new Error('Not implemented'); },
   signInWithGoogleForRegister: async () => { throw new Error('Not implemented'); },
   signInWithGoogleForInvite: async () => { throw new Error('Not implemented'); },
+  signInAsDemo: async () => { throw new Error('Not implemented'); },
   demoRole: null,
   setDemoRole: () => {},
   diagnostics: {
@@ -259,16 +261,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const runDemoBootstrapFallback = async (uid: string, email: string, displayName: string | null) => {
-    console.log("[TEMPORARY BOOTSTRAP FALLBACK] Iniciando para", email, "UID:", uid);
-    const demoSalonId = 'tutorial_lumiere_studio';
+    const demoSalonId = DEMO_SALON_ID;
     try {
       await ensureTutorialSalon(uid, email, displayName);
       const userSnap = await getDoc(doc(db, 'users', uid));
       const uData = userSnap.exists() ? { ...userSnap.data(), id: uid } : null;
-      console.log("[TEMPORARY BOOTSTRAP FALLBACK] Processo de bootstrap operado com sucesso de ponta a ponta!");
       return { uData, demoSalonId };
     } catch (err) {
-      console.warn("[TEMPORARY BOOTSTRAP FALLBACK] Aviso no bootstrap de demonstração (tratado):", err);
+      console.warn("[AuthDemoBootstrap] Aviso no bootstrap de demonstração (tratado):", err);
       return { uData: null, demoSalonId };
     }
   };
@@ -347,12 +347,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       setIsPlatformAdmin(isPlatformAdminFromColl);
 
-      const isTargetDemo = !isPlatformAdminFromColl && Boolean(
+      const normalizedFetchEmail = (currentUser?.email || '').trim().toLowerCase();
+      const isProtectedEssenzaEmail =
+        normalizedFetchEmail === 'lamalacarneoliveira@gmail.com' ||
+        normalizedFetchEmail === 'laismalacarne@hotmail.com';
+      const isTargetDemo = !isPlatformAdminFromColl && !isProtectedEssenzaEmail && Boolean(
         DEMO_MODE_ENABLED === true ||
-        (DEMO_USER_EMAIL && currentUser?.email?.toLowerCase() === DEMO_USER_EMAIL.toLowerCase()) ||
-        currentUser?.email?.toLowerCase() === 'leandropfonseca20@gmail.com' ||
-        currentUser?.email?.toLowerCase() === 'demo@example.com' ||
-        currentUser?.email?.toLowerCase() === 'demo@lumiereos.com.br'
+        (DEMO_USER_EMAIL && normalizedFetchEmail === DEMO_USER_EMAIL.toLowerCase()) ||
+        isDemoEmailAddress(normalizedFetchEmail)
       );
       if (isTargetDemo && currentUser?.email) {
         await runDemoBootstrapFallback(uid, currentUser.email, currentUser.displayName);
@@ -777,19 +779,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
         setIsPlatformAdmin(isPlatformAdminFromColl);
 
-        // TEMPORARY BOOTSTRAP FALLBACK apenas para usuário demo não-admin
-        const isTargetDemo = !isPlatformAdminFromColl && Boolean(
+        const normalizedInitEmail = (user.email || '').trim().toLowerCase();
+        const isProtectedInitEmail =
+          normalizedInitEmail === 'lamalacarneoliveira@gmail.com' ||
+          normalizedInitEmail === 'laismalacarne@hotmail.com';
+        const isTargetDemo = !isPlatformAdminFromColl && !isProtectedInitEmail && Boolean(
           DEMO_MODE_ENABLED === true ||
-          (DEMO_USER_EMAIL && user.email?.toLowerCase() === DEMO_USER_EMAIL.toLowerCase()) ||
-          user.email?.toLowerCase() === 'leandropfonseca20@gmail.com' ||
-          user.email?.toLowerCase() === 'demo@example.com' ||
-          user.email?.toLowerCase() === 'demo@lumiereos.com.br'
+          (DEMO_USER_EMAIL && normalizedInitEmail === DEMO_USER_EMAIL.toLowerCase()) ||
+          isDemoEmailAddress(normalizedInitEmail)
         );
         if (isTargetDemo && user.email) {
           try {
             await runDemoBootstrapFallback(user.uid, user.email, user.displayName);
           } catch (err) {
-            console.warn("[AuthInit] Falha ao rodar bootstrap Administrador de Demonstração (ignorado):", err);
+            console.warn("[AuthInit] Falha ao rodar bootstrap Conta Demonstração (ignorado):", err);
           }
         }
 
@@ -1380,6 +1383,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return res.user;
   };
 
+  const signInAsDemo = async (source: 'login' | 'landing' | 'tour' = 'login'): Promise<AuthUser> => {
+    const user = await AuthService.signInAsDemo(source);
+    await fetchUserData(user.uid);
+    return user;
+  };
+
   const isEssenzaSalon = Boolean(
     salonData?.id === 'c2c4ec8f-55f4-4f9b-ae7f-3fd38d7dc6a4' ||
     userData?.salonId === 'c2c4ec8f-55f4-4f9b-ae7f-3fd38d7dc6a4' ||
@@ -1396,10 +1405,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const isTargetDemo = Boolean(currentUser) && !isEssenzaSalon && Boolean(
     DEMO_MODE_ENABLED === true ||
     (DEMO_USER_EMAIL && currentUser?.email?.toLowerCase() === DEMO_USER_EMAIL.toLowerCase()) ||
-    currentUser?.email?.toLowerCase() === 'leandropfonseca20@gmail.com' ||
     currentUser?.email?.toLowerCase() === 'galicioriefonseca@gmail.com' ||
-    currentUser?.email?.toLowerCase() === 'demo@example.com' ||
-    currentUser?.email?.toLowerCase() === 'demo@lumiereos.com.br'
+    isDemoEmailAddress(currentUser?.email)
   );
 
   const simulatedUserData = !currentUser ? null : (effectiveDemoRole ? {
@@ -1472,6 +1479,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signInWithGoogle,
       signInWithGoogleForRegister,
       signInWithGoogleForInvite,
+      signInAsDemo,
       demoRole: effectiveDemoRole,
       setDemoRole: handleSetDemoRole,
       diagnostics

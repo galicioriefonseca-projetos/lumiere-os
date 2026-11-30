@@ -18,6 +18,7 @@ import AuthLayout from '../../components/auth/AuthLayout';
 import AuthCard from '../../components/auth/AuthCard';
 import { translateAuthError, createActivationToken } from '../../lib/auth-helpers';
 import { logAuthAuditEvent } from '../../lib/audit';
+import { DEMO_SALON_ID, isDemoEmailAddress } from '../../lib/seedTutorialSalon';
 
 type LoginMode = 'login' | 'recovery' | 'activation-sim';
 
@@ -25,7 +26,7 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const from = location.state?.from?.pathname || '/dashboard';
-  const { signInWithGoogle, currentUser, userData, isPlatformAdmin, refreshUserData, syncError } = useAuth();
+  const { signInWithGoogle, signInAsDemo, logout, currentUser, userData, isPlatformAdmin, refreshUserData, syncError } = useAuth();
 
   const isDevelopment = import.meta.env.DEV || import.meta.env.MODE === 'development';
   const isPlatform = isPlatformAdmin || userData?.role === 'platform_admin';
@@ -59,6 +60,14 @@ export default function LoginPage() {
   const emailQuery = queryParams.get('email');
   const recoveryQuery = queryParams.get('recovery');
   const welcomeQuery = queryParams.get('welcome') === '1';
+  const demoQuery = queryParams.get('demo') === '1';
+
+  const isRealLoggedSession = Boolean(
+    currentUser &&
+    userData &&
+    !isDemoEmailAddress(currentUser.email) &&
+    userData.salonId !== DEMO_SALON_ID
+  );
 
   useEffect(() => {
     if (emailQuery) {
@@ -78,6 +87,9 @@ export default function LoginPage() {
   // Session persistence and intelligent redirection on load
   useEffect(() => {
     if (currentUser && userData) {
+      if (demoQuery && isRealLoggedSession) {
+        return;
+      }
       if (isPlatformAdmin || userData.role === 'platform_admin') {
         navigate('/master', { replace: true });
       } else if (userData.role === 'professional') {
@@ -86,7 +98,7 @@ export default function LoginPage() {
         navigate('/dashboard', { replace: true });
       }
     }
-  }, [currentUser, userData, isPlatformAdmin, navigate]);
+  }, [currentUser, userData, isPlatformAdmin, navigate, demoQuery, isRealLoggedSession]);
 
   const resolveAuthenticatedTarget = async (user: AuthUser): Promise<string | null> => {
     let targetPath = '/dashboard';
@@ -123,9 +135,12 @@ export default function LoginPage() {
     let resolvedRole = uData?.role === 'function_link' ? 'professional' : uData?.role;
     let resolvedSalonId = uData?.salonId || '';
 
-    if (user.email && user.email.toLowerCase() === String(import.meta.env.VITE_DEMO_USER_EMAIL || '').toLowerCase()) {
+    if (
+      (user.email && user.email.toLowerCase() === String(import.meta.env.VITE_DEMO_USER_EMAIL || '').toLowerCase()) ||
+      isDemoEmailAddress(user.email)
+    ) {
       resolvedRole = 'owner';
-      resolvedSalonId = resolvedSalonId || 'tutorial_lumiere_studio';
+      resolvedSalonId = resolvedSalonId || DEMO_SALON_ID;
     }
 
     if (!resolvedSalonId || !resolvedRole || resolvedRole === 'pending' || uData?.role === 'function_link') {
@@ -289,6 +304,29 @@ export default function LoginPage() {
       }
       console.error('[LumièreAuth] Google login error:', err);
       setError(translateAuthError(err.code || 'error', err.message));
+    }
+  };
+
+  // Handle one-click Demo Account login
+  const handleDemoLogin = async () => {
+    if (loading) return;
+    setLoading(true);
+    setError(null);
+    setStatusText('Preparando conta demonstração LumièreOS...');
+
+    try {
+      if (isRealLoggedSession) {
+        await logout();
+      }
+      await signInAsDemo('login');
+      setStatusText('Ambiente de apresentação pronto. Abrindo painel...');
+      setLoading(false);
+      navigate('/dashboard', { replace: true });
+    } catch (err: unknown) {
+      console.error('[LumièreAuth] Demo login error:', err);
+      setLoading(false);
+      const message = err instanceof Error ? err.message : 'Não foi possível acessar a conta demonstração.';
+      setError(message);
     }
   };
 
@@ -527,6 +565,72 @@ export default function LoginPage() {
                 </svg>
                 <span>Conectar com Conta Google</span>
               </button>
+
+              {/* Active Real Session Confirmation when arriving via ?demo=1 */}
+              {demoQuery && isRealLoggedSession && (
+                <div className="mt-4 p-4 rounded-xl bg-[#FFFDF8] border border-[#B89B5E] space-y-3">
+                  <div className="space-y-1">
+                    <p className="text-xs font-semibold text-[#171717]">
+                      Sessão ativa detectada ({userData?.email})
+                    </p>
+                    <p className="text-xs text-[#55534F] leading-relaxed">
+                      Para abrir o ambiente de apresentação, sua sessão atual será encerrada com segurança antes de carregar a Conta Demonstração.
+                    </p>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <button
+                      type="button"
+                      onClick={handleDemoLogin}
+                      className="flex-1 py-2.5 px-3 rounded-xl bg-[#171717] hover:bg-[#2B2B2B] text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current shrink-0" />
+                      <span>Trocar para Conta Demonstração</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigate(userData?.role === 'platform_admin' ? '/master' : '/dashboard', { replace: true })}
+                      className="py-2.5 px-3 rounded-xl bg-white hover:bg-[#FAF9F7] border border-[#D8D4CC] text-[#171717] text-xs font-medium transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      Voltar ao meu painel
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Conta Demonstração — Apresentar Sistema */}
+              {!(demoQuery && isRealLoggedSession) && (
+                <div
+                  className={`mt-5 p-4 rounded-xl border transition-colors ${
+                    demoQuery
+                      ? 'bg-[#FFFDF8] border-[#B89B5E] shadow-xs'
+                      : 'bg-[#FAF9F7] border-[#DCCFB3]'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-3 mb-2.5">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 text-[#8A6D36] shrink-0" />
+                        <span className="text-xs font-semibold text-[#171717]">
+                          Conta Demonstração — Apresentar Sistema
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#55534F] leading-relaxed">
+                        Acesse em um clique com agenda, comandas, financeiro, estoque, CRM e Lumi IA populados com dados reais de apresentação.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    id="btn-login-demo-account"
+                    type="button"
+                    onClick={handleDemoLogin}
+                    disabled={loading}
+                    className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-[#F5F1E9] border border-[#B89B5E] text-[#8A6D36] hover:text-[#171717] font-semibold text-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-60 whitespace-nowrap cursor-pointer"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current shrink-0" />
+                    <span>Acessar Conta Demonstração</span>
+                  </button>
+                </div>
+              )}
 
               {/* Sugestão de cadastro direto se não encontrado */}
               {error && error.includes('cadastro') && (
