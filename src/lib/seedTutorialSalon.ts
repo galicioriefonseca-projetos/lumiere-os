@@ -20,7 +20,7 @@ import type {
 } from '@/types';
 
 export const DEMO_SALON_ID = 'tutorial_lumiere_studio';
-export const DEMO_SEED_VERSION = 4;
+export const DEMO_SEED_VERSION = 5;
 
 export function isDemoEmailAddress(email?: string | null): boolean {
   const normalized = String(email || '').trim().toLowerCase();
@@ -243,7 +243,24 @@ export async function ensureTutorialSalon(
 
     // 4. Equipe / Profissionais
     const profBatch = writeBatch(db);
-    const professionalsData = [
+    const professionalsData: Array<{
+      id: string;
+      userId?: string;
+      professionalId?: string;
+      name: string;
+      email: string;
+      phone: string;
+      role: string;
+      primaryFunction: string;
+      additionalFunctions: string[];
+      specialties: string[];
+      commissionRate: number;
+      headline?: string;
+      bio?: string;
+      instagram?: string;
+      whatsapp?: string;
+      linkedin?: string;
+    }> = [
       {
         id: 'tutorial_maria',
         userId: uid,
@@ -251,61 +268,82 @@ export async function ensureTutorialSalon(
         name: 'Maria Madalena',
         email: 'maria@demo.lumiereos.com',
         phone: '17998812201',
+        whatsapp: '17998812201',
         role: 'professional',
         primaryFunction: 'Cabeleireira',
         additionalFunctions: ['Colorista', 'Penteadista'],
-        specialties: ['Cabeleireira', 'Colorista', 'Penteadista'],
+        specialties: ['Mechas & Loiros', 'Colorimetria', 'Visagismo', 'Penteados de Noiva'],
         commissionRate: 45,
+        headline: 'Especialista em Loiros Iluminados & Visagismo há 9 anos',
+        bio: 'Apaixonada por criar loiros saudáveis com transições suaves e luminosidade natural. Formada em visagismo aplicado ao corte e colorimetria avançada, busco entregar uma experiência de atelier acolhedora e personalizada em cada atendimento.',
+        instagram: 'mariamadalena.hair',
       },
       {
         id: 'tutorial_ester',
         name: 'Ester Lima',
         email: 'ester@demo.lumiereos.com',
         phone: '17998812202',
+        whatsapp: '17998812202',
         role: 'professional',
         primaryFunction: 'Manicure',
         additionalFunctions: ['Pedicure', 'Nail designer'],
-        specialties: ['Manicure', 'Pedicure', 'Nail designer'],
+        specialties: ['Blindagem em Gel', 'Nail Art Minimalista', 'Spa dos Pés'],
         commissionRate: 40,
+        headline: 'Nail Designer & Especialista em Esmaltação em Gel Natural',
+        bio: 'Focada em acabamento fino, biossegurança rigorosa e alongamentos de aspecto natural. Atua com técnicas de blindagem estrutural e curadoria de esmaltes importados para alta durabilidade.',
+        instagram: 'esterlima.nails',
       },
       {
         id: 'tutorial_debora',
         name: 'Débora Azevedo',
         email: 'debora@demo.lumiereos.com',
         phone: '17998812203',
+        whatsapp: '17998812203',
         role: 'manager',
         primaryFunction: 'Gerente',
         additionalFunctions: ['Recepcionista'],
-        specialties: ['Gerente', 'Recepcionista'],
+        specialties: ['Gestão de Equipe', 'Experiência VIP', 'Padrão Lumière'],
         commissionRate: 15,
+        headline: 'Gestora de Operações & Hospitalidade',
+        bio: 'Responsável por conduzir os rituais diários de excelência do studio, acompanhamento de metas individuais e curadoria do atendimento desde a recepção até o pós-venda.',
+        instagram: 'debora.azevedo.gestao',
+        linkedin: 'linkedin.com/in/debora-azevedo-gestao',
       },
       {
         id: 'tutorial_rute',
         name: 'Rute Almeida',
         email: 'rute@demo.lumiereos.com',
         phone: '17998812204',
+        whatsapp: '17998812204',
         role: 'receptionist',
         primaryFunction: 'Recepcionista',
         additionalFunctions: [],
-        specialties: ['Recepcionista'],
+        specialties: ['Concierge de Agenda', 'Atendimento WhatsApp', 'Fechamento de Comandas'],
         commissionRate: 0,
+        headline: 'Concierge & Relacionamento com Clientes',
+        bio: 'Cuida do acolhimento presencial, confirmações proativas via WhatsApp e organização fluida da agenda para garantir zero atrasos e alto índice de retorno.',
+        instagram: 'rute.concierge',
       },
       {
         id: 'tutorial_sara',
         name: 'Sara Ribeiro',
         email: 'sara@demo.lumiereos.com',
         phone: '17998812205',
+        whatsapp: '17998812205',
         role: 'attendant',
         primaryFunction: 'Atendente',
         additionalFunctions: ['Auxiliar de salão'],
-        specialties: ['Atendente', 'Auxiliar de salão'],
+        specialties: ['Terapia Capilar', 'Escovas & Lavatório', 'Suporte Técnico'],
         commissionRate: 5,
+        headline: 'Assistente Técnica & Especialista em Rituais de Lavatório',
+        bio: 'Responsável pela preparação capilar, cronogramas de reconstrução e suporte direto às coloristas durante mechas e diagnósticos.',
       },
       {
         id: 'tutorial_abigail',
         name: 'Abigail Prado',
         email: 'abigail@demo.lumiereos.com',
         phone: '17998812206',
+        whatsapp: '17998812206',
         role: 'professional',
         primaryFunction: 'Maquiadora',
         additionalFunctions: ['Designer de sobrancelhas'],
@@ -317,28 +355,37 @@ export async function ensureTutorialSalon(
         name: 'Rebeca Martins',
         email: 'rebeca@demo.lumiereos.com',
         phone: '17998812207',
+        whatsapp: '17998812207',
         role: 'professional',
         primaryFunction: 'Lash designer',
         additionalFunctions: ['Extensionista de cílios', 'Brow lamination'],
-        specialties: ['Lash designer', 'Extensionista de cílios', 'Brow lamination'],
+        specialties: ['Lash Lifting', 'Volume Brasileiro', 'Brow Lamination'],
         commissionRate: 40,
+        headline: 'Lash Designer & Arquitetura do Olhar',
+        bio: 'Especialista em mapeamento personalizado para realçar o formato dos olhos com leveza e saúde dos fios naturais. Certificada em técnicas de retenção avançada.',
+        instagram: 'rebecamartins.lash',
       },
       {
         id: 'tutorial_raquel',
         name: 'Raquel Duarte',
         email: 'raquel@demo.lumiereos.com',
         phone: '17998812208',
+        whatsapp: '17998812208',
         role: 'professional',
         primaryFunction: 'Esteticista',
         additionalFunctions: ['Depiladora'],
-        specialties: ['Esteticista', 'Depiladora'],
+        specialties: ['Limpeza de Pele Diamante', 'Drenagem Facial', 'Skincare'],
         commissionRate: 40,
+        headline: 'Esteticista Facial & Protocolos de Renovação Cutânea',
+        bio: 'Desenvolve protocolos faciais sob medida combinando limpeza profunda indolor, ativos calmantes e massagem modeladora para peles luminosas.',
+        instagram: 'raquelduarte.estetica',
       },
       {
         id: 'tutorial_ana',
         name: 'Ana Carolina',
         email: 'ana@demo.lumiereos.com',
         phone: '17998812209',
+        whatsapp: '17998812209',
         role: 'professional',
         primaryFunction: 'Micropigmentadora',
         additionalFunctions: ['Designer de sobrancelhas'],
@@ -350,11 +397,15 @@ export async function ensureTutorialSalon(
         name: 'Noemi Rocha',
         email: 'noemi@demo.lumiereos.com',
         phone: '17998812210',
+        whatsapp: '17998812210',
         role: 'professional',
         primaryFunction: 'Cabeleireira',
         additionalFunctions: ['Especialista em loiro', 'Especialista em mechas'],
-        specialties: ['Cabeleireira', 'Especialista em loiro', 'Especialista em mechas'],
+        specialties: ['Morena Iluminada', 'Mechas Signature', 'Correção de Cor'],
         commissionRate: 45,
+        headline: 'Hair Stylist & Colorista em Morenas Iluminadas',
+        bio: 'Referência em técnicas de contorno iluminado e correção de cor preservando a integridade da fibra capilar com diagnósticos em microcâmera.',
+        instagram: 'noemirocha.studio',
       },
     ];
 
@@ -367,6 +418,7 @@ export async function ensureTutorialSalon(
         name: p.name,
         email: p.email,
         phone: p.phone,
+        whatsapp: p.whatsapp || p.phone,
         role: p.role,
         primaryFunction: p.primaryFunction,
         professionalFunction: p.primaryFunction,
@@ -375,6 +427,10 @@ export async function ensureTutorialSalon(
         specialty: p.primaryFunction,
         specialties: p.specialties,
         additionalFunctions: p.additionalFunctions,
+        headline: p.headline || '',
+        bio: p.bio || '',
+        instagram: p.instagram || '',
+        linkedin: p.linkedin || '',
         isActive: true,
         status: 'active',
         source: 'tutorial_seed',

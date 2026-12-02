@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { db, auth } from '@/lib/firebase';
 import { updateProfile } from 'firebase/auth';
-import { collection, query, onSnapshot, getDocs, getDoc, orderBy, limit, doc, updateDoc } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, getDocs, getDoc, orderBy, limit, doc, updateDoc } from 'firebase/firestore';
 import { AuditLog } from '../../types';
 import { 
   User, 
@@ -179,24 +179,43 @@ export default function AccountPage() {
         }
       }
 
-      // 4. Se o usuário estiver vinculado a um registro de profissional (ou doc com seu uid), sincronizar dados
+      // 4. Se o usuário estiver vinculado a um registro de profissional (ou doc com seu uid/userId/email), sincronizar dados
       if (salonData?.id) {
         const targetProfId = userData?.professionalId || currentUser.uid;
+        const profSyncPayload = {
+          name: cleanName,
+          phone: cleanPhone,
+          photoURL: cleanPhoto,
+          avatarUrl: cleanPhoto,
+          bio: cleanBio,
+          headline: cleanHeadline,
+          instagram: cleanInstagram,
+          linkedin: cleanLinkedin,
+          whatsapp: cleanWhatsapp,
+          website: cleanWebsite,
+          specialties: userForm.specialties || [],
+          updatedAt: Date.now()
+        };
+
         try {
-          const profRef = doc(db, 'salons', salonData.id, 'professionals', targetProfId);
+          const profsCol = collection(db, 'salons', salonData.id, 'professionals');
+          const profRef = doc(profsCol, targetProfId);
           const profSnap = await getDoc(profRef);
+
           if (profSnap.exists()) {
-            await updateDoc(profRef, {
-              name: cleanName,
-              phone: cleanPhone,
-              photoURL: cleanPhoto,
-              avatarUrl: cleanPhoto,
-              bio: cleanBio,
-              headline: cleanHeadline,
-              instagram: cleanInstagram,
-              specialties: userForm.specialties || [],
-              updatedAt: Date.now()
-            });
+            await updateDoc(profRef, profSyncPayload);
+          } else {
+            const byUserIdSnap = await getDocs(query(profsCol, where('userId', '==', currentUser.uid)));
+            if (!byUserIdSnap.empty) {
+              await Promise.all(byUserIdSnap.docs.map((d) => updateDoc(d.ref, profSyncPayload)));
+            } else if (currentUser.email) {
+              const byEmailSnap = await getDocs(
+                query(profsCol, where('email', '==', currentUser.email.trim().toLowerCase()))
+              );
+              if (!byEmailSnap.empty) {
+                await Promise.all(byEmailSnap.docs.map((d) => updateDoc(d.ref, profSyncPayload)));
+              }
+            }
           }
         } catch (profErr) {
           console.warn('Falha ao sincronizar profissional:', profErr);
