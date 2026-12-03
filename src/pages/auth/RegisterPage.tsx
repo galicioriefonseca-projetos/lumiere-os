@@ -7,14 +7,14 @@ import {
   signInWithEmailAndPassword,
   signInWithCustomToken,
   updateProfile,
-  GoogleAuthProvider,
-  signInWithPopup,
   onAuthStateChanged,
   User as FirebaseUser
 } from 'firebase/auth';
 import { auth } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { translateAuthError } from '@/lib/auth-helpers';
+import { AuthService } from '@/services/AuthService';
+import { detectDeviceInfo } from '@/lib/devicePresence';
 import { formatDocument, formatPhone } from '@/lib/utils';
 
 const PUBLIC_PLANS = {
@@ -107,17 +107,19 @@ export default function RegisterPage() {
   const handleGoogleAuth = async () => {
     try {
       setLoading(true);
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: 'select_account' });
-      const result = await signInWithPopup(auth, provider);
-      setCurrentUser(result.user);
+      const user = await AuthService.signInWithGooglePopupOrRedirect({ type: 'register' });
+      if (!user) return;
+      setCurrentUser(user);
       setFormData(prev => ({
         ...prev,
-        email: result.user.email || prev.email,
-        ownerName: prev.ownerName || result.user.displayName || ''
+        email: user.email || prev.email,
+        ownerName: prev.ownerName || user.displayName || ''
       }));
-    } catch (error: any) {
-      if (error.code !== 'auth/popup-closed-by-user') toast.error(translateAuthError(error.code));
+    } catch (error: unknown) {
+      const code = (error as { code?: string })?.code;
+      if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
+        toast.error(translateAuthError(code || 'error'));
+      }
     } finally {
       setLoading(false);
     }
@@ -139,11 +141,13 @@ export default function RegisterPage() {
     let paymentWindow: Window | null = null;
     const isEmbeddedPreview = window.self !== window.top;
     const hasCoupon = cleanCoupon.length > 0;
+    const device = detectDeviceInfo();
+    const isAppleMobile = device.category === 'ios' || device.category === 'ipad';
 
     try {
       setLoading(true);
 
-      if (isEmbeddedPreview && !hasCoupon) {
+      if (isEmbeddedPreview && !hasCoupon && !device.isPwa && !isAppleMobile) {
         paymentWindow = window.open('about:blank', '_blank');
       }
 

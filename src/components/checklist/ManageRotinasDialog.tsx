@@ -15,6 +15,7 @@ import { Label } from "@/components/ui/label";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -65,6 +66,8 @@ export default function ManageRotinasDialog({
   const [required, setRequired] = useState(true);
   const [isActive, setIsActive] = useState(true);
   const [items, setItems] = useState<Omit<ChecklistItemTemplate, "id">[]>([]);
+  const [checklistPendingDelete, setChecklistPendingDelete] = useState<Checklist | null>(null);
+  const [deletingChecklist, setDeletingChecklist] = useState(false);
 
   // Filter operational checklists
   const operationalChecklists = allChecklists.filter(
@@ -166,15 +169,16 @@ export default function ManageRotinasDialog({
   };
 
   const handleDeleteChecklist = async (id: string) => {
-    if (!window.confirm("Deseja realmente excluir permanentemente esta rotina operacional?")) {
-      return;
-    }
+    setDeletingChecklist(true);
     try {
       await deleteDoc(doc(db, `salons/${salonId}/checklists`, id));
       toast.success("Rotina excluída com sucesso!");
-    } catch (e: any) {
+      setChecklistPendingDelete(null);
+    } catch (e: unknown) {
       console.error(e);
       toast.error("Erro ao excluir rotina.");
+    } finally {
+      setDeletingChecklist(false);
     }
   };
 
@@ -397,7 +401,7 @@ export default function ManageRotinasDialog({
                         <Button
                           size="icon"
                           variant="ghost"
-                          onClick={() => handleDeleteChecklist(chk.id)}
+                          onClick={() => setChecklistPendingDelete(chk)}
                           className="h-8 w-8 text-zinc-500 hover:text-red-400 hover:bg-white/5 rounded-lg cursor-pointer"
                           title="Excluir"
                         >
@@ -634,6 +638,45 @@ export default function ManageRotinasDialog({
           </form>
         )}
       </DialogContent>
+
+      <Dialog
+        open={Boolean(checklistPendingDelete)}
+        onOpenChange={(isOpen) => {
+          if (!isOpen && !deletingChecklist) setChecklistPendingDelete(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md rounded-2xl p-6">
+          <DialogHeader>
+            <DialogTitle className="text-base font-semibold">
+              Excluir rotina operacional?
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Esta ação removerá permanentemente a rotina{" "}
+              <strong>{checklistPendingDelete?.title}</strong> e não pode ser desfeita.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2 pt-3">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={deletingChecklist}
+              onClick={() => setChecklistPendingDelete(null)}
+              className="rounded-xl text-xs h-9"
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deletingChecklist}
+              onClick={() => checklistPendingDelete && handleDeleteChecklist(checklistPendingDelete.id)}
+              className="rounded-xl text-xs h-9"
+            >
+              {deletingChecklist ? "Excluindo..." : "Excluir Rotina"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </Dialog>
   );
 }

@@ -36,6 +36,7 @@ import {
 } from '@/services/clientsService';
 import { DynamicFormFieldsRenderer } from '../clients/DynamicFormFieldsRenderer';
 import { ClientActiveNoticesBanner } from '../clients/ClientActiveNoticesBanner';
+import { copyTextToClipboard } from '@/lib/utils';
 
 interface ClientDetailsDrawerProps {
   isOpen: boolean;
@@ -157,8 +158,12 @@ export default function ClientDetailsDrawer({
       if (!res.ok) throw new Error(data.error || 'Erro ao gerar convite.');
 
       const fullLink = `${window.location.origin}/portal/convite?token=${data.invite?.token}`;
-      await navigator.clipboard.writeText(fullLink);
-      toast.success('Link do Portal do Cliente gerado e copiado para a área de transferência!');
+      const copied = await copyTextToClipboard(fullLink);
+      if (copied) {
+        toast.success('Link do Portal do Cliente gerado e copiado para a área de transferência!');
+      } else {
+        toast.success('Link do Portal do Cliente gerado!');
+      }
     } catch (err: any) {
       toast.error(err.message || 'Erro ao gerar link da área do cliente.');
     } finally {

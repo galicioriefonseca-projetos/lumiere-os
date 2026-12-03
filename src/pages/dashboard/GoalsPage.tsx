@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import { normalizeGoal, calculateGoalProgress, GoalProgress, getDaysCount, generateDefaultWeeklySplits, calculateGoalPredictability, NormalizedGoal } from "../../lib/goals";
@@ -48,7 +48,7 @@ import {
   ChevronRight,
   ArrowUpRight,
 } from "lucide-react";
-import { formatBRL, cn } from "@/lib/utils";
+import { formatBRL, cn, getLocalDateString, parseLocalDate } from "@/lib/utils";
 import { Progress } from "@/components/ui/progress";
 
 export default function GoalsPage() {
@@ -60,7 +60,7 @@ export default function GoalsPage() {
   const [rankingFilter, setRankingFilter] = useState<"all" | "hit" | "in_progress" | "behind" | "no_goal">("all");
   const [useBusinessDays, setUseBusinessDays] = useState(false);
   const [selectedMonth, setSelectedMonth] = useState(
-    new Date().toISOString().substring(0, 7)
+    () => getLocalDateString().substring(0, 7)
   );
 
   const availableMonths = React.useMemo(() => {
@@ -89,7 +89,7 @@ export default function GoalsPage() {
   const [editingGoal, setEditingGoal] = useState<Goal | null>(null);
   const [formData, setFormData] = useState({
     title: "",
-    month: new Date().toISOString().substring(0, 7),
+    month: getLocalDateString().substring(0, 7),
     targetAmount: "",
     currentAmount: "0",
     periodType: "mensal",
@@ -103,6 +103,15 @@ export default function GoalsPage() {
   const [selectedProf, setSelectedProf] = useState<Professional | null>(null);
   const [profGoalTargetAmount, setProfGoalTargetAmount] = useState("");
   const [isProfGoalDialogOpen, setIsProfGoalDialogOpen] = useState(false);
+  const [pendingProfGoalConfirm, setPendingProfGoalConfirm] = useState<{
+    docId: string;
+    profId: string;
+    profName: string;
+    target: number;
+    previousTarget: number;
+    weeklyGoals: WeeklyGoalSplit[];
+    createdAt: number;
+  } | null>(null);
 
   // States for weekly goals modal
   const [isWeeklyConfigOpen, setIsWeeklyConfigOpen] = useState(false);
@@ -309,6 +318,36 @@ export default function GoalsPage() {
     setIsProfGoalDialogOpen(true);
   };
 
+  const persistProfGoalPayload = async (params: {
+    docId: string;
+    profId: string;
+    profName: string;
+    target: number;
+    weeklyGoals: WeeklyGoalSplit[];
+    createdAt: number;
+  }) => {
+    if (!salonData) return;
+    const payload = {
+      id: params.docId,
+      professionalId: params.profId,
+      professionalName: params.profName,
+      month: selectedMonth,
+      targetAmount: params.target,
+      weeklyGoals: params.weeklyGoals,
+      updatedAt: Date.now(),
+      createdAt: params.createdAt,
+    };
+
+    const ref = doc(db, `salons/${salonData.id}/professionalGoals`, params.docId);
+    await setDoc(ref, payload, { merge: true });
+
+    toast.success(`Meta para ${params.profName} definida com sucesso!`);
+    setPendingProfGoalConfirm(null);
+    setIsProfGoalDialogOpen(false);
+    setSelectedProf(null);
+    setProfGoalTargetAmount("");
+  };
+
   const handleSaveProfGoal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!salonData || !selectedProf) return;
@@ -325,31 +364,31 @@ export default function GoalsPage() {
         (g) => g.professionalId === selectedProf.id && g.month === selectedMonth
       );
 
+      const nextWeeklyGoals =
+        existingGoal?.weeklyGoals || generateDefaultWeeklySplits(selectedMonth, target);
+      const createdAt = existingGoal?.createdAt || Date.now();
+
       if (existingGoal && existingGoal.targetAmount !== target) {
-        const confirmed = window.confirm(
-          `Você está alterando a meta definida para este profissional (${selectedProf.name}).\n\nMeta Anterior: ${formatBRL(existingGoal.targetAmount)}\nNova Meta: ${formatBRL(target)}\n\nDeseja realmente prosseguir?`
-        );
-        if (!confirmed) return;
+        setPendingProfGoalConfirm({
+          docId,
+          profId: selectedProf.id,
+          profName: selectedProf.name,
+          target,
+          previousTarget: existingGoal.targetAmount,
+          weeklyGoals: nextWeeklyGoals,
+          createdAt,
+        });
+        return;
       }
 
-      const payload = {
-        id: docId,
-        professionalId: selectedProf.id,
-        professionalName: selectedProf.name,
-        month: selectedMonth,
-        targetAmount: target,
-        weeklyGoals: existingGoal?.weeklyGoals || generateDefaultWeeklySplits(selectedMonth, target),
-        updatedAt: Date.now(),
-        createdAt: existingGoal?.createdAt || Date.now(),
-      };
-
-      const ref = doc(db, `salons/${salonData.id}/professionalGoals`, docId);
-      await setDoc(ref, payload, { merge: true });
-
-      toast.success(`Meta para ${selectedProf.name} definida com sucesso!`);
-      setIsProfGoalDialogOpen(false);
-      setSelectedProf(null);
-      setProfGoalTargetAmount("");
+      await persistProfGoalPayload({
+        docId,
+        profId: selectedProf.id,
+        profName: selectedProf.name,
+        target,
+        weeklyGoals: nextWeeklyGoals,
+        createdAt,
+      });
     } catch (err) {
       console.error("Error setting professional goal:", err);
       toast.error("Erro ao salvar meta para o profissional.");
@@ -569,6 +608,12 @@ export default function GoalsPage() {
       (g) => g.professionalId === p.id && g.month === selectedMonth
     );
     const autoRevenue = calculateRevenue(p.id);
+    const [ymYearStr, ymMonthStr] = selectedMonth.split("-");
+    const ymYear = parseInt(ymYearStr, 10) || new Date().getFullYear();
+    const ymMonth = parseInt(ymMonthStr, 10) || new Date().getMonth() + 1;
+    const defaultStartDate = parseLocalDate(`${selectedMonth}-01`) || new Date(ymYear, ymMonth - 1, 1, 12, 0, 0);
+    const defaultEndDate = new Date(ymYear, ymMonth, 0, 12, 0, 0);
+
     const goalObj: NormalizedGoal = rawGoal ? normalizeGoal(rawGoal, autoRevenue) : {
       id: `${p.id}_${selectedMonth}`,
       professionalId: p.id,
@@ -577,8 +622,8 @@ export default function GoalsPage() {
       period: "mensal",
       targetValue: 0,
       currentValue: autoRevenue,
-      startDate: new Date(selectedMonth + "-01"),
-      endDate: new Date(new Date(selectedMonth + "-01").getFullYear(), new Date(selectedMonth + "-01").getMonth() + 1, 0),
+      startDate: defaultStartDate,
+      endDate: defaultEndDate,
       weeklyGoals: generateDefaultWeeklySplits(selectedMonth, 0),
       weeklyDistributionMode: 'equal',
       lastProgressUpdateAt: 0,
@@ -2674,6 +2719,70 @@ export default function GoalsPage() {
               </Button>
             </div>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(pendingProfGoalConfirm)}
+        onOpenChange={(isOpen) => {
+          if (!isOpen) setPendingProfGoalConfirm(null);
+        }}
+      >
+        <DialogContent className="bg-card border-border sm:max-w-md rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="font-heading text-base font-semibold text-foreground">
+              Confirmar alteração de meta
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              Você está atualizando a meta definida para {pendingProfGoalConfirm?.profName}.
+            </DialogDescription>
+          </DialogHeader>
+          {pendingProfGoalConfirm && (
+            <div className="space-y-4 pt-2 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-xl border border-border bg-secondary/40 p-3">
+                  <span className="text-[10px] uppercase tracking-wider text-muted-foreground block">
+                    Meta Anterior
+                  </span>
+                  <strong className="text-sm font-mono text-foreground">
+                    {formatBRL(pendingProfGoalConfirm.previousTarget)}
+                  </strong>
+                </div>
+                <div className="rounded-xl border border-primary/30 bg-accent/50 p-3">
+                  <span className="text-[10px] uppercase tracking-wider text-primary block">
+                    Nova Meta
+                  </span>
+                  <strong className="text-sm font-mono text-primary">
+                    {formatBRL(pendingProfGoalConfirm.target)}
+                  </strong>
+                </div>
+              </div>
+              <div className="flex gap-2 pt-2 border-t border-border">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setPendingProfGoalConfirm(null)}
+                  className="flex-1 text-xs h-10 rounded-xl"
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await persistProfGoalPayload(pendingProfGoalConfirm);
+                    } catch (err) {
+                      console.error("Error confirming professional goal update:", err);
+                      toast.error("Erro ao salvar meta para o profissional.");
+                    }
+                  }}
+                  className="flex-1 bg-primary hover:bg-[#2B2B2B] text-white font-semibold text-xs h-10 rounded-xl"
+                >
+                  Confirmar Alteração
+                </Button>
+              </div>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
     </div>

@@ -22,7 +22,9 @@ import {
   Sparkles
 } from 'lucide-react';
 import { auth } from '@/lib/firebase';
-import { createUserWithEmailAndPassword, signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup, updateProfile } from 'firebase/auth';
+import { createUserWithEmailAndPassword, signInWithEmailAndPassword, updateProfile } from 'firebase/auth';
+import { AuthService, OAUTH_REDIRECT_TARGET_KEY } from '@/services/AuthService';
+import { useAuth } from '@/contexts/AuthContext';
 
 interface InviteDetails {
   token: string;
@@ -54,6 +56,18 @@ export default function ClientPortalInvitePage() {
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const { currentUser } = useAuth();
+
+  useEffect(() => {
+    try {
+      const target = sessionStorage.getItem(OAUTH_REDIRECT_TARGET_KEY);
+      if (target === '/portal' && currentUser) {
+        sessionStorage.removeItem(OAUTH_REDIRECT_TARGET_KEY);
+        toast.success('Acesso realizado com sucesso!');
+        navigate('/portal', { replace: true });
+      }
+    } catch {}
+  }, [currentUser, navigate]);
 
   useEffect(() => {
     if (!token) {
@@ -170,9 +184,16 @@ export default function ClientPortalInvitePage() {
 
     try {
       setSubmitting(true);
-      const provider = new GoogleAuthProvider();
-      const userCredential = await signInWithPopup(auth, provider);
-      const idToken = await userCredential.user.getIdToken();
+      const user = await AuthService.signInWithGooglePopupOrRedirect({
+        type: 'client_portal_invite',
+        token,
+        fullName: fullName.trim() || inviteDetails?.clientName || 'Cliente',
+        companyName: companyName.trim() || inviteDetails?.companyName || 'Cliente',
+        phone: phone.trim(),
+      });
+      if (!user) return;
+
+      const idToken = await user.getIdToken();
 
       const res = await fetch('/api/client-portal/accept-invite', {
         method: 'POST',
@@ -182,8 +203,8 @@ export default function ClientPortalInvitePage() {
         },
         body: JSON.stringify({
           token,
-          fullName: userCredential.user.displayName || fullName || 'Cliente',
-          companyName: companyName.trim() || inviteDetails?.companyName || userCredential.user.displayName,
+          fullName: user.displayName || fullName || 'Cliente',
+          companyName: companyName.trim() || inviteDetails?.companyName || user.displayName,
           phone: phone.trim()
         })
       });

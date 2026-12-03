@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -47,6 +48,8 @@ export const ClientNoticesTab: React.FC<ClientNoticesTabProps> = ({
   const [modalOpen, setModalOpen] = useState(false);
   const [editingNotice, setEditingNotice] = useState<ClientNotice | null>(null);
   const [saving, setSaving] = useState(false);
+  const [noticePendingDelete, setNoticePendingDelete] = useState<ClientNotice | null>(null);
+  const [deletingNotice, setDeletingNotice] = useState(false);
 
   // Modal form state
   const [title, setTitle] = useState('');
@@ -195,13 +198,16 @@ export const ClientNoticesTab: React.FC<ClientNoticesTabProps> = ({
 
   const handleDelete = async (notice: ClientNotice) => {
     if (!salonId) return;
-    if (!window.confirm(`Deseja excluir o aviso "${notice.title}"?`)) return;
+    setDeletingNotice(true);
     try {
       await deleteClientNotice(salonId, notice.id);
       toast.success('Aviso excluído.');
+      setNoticePendingDelete(null);
     } catch (err) {
       console.error(err);
       toast.error('Erro ao excluir aviso.');
+    } finally {
+      setDeletingNotice(false);
     }
   };
 
@@ -370,7 +376,7 @@ export const ClientNoticesTab: React.FC<ClientNoticesTabProps> = ({
                             type="button"
                             variant="ghost"
                             size="icon"
-                            onClick={() => handleDelete(notice)}
+                            onClick={() => setNoticePendingDelete(notice)}
                             className="h-8 w-8 text-zinc-400 hover:text-rose-400"
                             title="Excluir aviso"
                           >
@@ -616,6 +622,42 @@ export const ClientNoticesTab: React.FC<ClientNoticesTabProps> = ({
               </Button>
             </div>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(noticePendingDelete)}
+        onOpenChange={(isOpen) => {
+          if (!isOpen && !deletingNotice) setNoticePendingDelete(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md rounded-2xl p-6">
+          <DialogHeader>
+            <DialogTitle className="text-base font-semibold">Excluir aviso?</DialogTitle>
+            <DialogDescription className="text-xs">
+              Deseja excluir o aviso <strong>{noticePendingDelete?.title}</strong>?
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2 pt-3">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={deletingNotice}
+              onClick={() => setNoticePendingDelete(null)}
+              className="rounded-xl text-xs h-9"
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deletingNotice}
+              onClick={() => noticePendingDelete && handleDelete(noticePendingDelete)}
+              className="rounded-xl text-xs h-9"
+            >
+              {deletingNotice ? 'Excluindo...' : 'Excluir Aviso'}
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

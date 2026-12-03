@@ -32,6 +32,8 @@ import { toast } from 'sonner';
 
 import { collection, query, onSnapshot, where, doc } from 'firebase/firestore';
 import { schedulePlanChange, cancelPlanChange, isRealProviderSubscription, isManualActiveSubscription } from '../../lib/billing';
+import { openExternalUrl } from '@/lib/utils';
+import { detectDeviceInfo } from '@/lib/devicePresence';
 
 
 
@@ -326,7 +328,7 @@ export default function SubscriptionPage() {
       } else {
         toast.success(data.message || "Forma de pagamento futura autorizada com sucesso!");
         if (data.authorizationUrl) {
-          window.open(data.authorizationUrl, '_blank');
+          openExternalUrl(data.authorizationUrl, '_blank');
         }
       }
 
@@ -448,14 +450,13 @@ export default function SubscriptionPage() {
     setIsActivating(true);
     let checkoutWindow = null;
     try {
-      if (!window.matchMedia("(display-mode: standalone)").matches && !/iPad|iPhone|iPod/.test(navigator.userAgent)) {
+      const device = detectDeviceInfo();
+      const isAppleMobile = device.category === 'ios' || device.category === 'ipad';
+      if (!device.isPwa && !isAppleMobile) {
         checkoutWindow = window.open('about:blank', '_blank');
-        if (!checkoutWindow) {
-           toast.error('Por favor, permita pop-ups no seu navegador para abrir o checkout de forma segura.');
-           setIsActivating(false);
-           return;
+        if (checkoutWindow) {
+          checkoutWindow.document.write('<div style="font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;background:#FAF9F7;color:#171717;">Conectando ao ambiente seguro de pagamentos...</div>');
         }
-        checkoutWindow.document.write('<div style="font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;background:#000;color:#fff;">Conectando ao ambiente seguro de pagamentos...</div>');
       }
 
       const confirmTargetPlan = selectedPlan || currentPlan;

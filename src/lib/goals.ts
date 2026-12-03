@@ -1,4 +1,5 @@
 import { WeeklyGoalSplit } from '../types';
+import { getLocalDateString, parseLocalDate } from './utils';
 
 export interface NormalizedGoal {
   id: string;
@@ -21,7 +22,7 @@ export interface NormalizedGoal {
 }
 
 export function generateDefaultWeeklySplits(monthStr: string, totalTarget: number): WeeklyGoalSplit[] {
-  let cleanMonth = monthStr || new Date().toISOString().substring(0, 7);
+  let cleanMonth = monthStr || getLocalDateString().substring(0, 7);
   if (cleanMonth.length > 7) cleanMonth = cleanMonth.substring(0, 7);
 
   const parts = cleanMonth.split('-');
@@ -69,7 +70,7 @@ export function generateDefaultWeeklySplits(monthStr: string, totalTarget: numbe
 
 export function getCurrentWeekIndex(weeks: WeeklyGoalSplit[], refDate: Date = new Date()): number {
   if (!weeks || weeks.length === 0) return 0;
-  const todayStr = refDate.toISOString().substring(0, 10);
+  const todayStr = getLocalDateString(refDate);
 
   const matchIdx = weeks.findIndex(w => todayStr >= w.startDate && todayStr <= w.endDate);
   if (matchIdx !== -1) return matchIdx;
@@ -387,7 +388,7 @@ export function normalizeGoal(goal: any, fallbackCurrentValue?: number): Normali
   const scope = goal.goalScope ?? goal.scope ?? "professional";
 
   // Month parsing
-  let month = goal.month || new Date().toISOString().substring(0, 7);
+  let month = goal.month || getLocalDateString().substring(0, 7);
   // Ensure month format is YYYY-MM
   if (month.length > 7) {
     month = month.substring(0, 7);
@@ -397,8 +398,9 @@ export function normalizeGoal(goal: any, fallbackCurrentValue?: number): Normali
   let startDate: Date;
   let endDate: Date;
 
-  if (goal.startDate) {
-    startDate = new Date(goal.startDate);
+  const parsedStart = goal.startDate ? parseLocalDate(goal.startDate) : null;
+  if (parsedStart) {
+    startDate = parsedStart;
   } else {
     // Start of the month
     const parts = month.split("-");
@@ -407,8 +409,9 @@ export function normalizeGoal(goal: any, fallbackCurrentValue?: number): Normali
     startDate = new Date(year, m, 1);
   }
 
-  if (goal.endDate) {
-    endDate = new Date(goal.endDate);
+  const parsedEnd = goal.endDate ? parseLocalDate(goal.endDate) : null;
+  if (parsedEnd) {
+    endDate = parsedEnd;
   } else {
     // End of the month
     const parts = month.split("-");

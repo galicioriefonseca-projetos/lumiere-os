@@ -143,11 +143,33 @@ export async function registerPushNotificationsDetailed(
   userId: string,
   targetProfessionalId?: string
 ): Promise<PushRegistrationResult> {
-  if (
-    typeof window === 'undefined' ||
-    !('Notification' in window) ||
-    !('serviceWorker' in navigator)
-  ) {
+  if (typeof window === 'undefined') {
+    return {
+      success: false,
+      token: null,
+      permission: 'unsupported',
+      errorReason: 'Ambiente sem janela do navegador.',
+    };
+  }
+
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+  const maxTouch = typeof navigator !== 'undefined' && typeof navigator.maxTouchPoints === 'number' ? navigator.maxTouchPoints : 0;
+  const isAppleMobile = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && maxTouch > 1);
+  const isStandalone =
+    Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches) ||
+    Boolean((navigator as { standalone?: boolean }).standalone);
+
+  if (isAppleMobile && !isStandalone && !('Notification' in window)) {
+    return {
+      success: false,
+      token: null,
+      permission: 'unsupported',
+      errorReason:
+        'No iPhone e iPad, adicione o LumièreOS à Tela de Início (Compartilhar → Adicionar à Tela de Início) e abra pelo ícone para ativar notificações push.',
+    };
+  }
+
+  if (!('Notification' in window) || !('serviceWorker' in navigator)) {
     return {
       success: false,
       token: null,
@@ -240,7 +262,7 @@ export async function registerPushNotificationsDetailed(
     return {
       success: false,
       token: null,
-      permission: Notification.permission,
+      permission: typeof Notification !== 'undefined' ? Notification.permission : 'unsupported',
       errorReason: message,
     };
   }

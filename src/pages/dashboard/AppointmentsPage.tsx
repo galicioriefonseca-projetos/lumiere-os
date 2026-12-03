@@ -28,7 +28,7 @@ import {
   UserPlus, Percent, CreditCard, ChevronRight, CheckCircle2, AlertCircle, ShoppingCart,
   Receipt, DoorOpen
 } from 'lucide-react';
-import { formatBRL, cn } from '@/lib/utils';
+import { formatBRL, cn, parseLocalDateTimeMs } from '@/lib/utils';
 import { triggerAppointmentPushNotification } from '../../lib/pushNotifications';
 import { motion, AnimatePresence } from 'motion/react';
 import { getAvailableSlots } from '../../lib/availability';
@@ -203,7 +203,7 @@ export default function AppointmentsPage() {
     unsubs.push(onSnapshot(qa, (snapshot) => {
       const arr: Appointment[] = [];
       snapshot.forEach(d => arr.push({ id: d.id, ...d.data() } as Appointment));
-      setAppointments(arr.sort((a, b) => new Date(`${a.date}T${a.time}`).getTime() - new Date(`${b.date}T${b.time}`).getTime()));
+      setAppointments(arr.sort((a, b) => parseLocalDateTimeMs(a.date, a.time) - parseLocalDateTimeMs(b.date, b.time)));
       setLoading(false);
     }, (error) => {
       reportFirestoreListenerError(error, OperationType.LIST, `salons/${salonData.id}/appointments`);

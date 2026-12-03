@@ -27,6 +27,7 @@ import {
   saveWhatsAppSettings,
   testWhatsAppWebhookApi,
 } from '@/services/appointmentsService';
+import { copyTextToClipboard } from '@/lib/utils';
 
 interface WhatsAppSettingsDialogProps {
   open: boolean;
@@ -176,12 +177,11 @@ export const WhatsAppSettingsDialog: React.FC<WhatsAppSettingsDialogProps> = ({
     }
   };
 
-  const copyText = (value: string, label: string) => {
+  const copyText = async (value: string, label: string) => {
     if (!value) return;
-    navigator.clipboard
-      .writeText(value)
-      .then(() => toast.success(`${label} copiado!`))
-      .catch(() => toast.error('Não foi possível copiar.'));
+    const copied = await copyTextToClipboard(value);
+    if (copied) toast.success(`${label} copiado!`);
+    else toast.error('Não foi possível copiar.');
   };
 
   return (

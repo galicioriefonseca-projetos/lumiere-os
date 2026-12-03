@@ -90,14 +90,26 @@
 }
 
 @layer base {
-  * { @apply border-border outline-ring/50; }
-  html { min-height: 100dvh; overflow-x: hidden; background-color: #F6F5F2; }
+  * {
+    @apply border-border outline-ring/50;
+    -webkit-tap-highlight-color: transparent;
+  }
+  html {
+    min-height: 100dvh;
+    overflow-x: hidden;
+    overflow-x: clip;
+    background-color: #F6F5F2;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
   body { 
     @apply bg-background text-foreground; 
     min-height: 100dvh; 
-    overflow-x: hidden; 
+    overflow-x: hidden;
+    overflow-x: clip;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11"; 
-    -webkit-font-smoothing: antialiased; 
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     background-color: #F6F5F2;
     background-image: 
       radial-gradient(ellipse 90% 60% at 50% -15%, rgba(216, 199, 159, 0.25) 0%, transparent 70%),
@@ -110,6 +122,40 @@
   }
   #root { min-height: 100dvh; display: flex; flex-direction: column; }
   h1,h2,h3,h4,h5,h6 { @apply font-heading tracking-tight; }
+  button, a, [role="button"], summary {
+    touch-action: manipulation;
+  }
+}
+
+/* iOS / iPadOS Safari & touch device ergonomics */
+@supports (-webkit-touch-callout: none) {
+  body {
+    background-attachment: scroll;
+  }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  body {
+    background-attachment: scroll;
+  }
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.pl-safe {
+  padding-left: env(safe-area-inset-left, 0px);
+}
+.pr-safe {
+  padding-right: env(safe-area-inset-right, 0px);
 }
 
 .surface-elevated { box-shadow: 0 1px 3px rgba(23,23,23,.04), 0 10px 30px rgba(184,155,94,.08); }

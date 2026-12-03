@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -65,6 +66,8 @@ export const ClientCustomFieldsModal: React.FC<ClientCustomFieldsModalProps> = (
   const [editingField, setEditingField] = useState<ClientCustomField | null>(null);
   const [saving, setSaving] = useState(false);
   const [applyingPreset, setApplyingPreset] = useState(false);
+  const [fieldPendingDelete, setFieldPendingDelete] = useState<ClientCustomField | null>(null);
+  const [deletingField, setDeletingField] = useState(false);
 
   // Field builder form state
   const [label, setLabel] = useState('');
@@ -191,13 +194,16 @@ export const ClientCustomFieldsModal: React.FC<ClientCustomFieldsModalProps> = (
 
   const handleDeleteField = async (field: ClientCustomField) => {
     if (!salonId) return;
-    if (!window.confirm(`Deseja remover o campo "${field.label}"?`)) return;
+    setDeletingField(true);
     try {
       await deleteClientCustomField(salonId, field.id);
       toast.success('Campo removido.');
+      setFieldPendingDelete(null);
     } catch (err) {
       console.error(err);
       toast.error('Erro ao excluir campo.');
+    } finally {
+      setDeletingField(false);
     }
   };
 
@@ -538,7 +544,7 @@ export const ClientCustomFieldsModal: React.FC<ClientCustomFieldsModalProps> = (
                                 type="button"
                                 variant="ghost"
                                 size="icon"
-                                onClick={() => handleDeleteField(field)}
+                                onClick={() => setFieldPendingDelete(field)}
                                 className="h-7 w-7 text-zinc-400 hover:text-rose-400"
                                 title="Remover campo"
                               >
@@ -556,6 +562,42 @@ export const ClientCustomFieldsModal: React.FC<ClientCustomFieldsModalProps> = (
           )}
         </div>
       </DialogContent>
+
+      <Dialog
+        open={Boolean(fieldPendingDelete)}
+        onOpenChange={(isOpen) => {
+          if (!isOpen && !deletingField) setFieldPendingDelete(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md rounded-2xl p-6">
+          <DialogHeader>
+            <DialogTitle className="text-base font-semibold">Remover campo da ficha?</DialogTitle>
+            <DialogDescription className="text-xs">
+              Deseja remover o campo <strong>{fieldPendingDelete?.label}</strong>?
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2 pt-3">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={deletingField}
+              onClick={() => setFieldPendingDelete(null)}
+              className="rounded-xl text-xs h-9"
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deletingField}
+              onClick={() => fieldPendingDelete && handleDeleteField(fieldPendingDelete)}
+              className="rounded-xl text-xs h-9"
+            >
+              {deletingField ? 'Removendo...' : 'Remover Campo'}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </Dialog>
   );
 };

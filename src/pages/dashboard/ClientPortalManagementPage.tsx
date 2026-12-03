@@ -54,6 +54,7 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import { ClientReport, ClientContract, ClientPortalInvite, ClientApproval, ClientTicket, ClientDeliverable, ClientServiceRequest, LumiereSystemUser } from '../../types';
+import { copyTextToClipboard, openExternalUrl } from '@/lib/utils';
 
 export default function ClientPortalManagementPage() {
   const { currentUser, salonData } = useAuth();
@@ -474,7 +475,7 @@ export default function ClientPortalManagementPage() {
   };
 
   // Copy Direct Client Portal Link (Sem necessidade de cadastro do cliente)
-  const handleCopyPortalLink = (companyId: string, companyName?: string) => {
+  const handleCopyPortalLink = async (companyId: string, companyName?: string) => {
     const comp = availableCompanies.find(c => c.id === companyId);
     let link = '';
     if (comp?.inviteToken) {
@@ -482,10 +483,14 @@ export default function ClientPortalManagementPage() {
     } else {
       link = `${window.location.origin}/portal?previewClient=${companyId}&previewSalon=${salonData?.id || ''}`;
     }
-    navigator.clipboard.writeText(link);
-    setCopiedToken(companyId);
-    toast.success(`Link do portal de ${comp?.name || companyName || 'empresa'} copiado com sucesso!`);
-    setTimeout(() => setCopiedToken(null), 3000);
+    const copied = await copyTextToClipboard(link);
+    if (copied) {
+      setCopiedToken(companyId);
+      toast.success(`Link do portal de ${comp?.name || companyName || 'empresa'} copiado com sucesso!`);
+      setTimeout(() => setCopiedToken(null), 3000);
+    } else {
+      toast.error('Não foi possível copiar o link.');
+    }
   };
 
   // Send Direct Portal Link via WhatsApp
@@ -502,16 +507,20 @@ export default function ClientPortalManagementPage() {
     );
     const cleanPhone = (company.phone || '').replace(/\D/g, '');
     const url = cleanPhone ? `https://wa.me/55${cleanPhone}?text=${message}` : `https://wa.me/?text=${message}`;
-    window.open(url, '_blank');
+    openExternalUrl(url, '_blank');
   };
 
   // Copy Link to Clipboard
-  const handleCopyInviteLink = (token: string) => {
+  const handleCopyInviteLink = async (token: string) => {
     const fullLink = `${window.location.origin}/portal?token=${token}`;
-    navigator.clipboard.writeText(fullLink);
-    setCopiedToken(token);
-    toast.success('Link do portal copiado para a área de transferência!');
-    setTimeout(() => setCopiedToken(null), 3000);
+    const copied = await copyTextToClipboard(fullLink);
+    if (copied) {
+      setCopiedToken(token);
+      toast.success('Link do portal copiado para a área de transferência!');
+      setTimeout(() => setCopiedToken(null), 3000);
+    } else {
+      toast.error('Não foi possível copiar o link.');
+    }
   };
 
   // Send via WhatsApp
@@ -3364,9 +3373,10 @@ export default function ClientPortalManagementPage() {
                   <span className="text-xs font-mono text-[#DFC498] truncate select-all">{createdInviteModal.link}</span>
                   <Button
                     size="sm"
-                    onClick={() => {
-                      navigator.clipboard.writeText(createdInviteModal.link);
-                      toast.success('Link do portal copiado com sucesso!');
+                    onClick={async () => {
+                      const copied = await copyTextToClipboard(createdInviteModal.link);
+                      if (copied) toast.success('Link do portal copiado com sucesso!');
+                      else toast.error('Não foi possível copiar o link.');
                     }}
                     variant="ghost"
                     className="h-7 px-2 text-[#DFC498] hover:bg-white/5"

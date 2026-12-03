@@ -67,8 +67,8 @@ export function DashboardMobileNavigation({
         onClick={onClose}
       />
       {/* Slider Container - Paleta Landing Page */}
-      <div className="fixed inset-y-0 left-0 w-72 max-w-[85vw] bg-card border-r border-border flex flex-col z-50 animate-in slide-in-from-left duration-200">
-        <div className="h-16 flex items-center justify-between px-5 border-b border-border">
+      <div className="fixed inset-y-0 left-0 w-72 max-w-[85vw] h-dvh bg-card border-r border-border flex flex-col z-50 animate-in slide-in-from-left duration-200 pt-safe">
+        <div className="h-16 flex items-center justify-between px-5 border-b border-border shrink-0">
           <div className="flex items-center gap-2">
             <Crown className="w-5 h-5 text-primary" />
             <span className="text-sm font-bold tracking-widest text-foreground uppercase font-sans">Lumière<span className="text-primary">OS</span></span>
@@ -183,7 +183,7 @@ export function DashboardMobileNavigation({
           </div>
         </div>
         
-        <div className="p-4 border-t border-border bg-card">
+        <div className="p-4 pb-safe border-t border-border bg-card shrink-0">
           <div className="flex items-center gap-3 px-3 mb-4">
             <div className="w-9 h-9 rounded-xl bg-accent border border-primary/20 flex items-center justify-center text-primary font-bold">
               {userData?.fullName?.charAt(0).toUpperCase()}

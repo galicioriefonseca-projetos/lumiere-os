@@ -62,7 +62,7 @@ import {
 } from 'lucide-react';
 import { PROFESSIONAL_SPECIALTIES } from '../../data/professionalSpecialties';
 import { useLumiLexicon } from '../../hooks/useLumiLexicon';
-import { formatBRL } from '@/lib/utils';
+import { copyTextToClipboard, formatBRL } from '@/lib/utils';
 import AvatarUpload from '@/components/ui/AvatarUpload';
 import { ResolvedPresence, resolvePresenceState } from '@/lib/devicePresence';
 import { DeviceCategoryIcon, PresenceSummaryInline } from '@/components/DevicePresenceIndicator';
@@ -736,8 +736,10 @@ export default function ProfessionalsPage() {
     });
     message +=
       'Cada pessoa deve acessar o link referente à sua função e concluir o cadastro com nome, e-mail e WhatsApp.';
-    navigator.clipboard.writeText(message);
-    toast.success('Mensagem de grupo copiada!');
+    void copyTextToClipboard(message).then((copied) => {
+      if (copied) toast.success('Mensagem de grupo copiada!');
+      else toast.error('Não foi possível copiar a mensagem.');
+    });
   };
 
   const cancelInvite = async (inviteId: string) => {
@@ -811,11 +813,15 @@ export default function ProfessionalsPage() {
     }
   };
 
-  const copyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedLink(text);
-    toast.success('Link copiado!');
-    setTimeout(() => setCopiedLink(''), 2000);
+  const copyToClipboard = async (text: string) => {
+    const copied = await copyTextToClipboard(text);
+    if (copied) {
+      setCopiedLink(text);
+      toast.success('Link copiado!');
+      setTimeout(() => setCopiedLink(''), 2000);
+    } else {
+      toast.error('Não foi possível copiar o link.');
+    }
   };
 
   const toggleStatus = async (prof: EnrichedProfessional) => {
@@ -1167,14 +1173,15 @@ export default function ProfessionalsPage() {
                         </Button>
 
                         <Button
-                          onClick={() => {
+                          onClick={async () => {
                             const specStr =
                               functionFormData.specialty === 'Outro'
                                 ? functionFormData.customSpecialty
                                 : functionFormData.specialty;
                             const msg = `Você recebeu um convite para acessar o LumièreOS do ${salonData?.name} como ${specStr}. Acesse o link e conclua seu cadastro: ${functionGeneratedLink}`;
-                            navigator.clipboard.writeText(msg);
-                            toast.success('Mensagem individual copiada!');
+                            const copied = await copyTextToClipboard(msg);
+                            if (copied) toast.success('Mensagem individual copiada!');
+                            else toast.error('Não foi possível copiar a mensagem.');
                           }}
                           variant="outline"
                           className="flex-1 border-[#E5E2DC] text-[#171717] hover:bg-[#FAF9F7] rounded-xl h-10 text-xs flex items-center justify-center gap-1.5"
@@ -1799,11 +1806,12 @@ export default function ProfessionalsPage() {
                       {isFunctionLink && (
                         <>
                           <Button
-                            onClick={() => {
+                            onClick={async () => {
                               const specStr = invite.specialty || invite.role;
                               const msg = `Você recebeu um convite para acessar o LumièreOS do ${salonData?.name} como ${specStr}. Acesse o link e conclua seu cadastro: ${link}`;
-                              navigator.clipboard.writeText(msg);
-                              toast.success('Mensagem individual copiada!');
+                              const copied = await copyTextToClipboard(msg);
+                              if (copied) toast.success('Mensagem individual copiada!');
+                              else toast.error('Não foi possível copiar a mensagem.');
                             }}
                             variant="outline"
                             className="border-[#E5E2DC] text-[#171717] hover:bg-[#FAF9F7] flex items-center gap-1 h-8 rounded-lg text-xs px-2.5 whitespace-nowrap"
@@ -3058,10 +3066,11 @@ export default function ProfessionalsPage() {
             <div className="grid grid-cols-2 gap-2 pt-1">
               <Button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   const msg = `Pessoal, segue o link para cadastro no LumièreOS do ${salonData?.name || 'nosso espaço'}. Acesse com sua conta Google, escolha sua função principal e marque também as funções extras que você realiza.\n\n${teamInviteLink}`;
-                  navigator.clipboard.writeText(msg);
-                  toast.success('Mensagem formatada copiada!');
+                  const copied = await copyTextToClipboard(msg);
+                  if (copied) toast.success('Mensagem formatada copiada!');
+                  else toast.error('Não foi possível copiar a mensagem.');
                 }}
                 variant="outline"
                 className="border-[#E5E2DC] hover:border-[#B89B5E] text-[#171717] rounded-xl h-10 px-4 text-xs font-medium flex items-center justify-center gap-1.5"

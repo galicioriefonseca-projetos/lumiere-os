@@ -14,7 +14,8 @@
     "test:rules": "firebase emulators:exec --only firestore \"vitest run firestore.rules.test.ts\"",
     "test:webhook": "vitest run tests/webhook/webhook-security.test.ts",
     "test:billing": "vitest run tests/billing/billing-security.test.ts tests/billing/subscription-idempotency.test.ts",
-    "test": "npm run test:webhook && npm run test:billing",
+    "test:cross-platform": "vitest run tests/cross-platform/device-and-date.test.ts",
+    "test": "npm run test:webhook && npm run test:billing && npm run test:cross-platform",
     "test:security": "npm run test:webhook && npm run test:billing",
     "check:release": "node scripts/verify-release.mjs",
     "verify": "npm run lint && npm run test:security && npm run build && npm run check:release"

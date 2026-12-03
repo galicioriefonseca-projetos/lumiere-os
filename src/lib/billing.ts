@@ -1,5 +1,6 @@
 import { auth } from '@/lib/firebase';
-import { PlanType, Salon } from '../types';
+import { parseLocalDate } from '@/lib/utils';
+import { Salon } from '../types';
 
 export function formatCurrencyBRL(value: number): string {
   return new Intl.NumberFormat('pt-BR', {
@@ -9,15 +10,15 @@ export function formatCurrencyBRL(value: number): string {
 }
 
 export function getNextBillingDate(date: number | undefined | string): Date | null {
-  if (!date) return null;
-  return new Date(date);
+  return parseLocalDate(date);
 }
 
-export function isPaymentOverdue(salon: any): boolean {
+export function isPaymentOverdue(salon: Partial<Salon> & { billing?: { status?: string; nextDueDate?: string | number } }): boolean {
   if (salon.billing?.status === 'OVERDUE') return true;
   if (!salon.billing?.nextDueDate) return false;
   
-  const nextBilling = new Date(salon.billing.nextDueDate);
+  const nextBilling = parseLocalDate(salon.billing.nextDueDate);
+  if (!nextBilling) return false;
   const now = new Date();
   
   const graceDate = new Date(nextBilling);
@@ -26,9 +27,10 @@ export function isPaymentOverdue(salon: any): boolean {
   return now > graceDate && salon.billing?.status !== 'PENDING';
 }
 
-export function isPaymentDueInDays(salon: any, days: number): boolean {
+export function isPaymentDueInDays(salon: Partial<Salon> & { billing?: { nextDueDate?: string | number } }, days: number): boolean {
   if (!salon.billing?.nextDueDate) return false;
-  const nextBilling = new Date(salon.billing.nextDueDate);
+  const nextBilling = parseLocalDate(salon.billing.nextDueDate);
+  if (!nextBilling) return false;
   const now = new Date();
   
   const diffTime = nextBilling.getTime() - now.getTime();

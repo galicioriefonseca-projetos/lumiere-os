@@ -54,7 +54,7 @@ import {
   TrendingUp,
   Wallet,
 } from "lucide-react";
-import { cn, formatBRL } from "@/lib/utils";
+import { cn, formatBRL, getLocalDateString, parseLocalDateTimeMs } from "@/lib/utils";
 import {
   Area,
   AreaChart,
@@ -145,7 +145,7 @@ export default function FinancialPage() {
   const [category, setCategory] = useState("Serviços");
   const [paymentMethod, setPaymentMethod] = useState("Pix");
   const [txStatus, setTxStatus] = useState<"paid" | "pending">("paid");
-  const [date, setDate] = useState(() => new Date().toISOString().substring(0, 10));
+  const [date, setDate] = useState(() => getLocalDateString());
 
   useEffect(() => {
     setCategory(type === "revenue" ? "Serviços" : "Materiais e Produtos");
@@ -174,7 +174,7 @@ export default function FinancialPage() {
           snap.forEach((d) => items.push({ id: d.id, ...d.data() } as FinancialTransaction));
           items.sort(
             (a, b) =>
-              new Date(b.date).getTime() - new Date(a.date).getTime() ||
+              parseLocalDateTimeMs(b.date) - parseLocalDateTimeMs(a.date) ||
               (b.createdAt || 0) - (a.createdAt || 0)
           );
           setTransactions(items);

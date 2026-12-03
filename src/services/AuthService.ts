@@ -20,17 +20,25 @@ import { clearWorkspaceToken } from './googleWorkspaceService';
 const DEMO_MODE_ENABLED = import.meta.env.VITE_ENABLE_DEMO_MODE === "true";
 const DEMO_USER_EMAIL = import.meta.env.VITE_DEMO_USER_EMAIL || "";
 const PENDING_OAUTH_KEY = "lumiere_pending_oauth_action";
+export const OAUTH_REDIRECT_TARGET_KEY = "lumiere_oauth_redirect_target";
 
 function isStandaloneMode(): boolean {
   if (typeof window === "undefined") return false;
   return Boolean(
     window.matchMedia?.("(display-mode: standalone)")?.matches ||
-      (window.navigator as any)?.standalone === true
+      (window.navigator as { standalone?: boolean })?.standalone === true
   );
 }
 
-function shouldFallbackToRedirect(err: any): boolean {
-  const code = String(err?.code || "");
+function isAppleTouchDevice(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  const maxTouch = typeof navigator.maxTouchPoints === "number" ? navigator.maxTouchPoints : 0;
+  return /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && maxTouch > 1);
+}
+
+function shouldFallbackToRedirect(err: unknown): boolean {
+  const code = String((err as { code?: string })?.code || "");
   if (
     code === "auth/popup-blocked" ||
     code === "auth/operation-not-supported-in-this-environment" ||
@@ -38,7 +46,7 @@ function shouldFallbackToRedirect(err: any): boolean {
   ) {
     return true;
   }
-  if (isStandaloneMode() && code === "auth/internal-error") {
+  if ((isStandaloneMode() || isAppleTouchDevice()) && (code === "auth/internal-error" || code === "auth/network-request-failed")) {
     return true;
   }
   return false;
@@ -257,6 +265,84 @@ export const AuthService = {
         return null;
       }
 
+      if (pending?.type === 'client_portal_invite' && pending?.token) {
+        const idToken = await user.getIdToken(true);
+        const res = await fetch('/api/client-portal/accept-invite', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`
+          },
+          body: JSON.stringify({
+            token: pending.token,
+            fullName: user.displayName || pending.fullName || 'Cliente',
+            companyName: pending.companyName || user.displayName || 'Cliente',
+            phone: pending.phone || ''
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { error: data.error || 'Erro ao vincular convite com o Google.' };
+        }
+        try {
+          sessionStorage.setItem(OAUTH_REDIRECT_TARGET_KEY, '/portal');
+        } catch {}
+        return null;
+      }
+
+      if (pending?.type === 'activation') {
+        const now = Date.now();
+        const targetSalonId = String(pending.salonId || '');
+        const userRef = doc(db, 'users', user.uid);
+        const userSnap = await getDoc(userRef);
+        const finalFullName = user.displayName || 'Proprietário Lumière';
+
+        if (userSnap.exists()) {
+          await updateDoc(userRef, {
+            salonId: targetSalonId || userSnap.data()?.salonId || '',
+            role: 'owner',
+            isActive: true,
+            updatedAt: now
+          });
+        } else {
+          await setDoc(userRef, {
+            id: user.uid,
+            fullName: finalFullName,
+            email: user.email || pending.email || '',
+            phone: user.phoneNumber || '',
+            role: 'owner',
+            salonId: targetSalonId,
+            isActive: true,
+            createdAt: now,
+            updatedAt: now
+          });
+        }
+
+        if (targetSalonId) {
+          const salonRef = doc(db, 'salons', targetSalonId);
+          const salonSnap = await getDoc(salonRef);
+          if (salonSnap.exists()) {
+            await updateDoc(salonRef, {
+              ownerId: user.uid,
+              ownerEmail: user.email || '',
+              ownerName: finalFullName,
+              subscriptionStatus: 'active',
+              activationStatus: 'active',
+              isActive: true,
+              updatedAt: now
+            });
+          }
+        }
+
+        try {
+          await logAuthAuditEvent(user.email || user.uid, 'Conta ativada');
+        } catch {}
+        try {
+          sessionStorage.setItem(OAUTH_REDIRECT_TARGET_KEY, '/dashboard');
+        } catch {}
+        return null;
+      }
+
       await syncAuthenticatedGoogleUser(user);
       return null;
     } catch (err: any) {
@@ -270,6 +356,31 @@ export const AuthService = {
         return { error: err.message };
       }
       return null;
+    }
+  },
+
+  async signInWithGooglePopupOrRedirect(
+    pendingAction: { type: 'register' | 'activation' | 'client_portal_invite'; [key: string]: unknown }
+  ): Promise<AuthUser | null> {
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    const activeAuth = getAuth();
+    if (!activeAuth) {
+      throw new Error('Auth instance is null');
+    }
+
+    try {
+      const result = await signInWithPopup(activeAuth, provider);
+      return result.user;
+    } catch (err: unknown) {
+      if (shouldFallbackToRedirect(err)) {
+        try {
+          localStorage.setItem(PENDING_OAUTH_KEY, JSON.stringify(pendingAction));
+        } catch {}
+        await signInWithRedirect(activeAuth, provider);
+        return null;
+      }
+      throw err;
     }
   },
 

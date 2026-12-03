@@ -19,6 +19,7 @@ import {
   FileImage
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { copyTextToClipboard } from '@/lib/utils';
 import { ClientApproval } from '@/types';
 
 interface CreativeLibraryTabProps {
@@ -68,11 +69,15 @@ export default function CreativeLibraryTab({
     }
   };
 
-  const handleCopyCopyText = (id: string, text: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedId(id);
-    toast.success('Texto copiado para a área de transferência!');
-    setTimeout(() => setCopiedId(null), 3000);
+  const handleCopyCopyText = async (id: string, text: string) => {
+    const copied = await copyTextToClipboard(text);
+    if (copied) {
+      setCopiedId(id);
+      toast.success('Texto copiado para a área de transferência!');
+      setTimeout(() => setCopiedId(null), 3000);
+    } else {
+      toast.error('Não foi possível copiar o texto.');
+    }
   };
 
   const filteredCreatives = creatives.filter(item => {

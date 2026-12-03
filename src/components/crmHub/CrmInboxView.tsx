@@ -527,7 +527,7 @@ export function CrmInboxView({
   };
 
   return (
-    <div className="bg-card border border-border rounded-xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-[560px] lg:h-[calc(100vh-220px)]">
+    <div className="bg-card border border-border rounded-xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 min-h-[560px] lg:h-[calc(100dvh-220px)]">
       {/* COLUNA 1: LISTA DE CONVERSAS */}
       <div
         className={`lg:col-span-3 border-b lg:border-b-0 lg:border-r border-border flex-col bg-secondary/40 min-h-[540px] lg:min-h-0 ${

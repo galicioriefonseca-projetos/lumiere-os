@@ -13,6 +13,7 @@ import {
 import { db } from '@/lib/firebase';
 import { Salon, Professional, Service, Appointment } from '@/types';
 import { getAvailableSlots, getAvailableDays } from '@/lib/availability';
+import { getLocalDateString } from '@/lib/utils';
 import { 
   Calendar, 
   Clock, 
@@ -133,7 +134,7 @@ export default function BookingPage() {
 
         // Fetch active appointments to check slots for availability in next 45 days
         const apptsRef = collection(db, 'salons', salonDoc.id, 'appointments');
-        const todayStr = new Date().toISOString().split('T')[0];
+        const todayStr = getLocalDateString();
         const apptsSnap = await getDocs(query(apptsRef, where('date', '>=', todayStr)));
         const loadedAppts = apptsSnap.docs.map(d => ({ id: d.id, ...d.data() } as Appointment));
         setAppointments(loadedAppts);
@@ -337,7 +338,7 @@ export default function BookingPage() {
   // Render Loader
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#F6F5F2] text-[#171717] flex flex-col justify-center items-center p-6 font-sans select-none" id="booking_page_loading">
+      <div className="min-h-dvh bg-[#F6F5F2] text-[#171717] flex flex-col justify-center items-center p-6 font-sans select-none" id="booking_page_loading">
         <div className="w-11 h-11 border-4 border-[#E5E2DC] border-t-[#171717] rounded-full animate-spin"></div>
         <p className="mt-4 text-[#6B6B6B] font-medium text-sm">Carregando portal de agendamentos...</p>
       </div>
@@ -347,7 +348,7 @@ export default function BookingPage() {
   // Render Booking Error (e.g., Disabled, Not found, Server Issues)
   if (errorMsg) {
     return (
-      <div className="min-h-screen bg-[#F6F5F2] text-[#171717] flex flex-col justify-center items-center p-6 font-sans text-center max-w-sm mx-auto" id="booking_page_error">
+      <div className="min-h-dvh bg-[#F6F5F2] text-[#171717] flex flex-col justify-center items-center p-6 font-sans text-center max-w-sm mx-auto" id="booking_page_error">
         <CalendarDays className="w-14 h-14 text-[#8A6D36] mb-4 stroke-[1.5]" />
         <h1 className="text-xl font-bold tracking-tight text-[#171717] mb-2">Agendamento Online</h1>
         {salon && (
@@ -371,9 +372,9 @@ export default function BookingPage() {
   const progressPct = ((step - 1) / 4) * 100;
 
   return (
-    <div className="min-h-screen bg-[#F6F5F2] text-[#171717] font-sans select-none" id="booking_page_container">
+    <div className="min-h-dvh bg-[#F6F5F2] text-[#171717] font-sans select-none" id="booking_page_container">
       {/* Wizard Centered Card */}
-      <div className="max-w-md mx-auto min-h-screen flex flex-col justify-between py-6 px-4" id="booking_page_card">
+      <div className="max-w-md mx-auto min-h-dvh flex flex-col justify-between py-6 px-4 pb-safe" id="booking_page_card">
         
         {/* Progress header & Back actions (steps 2 to 5) */}
         {step > 1 && step < 6 && (

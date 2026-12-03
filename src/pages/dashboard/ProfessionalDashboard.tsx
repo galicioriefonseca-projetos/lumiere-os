@@ -41,7 +41,7 @@ import {
   ExternalLink,
   Copy,
 } from "lucide-react";
-import { formatBRL, cn } from "@/lib/utils";
+import { formatBRL, cn, copyTextToClipboard } from "@/lib/utils";
 import {
   calculateGoalProgress,
   normalizeGoal,
@@ -2060,11 +2060,10 @@ export default function ProfessionalDashboard() {
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => {
-                    navigator.clipboard
-                      .writeText(waDispatchResult.response.confirmUrl)
-                      .then(() => toast.success("Link de confirmação copiado!"))
-                      .catch(() => toast.error("Não foi possível copiar."));
+                  onClick={async () => {
+                    const copied = await copyTextToClipboard(waDispatchResult.response.confirmUrl);
+                    if (copied) toast.success("Link de confirmação copiado!");
+                    else toast.error("Não foi possível copiar.");
                   }}
                   className="h-10 rounded-xl border-[#E5E2DC] text-xs font-semibold gap-1.5"
                 >

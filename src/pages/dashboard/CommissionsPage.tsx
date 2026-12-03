@@ -57,7 +57,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { cn, formatBRL } from "@/lib/utils";
+import { cn, formatBRL, parseLocalDateTimeMs } from "@/lib/utils";
 import { canEditCommissionRules } from "../../lib/permissions";
 import {
   Bar,
@@ -748,7 +748,7 @@ export default function CommissionsPage() {
       )
       .sort(
         (a, b) =>
-          new Date(`${b.date}T${b.time}`).getTime() - new Date(`${a.date}T${a.time}`).getTime()
+          parseLocalDateTimeMs(b.date, b.time) - parseLocalDateTimeMs(a.date, a.time)
       );
   }, [selectedExtratoProf, appointments, startDate, endDate]);
 

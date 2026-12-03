@@ -17,6 +17,7 @@ import {
 import { useAuth } from '../../contexts/AuthContext';
 import AuthLayout from '../../components/auth/AuthLayout';
 import AuthCard from '../../components/auth/AuthCard';
+import { copyTextToClipboard, openExternalUrl } from '@/lib/utils';
 import { toast } from 'sonner';
 
 function playSuccessChime() {
@@ -157,20 +158,20 @@ export default function WaitingPaymentPage() {
 
   const handleOpenCheckout = () => {
     if (checkoutUrl) {
-      window.open(checkoutUrl, '_blank', 'noopener,noreferrer');
+      openExternalUrl(checkoutUrl, '_blank');
     } else {
-      window.open('https://asaas.com.br', '_blank', 'noopener,noreferrer');
+      openExternalUrl('https://asaas.com.br', '_blank');
     }
   };
 
   const handleCopyCheckoutLink = async () => {
     if (!checkoutUrl) return;
-    try {
-      await navigator.clipboard.writeText(checkoutUrl);
+    const copied = await copyTextToClipboard(checkoutUrl);
+    if (copied) {
       setCopiedLink(true);
       toast.success('Link de pagamento copiado para a área de transferência!');
       setTimeout(() => setCopiedLink(false), 2500);
-    } catch {
+    } else {
       toast.error('Não foi possível copiar o link.');
     }
   };

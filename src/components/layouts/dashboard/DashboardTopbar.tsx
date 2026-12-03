@@ -30,7 +30,7 @@ export function DashboardTopbar({ onOpenMobileMenu, onOpenGuide, onOpenRoadmap, 
   };
 
   return (
-    <header className="h-16 md:h-20 border-b border-border/80 bg-card/90 backdrop-blur-xl flex items-center justify-between gap-2 px-3 sm:px-4 md:px-8 sticky top-0 z-10">
+    <header className="pt-safe min-h-16 md:min-h-20 border-b border-border/80 bg-card/90 backdrop-blur-xl flex items-center justify-between gap-2 px-3 sm:px-4 md:px-8 sticky top-0 z-10">
       <div className="flex items-center gap-2.5 sm:gap-3.5 md:hidden min-w-0">
         <button onClick={onOpenMobileMenu} aria-label="Abrir menu" className="p-2 rounded-lg border border-border bg-secondary hover:border-primary/30 transition-colors shrink-0">
           <Menu className="w-5 h-5 text-foreground" />

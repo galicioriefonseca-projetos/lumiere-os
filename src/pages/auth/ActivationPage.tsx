@@ -2,13 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { Sparkles, KeyRound, Mail, ShieldCheck, Check, AlertTriangle, ArrowRight } from 'lucide-react';
-import { getAuth, createUserWithEmailAndPassword, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+import { getAuth, createUserWithEmailAndPassword } from 'firebase/auth';
 import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '../../contexts/AuthContext';
 import AuthLayout from '../../components/auth/AuthLayout';
 import AuthCard from '../../components/auth/AuthCard';
 import { translateAuthError, checkIfEmailExists, validateActivationToken, markActivationTokenUsed } from '../../lib/auth-helpers';
+import { AuthService, OAUTH_REDIRECT_TARGET_KEY } from '@/services/AuthService';
 import { logAuthAuditEvent } from '../../lib/audit';
 
 export default function ActivationPage() {
@@ -95,6 +96,20 @@ export default function ActivationPage() {
     initActivation();
   }, [tokenParam, emailParamLegacy, salonIdParamLegacy]);
 
+  useEffect(() => {
+    try {
+      const target = sessionStorage.getItem(OAUTH_REDIRECT_TARGET_KEY);
+      if (target === '/dashboard' && currentUser) {
+        sessionStorage.removeItem(OAUTH_REDIRECT_TARGET_KEY);
+        refreshUserData().then(() => {
+          navigate('/dashboard', { replace: true });
+        }).catch(() => {
+          navigate('/dashboard', { replace: true });
+        });
+      }
+    } catch {}
+  }, [currentUser, navigate, refreshUserData]);
+
   // Handle Google activation
   const handleGoogleActivation = async () => {
     try {
@@ -102,13 +117,13 @@ export default function ActivationPage() {
       setError(null);
       setStatusText('Validando com o Google...');
 
-      // Check if user is already logged in
-      const authInstance = getAuth();
-      const provider = new GoogleAuthProvider();
-      
       setStatusText('Autenticando...');
-      const result = await signInWithPopup(authInstance, provider);
-      const user = result.user;
+      const user = await AuthService.signInWithGooglePopupOrRedirect({
+        type: 'activation',
+        salonId,
+        email,
+      });
+      if (!user) return;
 
       setStatusText('Configurando seu salão de beleza...');
       
