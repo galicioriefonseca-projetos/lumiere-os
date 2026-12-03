@@ -11,32 +11,44 @@ interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
 }
 
+interface SafariNavigator extends Navigator {
+  standalone?: boolean;
+}
+
+interface LegacyWindow extends Window {
+  MSStream?: unknown;
+}
+
 export default function PWAInstallButton({ variant = 'banner' }: { variant?: 'banner' | 'button' | 'compact' }) {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isReadyToInstall, setIsReadyToInstall] = useState(false);
   const [isInstalled, setIsInstalled] = useState(false);
   const [showInstructions, setShowInstructions] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
-  const [isAndroid, setIsAndroid] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(() => localStorage.getItem('lumiere_pwa_collapsed') === 'true');
 
   useEffect(() => {
+    const nav = navigator as SafariNavigator;
+    const win = window as LegacyWindow;
+    const standaloneMedia = window.matchMedia('(display-mode: standalone)');
+
     // Detect if already installed / standalone
     const checkStandalone = () => {
-      const isStandalone = 
-        window.matchMedia('(display-mode: standalone)').matches || 
-        (navigator as any).standalone === true;
+      const isStandalone =
+        standaloneMedia.matches ||
+        window.matchMedia('(display-mode: minimal-ui)').matches ||
+        window.matchMedia('(display-mode: window-controls-overlay)').matches ||
+        nav.standalone === true;
       setIsInstalled(isStandalone);
     };
 
     checkStandalone();
 
-    // Detect OS
+    // Detect OS (includes modern iPadOS reporting Macintosh with touch points)
     const ua = navigator.userAgent;
-    const isIOSDevice = /iPad|iPhone|iPod/.test(ua) && !(window as any).MSStream;
-    const isAndroidDevice = /Android/i.test(ua);
+    const isIPadOS = /Macintosh/i.test(ua) && navigator.maxTouchPoints > 1;
+    const isIOSDevice = (/iPad|iPhone|iPod/i.test(ua) || isIPadOS) && !win.MSStream;
     setIsIOS(isIOSDevice);
-    setIsAndroid(isAndroidDevice);
 
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
@@ -44,17 +56,20 @@ export default function PWAInstallButton({ variant = 'banner' }: { variant?: 'ba
       setIsReadyToInstall(true);
     };
 
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-
-    // Listen for successful install
-    window.addEventListener('appinstalled', () => {
+    const handleAppInstalled = () => {
       setIsInstalled(true);
       setIsReadyToInstall(false);
       setDeferredPrompt(null);
-    });
+    };
+
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    window.addEventListener('appinstalled', handleAppInstalled);
+    standaloneMedia.addEventListener?.('change', checkStandalone);
 
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', handleAppInstalled);
+      standaloneMedia.removeEventListener?.('change', checkStandalone);
     };
   }, []);
 
@@ -177,8 +192,11 @@ export default function PWAInstallButton({ variant = 'banner' }: { variant?: 'ba
                     <ol className="list-decimal list-inside space-y-2 text-xs pl-1">
                       <li>Toque no menu de três pontos do navegador no canto superior direito.</li>
                       <li>Selecione <strong className="text-[#D4AF37]">Instalar aplicativo</strong> ou <strong className="text-[#D4AF37]">Adicionar à tela inicial</strong>.</li>
-                      <li>Confirme a instalação para ter o LumiereOS disponível na lista de aplicativos do seu celular.</li>
+                      <li>Confirme a instalação para fixar o LumiereOS na tela inicial e na gaveta de aplicativos.</li>
                     </ol>
+                    <p className="text-[11px] text-neutral-400 pt-1">
+                      Se o atalho tiver sumido após atualização do celular, basta repetir este passo no Chrome para restaurá-lo sem perder seus dados.
+                    </p>
                   </div>
                 )}
               </div>
@@ -281,7 +299,7 @@ export default function PWAInstallButton({ variant = 'banner' }: { variant?: 'ba
                 <ol className="list-decimal list-inside space-y-1.5 text-neutral-400 pl-0.5 leading-relaxed">
                   <li>Toque no botão de menu (três pontos) no topo direito do navegador.</li>
                   <li>Selecione <strong className="text-foreground">Instalar aplicativo</strong> ou <strong className="text-foreground">Adicionar à tela inicial</strong>.</li>
-                  <li>Confirme para adicionar o LumiereOS no menu de apps nativos do celular.</li>
+                  <li>Confirme para manter o LumiereOS fixado nos apps nativos do celular.</li>
                 </ol>
               </div>
             )}

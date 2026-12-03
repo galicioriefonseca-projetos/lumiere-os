@@ -12,6 +12,14 @@ interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
 }
 
+interface SafariNavigator extends Navigator {
+  standalone?: boolean;
+}
+
+interface LegacyWindow extends Window {
+  MSStream?: unknown;
+}
+
 export default function PWAInstallPrompt() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [showPrompt, setShowPrompt] = useState(false);
@@ -20,25 +28,30 @@ export default function PWAInstallPrompt() {
   const [isIOS, setIsIOS] = useState(false);
 
   useEffect(() => {
+    const nav = navigator as SafariNavigator;
+    const win = window as LegacyWindow;
+
     // 1. Check if already installed
-    const isStandalone = 
-      window.matchMedia('(display-mode: standalone)').matches || 
-      (navigator as any).standalone === true;
-    
+    const isStandalone =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      window.matchMedia('(display-mode: minimal-ui)').matches ||
+      nav.standalone === true;
+
     setIsInstalled(isStandalone);
 
     if (isStandalone) {
       return;
     }
 
-    // Detect if iOS
+    // Detect if iOS / iPadOS
     const ua = navigator.userAgent;
-    const isIOSDevice = /iPad|iPhone|iPod/.test(ua) && !(window as any).MSStream;
+    const isIPadOS = /Macintosh/i.test(ua) && navigator.maxTouchPoints > 1;
+    const isIOSDevice = (/iPad|iPhone|iPod/i.test(ua) || isIPadOS) && !win.MSStream;
     setIsIOS(isIOSDevice);
 
     // 2. Check localStorage if dismissed
     const isDismissed = localStorage.getItem('lumiere_pwa_prompt_dismissed') === 'true';
-    
+
     // 3. Capture beforeinstallprompt
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
@@ -50,9 +63,9 @@ export default function PWAInstallPrompt() {
 
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
 
-    // 4. As a backup on mobile, if they haven't dismissed and they are not standalone, Show prompt after 5 seconds
+    // 4. As a backup on mobile/tablet, if they haven't dismissed and they are not standalone, show prompt after 5 seconds
     const timer = setTimeout(() => {
-      const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua);
+      const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua) || isIPadOS;
       if (isMobile && !isDismissed && !isStandalone) {
         setShowPrompt(true);
       }
@@ -115,7 +128,7 @@ export default function PWAInstallPrompt() {
             <div className="flex items-center justify-between">
               <h4 className="font-semibold text-sm text-white tracking-tight flex items-center gap-1.5">
                 Instale o LumiereOS no celular
-                <Sparkles className="w-3.5 h-3.5 text-[#D4AF37] animate-pulse" />
+                <Sparkles className="w-3.5 h-3.5 text-[#D4AF37]" />
               </h4>
               <button 
                 onClick={handleDismiss}
@@ -189,9 +202,12 @@ export default function PWAInstallPrompt() {
                     Escolha a opção <strong className="text-[#D4AF37]">Instalar aplicativo</strong> ou <strong className="text-[#D4AF37]">Adicionar à tela inicial</strong>.
                   </li>
                   <li>
-                    Confirme o diálogo de instalação para concluir e adicionar à sua grade de aplicativos.
+                    Confirme o diálogo de instalação para fixar o atalho na sua grade de aplicativos.
                   </li>
                 </ol>
+                <p className="text-[11px] text-neutral-400">
+                  Caso o app tenha sumido após atualização do navegador, basta usar essa opção no Chrome para restaurar o atalho.
+                </p>
               </div>
             )}
           </div>

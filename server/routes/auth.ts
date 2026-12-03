@@ -1027,4 +1027,55 @@ router.post("/demo-reset", authLimiter, async (req, res) => {
   }
 });
 
+const presenceOfflineSchema = z.object({
+  presence: z
+    .object({
+      isOnline: z.boolean().optional(),
+      lastSeenAt: z.number().optional(),
+      deviceCategory: z.enum(["ios", "ipad", "android", "tablet", "desktop"]).optional(),
+      deviceLabel: z.string().max(80).optional(),
+      os: z.string().max(40).optional(),
+      browser: z.string().max(60).optional(),
+      isPwa: z.boolean().optional(),
+      appVersion: z.string().max(40).optional(),
+    })
+    .optional(),
+});
+
+router.post("/presence-offline", async (req, res) => {
+  try {
+    const decoded = await verifyIdToken(req);
+    const parsed = presenceOfflineSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      return res.status(400).json({ ok: false });
+    }
+
+    const adminDb = getAdminDb();
+    const now = Date.now();
+    const incoming = parsed.data.presence;
+    const presencePayload = {
+      isOnline: false,
+      lastSeenAt: now,
+      deviceCategory: incoming?.deviceCategory || "desktop",
+      deviceLabel: incoming?.deviceLabel || "Computador",
+      os: incoming?.os || "",
+      browser: incoming?.browser || "",
+      isPwa: Boolean(incoming?.isPwa),
+      ...(incoming?.appVersion ? { appVersion: incoming.appVersion } : {}),
+    };
+
+    await adminDb.collection("users").doc(decoded.uid).set(
+      {
+        presence: presencePayload,
+        updatedAt: now,
+      },
+      { merge: true }
+    );
+
+    return res.status(200).json({ ok: true });
+  } catch {
+    return res.status(200).json({ ok: false });
+  }
+});
+
 export { router as authRoutes };

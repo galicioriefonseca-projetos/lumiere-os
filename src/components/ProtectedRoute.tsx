@@ -1,11 +1,10 @@
 import React, { useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { Loader2, ShieldAlert, Home, ArrowLeft, LogOut } from 'lucide-react';
+import { Loader2, ShieldAlert, Home, ArrowLeft, LogOut, RefreshCw } from 'lucide-react';
 import { canAccessRoute } from '../lib/permissions';
 import { Button } from '@/components/ui/button';
-import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { executeManualCachePurge } from '../lib/cacheControl';
 
 export function ProtectedRoute({ children, requireAdmin = false }: { children: React.ReactNode; requireAdmin?: boolean }) {
   const { currentUser, userData, isPlatformAdmin, loading, syncError, logout, diagnostics } = useAuth();
@@ -30,7 +29,15 @@ export function ProtectedRoute({ children, requireAdmin = false }: { children: R
           <h2 className="text-2xl font-heading font-light text-white mb-2 tracking-tight">Problema de Acesso</h2>
           <p className="text-[#8FAEA2] text-sm font-light mb-6 leading-relaxed">{syncError}</p>
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
-            <Button onClick={() => { sessionStorage.clear(); const toRemove: string[] = []; for (let i = 0; i < localStorage.length; i++) { const key = localStorage.key(i); if (key && key.startsWith('lumiere_')) toRemove.push(key); } toRemove.forEach(k => localStorage.removeItem(k)); window.location.reload(); }} className="bg-[#DFC498] hover:bg-[#C5A880] text-[#04140F] font-semibold rounded-xl text-xs px-5 h-10 flex items-center justify-center gap-2">Recarregar</Button>
+            <Button
+              onClick={() => {
+                void executeManualCachePurge();
+              }}
+              className="bg-[#DFC498] hover:bg-[#C5A880] text-[#04140F] font-semibold rounded-xl text-xs px-5 h-10 flex items-center justify-center gap-2"
+            >
+              <RefreshCw className="w-4 h-4" />
+              Limpar Cache e Recarregar
+            </Button>
             <Button onClick={logout} variant="outline" className="border-[#E5E2DC] bg-white text-[#171717] hover:bg-[#F5F1E9] hover:text-[#171717] font-medium rounded-xl text-xs px-5 h-10 flex items-center justify-center gap-2"><LogOut className="w-4 h-4" />Sair da Conta</Button>
           </div>
           {showDiagnostics && diagnostics && (

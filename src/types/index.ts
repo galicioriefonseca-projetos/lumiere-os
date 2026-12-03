@@ -43,6 +43,19 @@ export interface ContextConfig {
   updatedAt: number;
 }
 
+export type DeviceCategory = 'ios' | 'ipad' | 'android' | 'tablet' | 'desktop';
+
+export interface UserPresence {
+  isOnline: boolean;
+  lastSeenAt: number;
+  deviceCategory: DeviceCategory;
+  deviceLabel: string;
+  os: string;
+  browser: string;
+  isPwa: boolean;
+  appVersion?: string;
+}
+
 export interface User {
   id: string; // from Firebase Auth uid
   fullName: string;
@@ -71,6 +84,7 @@ export interface User {
   website?: string;
   specialties?: string[];
   bannerUrl?: string;
+  presence?: UserPresence;
   createdAt: number;
   updatedAt: number;
 }

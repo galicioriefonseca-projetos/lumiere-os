@@ -1,66 +1,70 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import {defineConfig, loadEnv} from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig(({mode}) => {
+export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '');
+  const buildId =
+    process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 8) ||
+    env.VITE_APP_BUILD_ID ||
+    `${env.VITE_APP_VERSION || '1.6.0'}-${Date.now().toString(36)}`;
+
   return {
+    define: {
+      __APP_BUILD_ID__: JSON.stringify(buildId),
+    },
     plugins: [
-      react(), 
+      react(),
       tailwindcss(),
-      VitePWA({ 
+      VitePWA({
         registerType: 'autoUpdate',
-        injectRegister: 'inline',
-        includeAssets: ['favicon.ico', 'favicon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'maskable-icon-512x512.png'],
+        injectRegister: 'script',
+        manifest: false,
+        includeAssets: [
+          'favicon.ico',
+          'favicon.svg',
+          'apple-touch-icon.png',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'maskable-icon-512x512.png',
+          'icons/icon-192x192.png',
+          'icons/icon-512x512.png',
+          'icons/icon-maskable-192x192.png',
+          'icons/icon-maskable-512x512.png',
+          'icons/apple-touch-icon.png',
+        ],
         devOptions: {
-          enabled: false
+          enabled: false,
         },
         workbox: {
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           skipWaiting: true,
-          navigateFallbackDenylist: [/^\/api\//, /^\/__\//],
+          navigateFallback: null,
+          navigateFallbackDenylist: [/^\/api\//, /^\/__\//, /^\/firebase-messaging-sw\.js/],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,webmanifest}'],
+          // Precache static hashed chunks and icons; do NOT precache index.html statically
+          // so online users always fetch the newest HTML referencing the latest chunk hashes.
+          globPatterns: ['**/*.{js,css,ico,png,svg,webmanifest}'],
           runtimeCaching: [
             {
-              // Priorizar arquivos core da própria aplicação (HTML, bundles de JS, CSS e ativos principais locais)
-              // usando a estratégia NetworkFirst para garantir que profissionais sempre tenham a versão mais recente se online,
-              // com fallback offline instantâneo.
-              urlPattern: ({ url }) => url.origin === self.location.origin && (
-                url.pathname === '/' || 
-                url.pathname.endsWith('.html') || 
-                url.pathname.includes('/assets/') ||
-                url.pathname.includes('/icons/') ||
-                url.pathname.endsWith('.webmanifest')
-              ),
+              urlPattern: ({ request, url }) =>
+                request.mode === 'navigate' &&
+                url.origin === self.location.origin &&
+                !url.pathname.startsWith('/api/'),
               handler: 'NetworkFirst',
               options: {
-                cacheName: 'core-application-cache',
+                cacheName: 'lumiere-pages-cache',
+                networkTimeoutSeconds: 3,
                 expiration: {
-                  maxEntries: 100,
-                  maxAgeSeconds: 60 * 60 * 8, // Expirar a cada 8 horas para incentivar refresco constante do cache core
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 30,
                 },
                 cacheableResponse: {
                   statuses: [0, 200],
                 },
-              },
-            },
-            {
-              urlPattern: /^https:\/\/firestore\.googleapis\.com\/.*/i,
-              handler: 'NetworkFirst',
-              options: {
-                cacheName: 'firestore-cache',
-                expiration: {
-                  maxEntries: 200,
-                  maxAgeSeconds: 60 * 60 * 24 * 7, // 7 days
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-                networkTimeoutSeconds: 5,
               },
             },
             {
@@ -70,7 +74,7 @@ export default defineConfig(({mode}) => {
                 cacheName: 'google-fonts-cache',
                 expiration: {
                   maxEntries: 10,
-                  maxAgeSeconds: 60 * 60 * 24 * 365, // 1 year
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
                 },
                 cacheableResponse: {
                   statuses: [0, 200],
@@ -84,123 +88,16 @@ export default defineConfig(({mode}) => {
                 cacheName: 'gstatic-fonts-cache',
                 expiration: {
                   maxEntries: 10,
-                  maxAgeSeconds: 60 * 60 * 24 * 365, // 1 year
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
                 },
                 cacheableResponse: {
                   statuses: [0, 200],
                 },
               },
-            }
-          ]
-        },
-        manifest: {
-          name: 'LumièreOS - Gestão de Beleza Premium',
-          short_name: 'LumièreOS',
-          description: 'Sistema de gestão inteligente de alta performance com assessoria de IA integrada para salões de beleza e clínicas de estética parceiras.',
-          theme_color: '#D4AF37',
-          background_color: '#050505',
-          display: 'standalone',
-          orientation: 'portrait',
-          start_url: '/?source=pwa',
-          scope: '/',
-          id: '/?source=pwa',
-          categories: ['business', 'productivity', 'utilities'],
-          lang: 'pt-BR',
-          dir: 'ltr',
-          prefer_related_applications: false,
-          icons: [
-            {
-              src: '/icons/icon-192x192.png',
-              sizes: '192x192',
-              type: 'image/png',
-              purpose: 'any'
             },
-            {
-              src: '/icons/icon-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'any'
-            },
-            {
-              src: '/icons/icon-maskable-192x192.png',
-              sizes: '192x192',
-              type: 'image/png',
-              purpose: 'maskable'
-            },
-            {
-              src: '/icons/icon-maskable-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'maskable'
-            },
-            {
-              src: '/pwa-192x192.png',
-              sizes: '192x192',
-              type: 'image/png',
-              purpose: 'any'
-            },
-            {
-              src: '/pwa-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'any'
-            },
-            {
-              src: '/maskable-icon-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'maskable'
-            },
-            {
-              src: '/apple-touch-icon.png',
-              sizes: '180x180',
-              type: 'image/png',
-              purpose: 'any'
-            }
           ],
-          shortcuts: [
-            {
-              name: 'Agenda Lumière',
-              short_name: 'Agenda',
-              description: 'Veja e gerencie horários de clientes',
-              url: '/dashboard/appointments?source=pwa_shortcut',
-              icons: [
-                {
-                  src: '/icons/icon-192x192.png',
-                  sizes: '192x192',
-                  type: 'image/png'
-                }
-              ]
-            },
-            {
-              name: 'Checklists Operacionais',
-              short_name: 'Checklists',
-              description: 'Acompanhe checklists operacionais de abertura e fechamento',
-              url: '/dashboard/checklist?source=pwa_shortcut',
-              icons: [
-                {
-                  src: '/icons/icon-192x192.png',
-                  sizes: '192x192',
-                  type: 'image/png'
-                }
-              ]
-            },
-            {
-              name: 'Painel de Metas',
-              short_name: 'Metas',
-              description: 'Visualize faturamento, cumprimento de metas e comissão',
-              url: '/dashboard/goals?source=pwa_shortcut',
-              icons: [
-                {
-                  src: '/icons/icon-192x192.png',
-                  sizes: '192x192',
-                  type: 'image/png'
-                }
-              ]
-            }
-          ]
-        }
-      })
+        },
+      }),
     ],
     resolve: {
       alias: {
@@ -217,14 +114,14 @@ export default defineConfig(({mode}) => {
             'vendor-firebase': ['firebase/app', 'firebase/auth', 'firebase/firestore', 'firebase/storage'],
             'vendor-ai': ['@google/genai'],
             'vendor-charts': ['recharts'],
-            'vendor-pdf': ['jspdf', 'jspdf-autotable']
-          }
-        }
-      }
+            'vendor-pdf': ['jspdf', 'jspdf-autotable'],
+          },
+        },
+      },
     },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modifyâfile watching is disabled to prevent flickering during agent edits.
+      // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: false,
       watch: null,
       proxy: {

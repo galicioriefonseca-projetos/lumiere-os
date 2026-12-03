@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { db } from '@/lib/firebase';
 import { collection, query, getDocs, doc, updateDoc, onSnapshot, where, deleteField } from 'firebase/firestore';
-import { Salon, PlanType, ActivationStatus } from '../types';
+import { Salon, PlanType, ActivationStatus, User } from '../types';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
-import { Loader2, Search, ShieldAlert, CheckCircle, Ban, RefreshCcw, LogOut, Home, Sparkles, Trash2, Zap, AlertTriangle } from 'lucide-react';
+import { Loader2, Search, ShieldAlert, CheckCircle, Ban, RefreshCcw, LogOut, Home, Sparkles, Trash2, Zap, AlertTriangle, Monitor, Smartphone, Tablet, Users } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -14,6 +14,8 @@ import { Link } from 'react-router-dom';
 import { APP_INFO } from '../config/appInfo';
 import DemoControlCard from '../components/admin/DemoControlCard';
 import { formatDateBR } from '@/lib/utils';
+import { DeviceCategory, resolvePresenceState } from '@/lib/devicePresence';
+import { DeviceCategoryIcon, PresenceSummaryInline } from '@/components/DevicePresenceIndicator';
 
 export default function MasterPanel() {
   const { logout, isPlatformAdmin, userData, diagnostics, currentUser } = useAuth();
@@ -44,7 +46,11 @@ export default function MasterPanel() {
   });
   const [submittingPaymentSetup, setSubmittingPaymentSetup] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<'salons' | 'bugs' | 'asaas' | 'demo'>('salons');
+  const [activeTab, setActiveTab] = useState<'salons' | 'presence' | 'bugs' | 'asaas' | 'demo'>('salons');
+  const [platformUsers, setPlatformUsers] = useState<User[]>([]);
+  const [presenceTick, setPresenceTick] = useState(() => Date.now());
+  const [presenceFilter, setPresenceFilter] = useState<'all' | 'online' | DeviceCategory>('all');
+  const [presenceSearch, setPresenceSearch] = useState('');
   const [billingSettings, setAsaasSettings] = useState<any>({
     mode: 'sandbox' as 'sandbox' | 'production',
     apiKey: '',
@@ -258,9 +264,25 @@ export default function MasterPanel() {
     }, (err) => {
         console.error("Error reading bug reports:", err);
     });
+
+    const qUsers = query(collection(db, 'users'));
+    const unsubUsers = onSnapshot(qUsers, (snap) => {
+        const arr: User[] = [];
+        snap.forEach(d => arr.push({ id: d.id, ...d.data() } as User));
+        setPlatformUsers(arr);
+    }, (err) => {
+        console.error("Error reading users presence:", err);
+    });
     
-    return () => { unsubSalons(); unsubBugs(); };
+    return () => { unsubSalons(); unsubBugs(); unsubUsers(); };
   }, [isPlatformAdmin]);
+
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      setPresenceTick(Date.now());
+    }, 30_000);
+    return () => window.clearInterval(interval);
+  }, []);
 
   useEffect(() => {
     const s = search.toLowerCase();
@@ -743,10 +765,10 @@ export default function MasterPanel() {
         )}
 
         {/* Navegação por Abas */}
-        <div className="flex border-b border-border gap-2 pb-px mb-2 text-left">
+        <div className="flex flex-wrap border-b border-border gap-2 pb-px mb-2 text-left">
           <button
             onClick={() => setActiveTab('salons')}
-            className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-all relative ${
+            className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-all relative whitespace-nowrap ${
               activeTab === 'salons'
                 ? 'border-destructive text-destructive font-semibold'
                 : 'border-transparent text-muted-foreground hover:text-foreground'
@@ -755,8 +777,18 @@ export default function MasterPanel() {
             Empresas ({salons.length})
           </button>
           <button
+            onClick={() => setActiveTab('presence')}
+            className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-all relative whitespace-nowrap ${
+              activeTab === 'presence'
+                ? 'border-emerald-400 text-emerald-400 font-semibold'
+                : 'border-transparent text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            Online & Dispositivos ({platformUsers.filter((u) => resolvePresenceState(u.presence, presenceTick).isOnlineNow).length})
+          </button>
+          <button
             onClick={() => setActiveTab('demo')}
-            className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-all relative ${
+            className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-all relative whitespace-nowrap ${
               activeTab === 'demo'
                 ? 'border-[#D4AF37] text-[#D4AF37] font-semibold'
                 : 'border-transparent text-muted-foreground hover:text-foreground'
@@ -766,7 +798,7 @@ export default function MasterPanel() {
           </button>
           <button
             onClick={() => setActiveTab('bugs')}
-            className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-all relative ${
+            className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-all relative whitespace-nowrap ${
               activeTab === 'bugs'
                 ? 'border-destructive text-destructive font-semibold'
                 : 'border-transparent text-muted-foreground hover:text-foreground'
@@ -779,7 +811,7 @@ export default function MasterPanel() {
               setActiveTab('asaas');
               fetchAsaasSettings();
             }}
-            className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-all relative ${
+            className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-all relative whitespace-nowrap ${
               activeTab === 'asaas'
                 ? 'border-destructive text-destructive font-semibold'
                 : 'border-transparent text-muted-foreground hover:text-foreground'
@@ -792,6 +824,167 @@ export default function MasterPanel() {
         {activeTab === 'demo' && (
           <DemoControlCard salonId={salons.find((salon) => /lumiere\s*beauty/i.test(salon.name || ''))?.id} />
         )}
+
+        {activeTab === 'presence' && (() => {
+          const usersWithPresence = platformUsers
+            .map((u) => {
+              const resolved = resolvePresenceState(u.presence, presenceTick);
+              const salon = salons.find((s) => s.id === u.salonId);
+              return { user: u, resolved, salonName: salon?.name || (u.role === 'platform_admin' ? 'Plataforma Master' : u.salonId || 'Sem salão') };
+            })
+            .sort((a, b) => {
+              if (a.resolved.isOnlineNow !== b.resolved.isOnlineNow) {
+                return a.resolved.isOnlineNow ? -1 : 1;
+              }
+              return (b.user.presence?.lastSeenAt || 0) - (a.user.presence?.lastSeenAt || 0);
+            });
+
+          const onlineList = usersWithPresence.filter((item) => item.resolved.isOnlineNow);
+          const countByDevice = {
+            ios: onlineList.filter((i) => i.resolved.deviceCategory === 'ios').length,
+            android: onlineList.filter((i) => i.resolved.deviceCategory === 'android').length,
+            ipad: onlineList.filter((i) => i.resolved.deviceCategory === 'ipad').length,
+            tablet: onlineList.filter((i) => i.resolved.deviceCategory === 'tablet').length,
+            desktop: onlineList.filter((i) => i.resolved.deviceCategory === 'desktop').length,
+          };
+
+          const filteredPresenceUsers = usersWithPresence.filter(({ user, resolved, salonName }) => {
+            if (presenceFilter === 'online' && !resolved.isOnlineNow) return false;
+            if (
+              presenceFilter !== 'all' &&
+              presenceFilter !== 'online' &&
+              resolved.deviceCategory !== presenceFilter
+            ) {
+              return false;
+            }
+            if (!presenceSearch.trim()) return true;
+            const q = presenceSearch.toLowerCase();
+            return (
+              (user.fullName || '').toLowerCase().includes(q) ||
+              (user.email || '').toLowerCase().includes(q) ||
+              salonName.toLowerCase().includes(q) ||
+              resolved.deviceFullLabel.toLowerCase().includes(q)
+            );
+          });
+
+          return (
+            <Card className="border-border bg-black/40">
+              <CardHeader className="space-y-4">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  <div>
+                    <CardTitle className="text-xl flex items-center gap-2 text-white">
+                      <Users className="w-5 h-5 text-emerald-400" />
+                      Presença Online & Dispositivos ({onlineList.length} online agora)
+                    </CardTitle>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Monitoramento em tempo real de usuários ativos, sistema operacional, modo App PWA e versão em cache.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-300 tabular-nums">
+                    <span className="inline-flex items-center gap-1.5"><Smartphone className="w-3.5 h-3.5 text-[#D4AF37]" /> iOS: <strong>{countByDevice.ios}</strong></span>
+                    <span className="inline-flex items-center gap-1.5"><Smartphone className="w-3.5 h-3.5 text-emerald-400" /> Android: <strong>{countByDevice.android}</strong></span>
+                    <span className="inline-flex items-center gap-1.5"><Tablet className="w-3.5 h-3.5 text-sky-400" /> iPad: <strong>{countByDevice.ipad}</strong></span>
+                    <span className="inline-flex items-center gap-1.5"><Tablet className="w-3.5 h-3.5 text-amber-300" /> Tablet: <strong>{countByDevice.tablet}</strong></span>
+                    <span className="inline-flex items-center gap-1.5"><Monitor className="w-3.5 h-3.5 text-zinc-300" /> Computador: <strong>{countByDevice.desktop}</strong></span>
+                  </div>
+                </div>
+
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  <div className="relative max-w-md flex-1">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                    <Input
+                      placeholder="Buscar usuário, e-mail, salão ou dispositivo..."
+                      className="pl-9 bg-card border-border"
+                      value={presenceSearch}
+                      onChange={(e) => setPresenceSearch(e.target.value)}
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { id: 'all', label: `Todos (${usersWithPresence.length})` },
+                      { id: 'online', label: `Online (${onlineList.length})` },
+                      { id: 'ios', label: 'iOS' },
+                      { id: 'android', label: 'Android' },
+                      { id: 'ipad', label: 'iPad' },
+                      { id: 'tablet', label: 'Tablet' },
+                      { id: 'desktop', label: 'Computador' },
+                    ].map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setPresenceFilter(tab.id as 'all' | 'online' | DeviceCategory)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                          presenceFilter === tab.id
+                            ? 'bg-white text-black'
+                            : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800 border border-border'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent>
+                <div className="overflow-x-auto rounded-lg border border-border">
+                  <table className="w-full text-sm text-left">
+                    <thead className="text-xs uppercase bg-black/50 text-muted-foreground">
+                      <tr>
+                        <th className="px-4 py-3">Usuário</th>
+                        <th className="px-4 py-3">Empresa / Cargo</th>
+                        <th className="px-4 py-3">Status & Dispositivo</th>
+                        <th className="px-4 py-3">Acesso / Navegador</th>
+                        <th className="px-4 py-3">Versão</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border text-xs">
+                      {filteredPresenceUsers.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">
+                            Nenhum usuário encontrado com os filtros atuais.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredPresenceUsers.map(({ user, resolved, salonName }) => (
+                          <tr key={user.id} className="hover:bg-white/5 transition-colors">
+                            <td className="px-4 py-3">
+                              <div className="flex flex-col">
+                                <span className="font-semibold text-white">{user.fullName || 'Usuário'}</span>
+                                <span className="text-zinc-400 font-mono">{user.email}</span>
+                              </div>
+                            </td>
+                            <td className="px-4 py-3">
+                              <div className="flex flex-col">
+                                <span className="text-white font-medium">{salonName}</span>
+                                <span className="text-zinc-400 capitalize">{user.role}</span>
+                              </div>
+                            </td>
+                            <td className="px-4 py-3 whitespace-nowrap">
+                              <PresenceSummaryInline resolved={resolved} theme="dark" />
+                            </td>
+                            <td className="px-4 py-3 text-zinc-300 whitespace-nowrap">
+                              {resolved.deviceCategory ? (
+                                <span>
+                                  {resolved.isPwa ? 'App PWA Instalado' : resolved.browser || 'Navegador'}
+                                  {resolved.os ? ` · ${resolved.os}` : ''}
+                                </span>
+                              ) : (
+                                <span className="text-zinc-500">Aguardando próximo acesso</span>
+                              )}
+                            </td>
+                            <td className="px-4 py-3 font-mono text-zinc-400 whitespace-nowrap tabular-nums">
+                              {resolved.appVersion ? `v${resolved.appVersion}` : '—'}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </CardContent>
+            </Card>
+          );
+        })()}
 
         {activeTab === 'salons' && (
         <Card className="border-border bg-black/40">
@@ -821,11 +1014,17 @@ export default function MasterPanel() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {filteredSalons.map((salon) => (
+                    {filteredSalons.map((salon) => {
+                      const salonOnlineUsers = platformUsers
+                        .filter((u) => u.salonId === salon.id)
+                        .map((u) => ({ user: u, resolved: resolvePresenceState(u.presence, presenceTick) }))
+                        .filter((entry) => entry.resolved.isOnlineNow);
+
+                      return (
                       <tr key={salon.id} className="hover:bg-white/5 transition-colors">
                         <td className="px-4 py-3">
                            <div className="flex flex-col">
-                             <span className="font-semibold text-white flex items-center gap-1.5">
+                             <span className="font-semibold text-white flex items-center gap-1.5 flex-wrap">
                                {salon.name}
                                {salon.isTutorial && (
                                  <span className="text-[9px] bg-indigo-500/20 text-indigo-400 px-1 rounded">Seeded Tutorial</span>
@@ -837,6 +1036,24 @@ export default function MasterPanel() {
                                )}
                              </span>
                              <span className="text-xs text-muted-foreground">{salon.ownerName || '-'}</span>
+                             {salonOnlineUsers.length > 0 && (
+                               <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-emerald-400">
+                                 <span className="inline-flex items-center gap-1 font-medium">
+                                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                                   {salonOnlineUsers.length} online:
+                                 </span>
+                                 {salonOnlineUsers.slice(0, 3).map(({ user, resolved }) => (
+                                   <span key={user.id} className="inline-flex items-center gap-1 text-zinc-300">
+                                     <DeviceCategoryIcon category={resolved.deviceCategory} className="w-3 h-3 text-[#D4AF37]" />
+                                     <span>{user.fullName?.split(' ')[0]}</span>
+                                     <span className="text-zinc-500">({resolved.deviceShortLabel}{resolved.isPwa ? ' App' : ''})</span>
+                                   </span>
+                                 ))}
+                                 {salonOnlineUsers.length > 3 && (
+                                   <span className="text-zinc-400">+{salonOnlineUsers.length - 3}</span>
+                                 )}
+                               </div>
+                             )}
                            </div>
                         </td>
                         <td className="px-4 py-3">
@@ -953,7 +1170,7 @@ export default function MasterPanel() {
                            </div>
                         </td>
                       </tr>
-                    ))}
+                    ); })}
                   </tbody>
                 </table>
               </div>

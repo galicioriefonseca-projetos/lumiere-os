@@ -64,6 +64,8 @@ import { PROFESSIONAL_SPECIALTIES } from '../../data/professionalSpecialties';
 import { useLumiLexicon } from '../../hooks/useLumiLexicon';
 import { formatBRL } from '@/lib/utils';
 import AvatarUpload from '@/components/ui/AvatarUpload';
+import { ResolvedPresence, resolvePresenceState } from '@/lib/devicePresence';
+import { DeviceCategoryIcon, PresenceSummaryInline } from '@/components/DevicePresenceIndicator';
 
 const roleTranslations: Record<string, string> = {
   owner: 'Proprietário',
@@ -109,6 +111,7 @@ interface EnrichedProfessional extends Professional {
   completenessPct: number;
   missingFields: string[];
   hasAbout: boolean;
+  presence: ResolvedPresence;
 }
 
 function normalizeEmail(value?: string | null): string {
@@ -216,10 +219,11 @@ export default function ProfessionalsPage() {
     () => localStorage.getItem('lumiere_invites_section_collapsed') === 'true'
   );
   const [filterType, setFilterType] = useState<
-    'all' | 'active' | 'inactive' | 'manager' | 'professional' | 'has_bio' | 'missing_bio'
+    'all' | 'online' | 'active' | 'inactive' | 'manager' | 'professional' | 'has_bio' | 'missing_bio'
   >('all');
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
   const [searchQuery, setSearchQuery] = useState('');
+  const [presenceTick, setPresenceTick] = useState(() => Date.now());
 
   useEffect(() => {
     if (!salonData) return;
@@ -281,6 +285,13 @@ export default function ProfessionalsPage() {
     };
   }, [salonData]);
 
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setPresenceTick(Date.now());
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   // Merge Professional records with matching User account fields (Sobre, headline, instagram, whatsapp, specialties)
   const enrichedProfessionals = useMemo<EnrichedProfessional[]>(() => {
     return professionals.map((prof) => {
@@ -329,6 +340,8 @@ export default function ProfessionalsPage() {
       const completenessPct = Math.round((doneCount / checks.length) * 100);
       const missingFields = checks.filter((c) => !c.ok).map((c) => c.label);
 
+      const presence = resolvePresenceState(linkedUser?.presence, presenceTick);
+
       return {
         ...prof,
         linkedUser,
@@ -344,9 +357,10 @@ export default function ProfessionalsPage() {
         completenessPct,
         missingFields,
         hasAbout: Boolean(resolvedBio),
+        presence,
       };
     });
-  }, [professionals, salonUsers]);
+  }, [professionals, salonUsers, presenceTick]);
 
   const selectedProf = useMemo(
     () => enrichedProfessionals.find((p) => p.id === selectedProfId) || null,
@@ -356,6 +370,7 @@ export default function ProfessionalsPage() {
   // Executive KPIs across the team
   const teamMetrics = useMemo(() => {
     const activeCount = enrichedProfessionals.filter((p) => p.isActive).length;
+    const onlineCount = enrichedProfessionals.filter((p) => p.presence.isOnlineNow).length;
     const withBioCount = enrichedProfessionals.filter((p) => p.hasAbout).length;
     const missingBioCount = enrichedProfessionals.length - withBioCount;
     const totalMonthlyProduction = performanceData.reduce((sum, item) => sum + (item.totalProduction || 0), 0);
@@ -365,15 +380,23 @@ export default function ProfessionalsPage() {
         ? Math.round(evaluatedItems.reduce((sum, item) => sum + item.avgScorePercent, 0) / evaluatedItems.length)
         : null;
 
+    const linkedUserIds = new Set(enrichedProfessionals.map((p) => p.linkedUser?.id).filter(Boolean));
+    const otherOnlineUsers = salonUsers
+      .filter((u) => !linkedUserIds.has(u.id))
+      .map((u) => ({ user: u, presence: resolvePresenceState(u.presence, presenceTick) }))
+      .filter((entry) => entry.presence.isOnlineNow);
+
     return {
       activeCount,
+      onlineCount,
       withBioCount,
       missingBioCount,
       totalMonthlyProduction,
       avgQualityPct,
       evaluatedCount: evaluatedItems.length,
+      otherOnlineUsers,
     };
-  }, [enrichedProfessionals, performanceData]);
+  }, [enrichedProfessionals, performanceData, salonUsers, presenceTick]);
 
   const allowedLimit =
     salonData?.plan === 'founder'
@@ -898,6 +921,7 @@ export default function ProfessionalsPage() {
 
   const filteredProfs = useMemo(() => {
     return enrichedProfessionals.filter((prof) => {
+      if (filterType === 'online' && !prof.presence.isOnlineNow) return false;
       if (filterType === 'active' && !prof.isActive) return false;
       if (filterType === 'inactive' && prof.isActive) return false;
       if (filterType === 'manager' && prof.role !== 'manager') return false;
@@ -1577,12 +1601,15 @@ export default function ProfessionalsPage() {
             <Users className="w-4 h-4 text-[#8A6D36]" />
           </div>
           <div>
-            <div className="flex items-baseline gap-1.5">
+            <div className="flex items-baseline gap-1.5 flex-wrap">
               <span className="text-2xl font-heading font-semibold text-[#171717] tabular-nums">
                 {teamMetrics.activeCount}
               </span>
               <span className="text-xs text-[#6B6B6B] tabular-nums">
                 ativos · {professionals.length}/{allowedLimit || '∞'} vagas
+              </span>
+              <span className="text-xs font-medium text-emerald-700 tabular-nums">
+                · {teamMetrics.onlineCount + teamMetrics.otherOnlineUsers.length} online
               </span>
             </div>
             {allowedLimit > 0 && (
@@ -1857,6 +1884,7 @@ export default function ProfessionalsPage() {
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
           {[
             { id: 'all', label: `Todos (${professionals.length})` },
+            { id: 'online', label: `Online agora (${teamMetrics.onlineCount})` },
             { id: 'active', label: `Ativos (${teamMetrics.activeCount})` },
             { id: 'inactive', label: `Inativos (${professionals.length - teamMetrics.activeCount})` },
             {
@@ -1879,6 +1907,7 @@ export default function ProfessionalsPage() {
                   setFilterType(
                     tab.id as
                       | 'all'
+                      | 'online'
                       | 'active'
                       | 'inactive'
                       | 'manager'
@@ -1898,6 +1927,25 @@ export default function ProfessionalsPage() {
             );
           })}
         </div>
+
+        {teamMetrics.otherOnlineUsers.length > 0 && (
+          <div className="pt-2 border-t border-[#E5E2DC] flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#55534F]">
+            <span className="font-medium text-[#171717]">Gestão online agora:</span>
+            {teamMetrics.otherOnlineUsers.map(({ user, presence }) => (
+              <span key={user.id} className="inline-flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
+                <span className="font-medium text-[#171717]">{user.fullName}</span>
+                <span className="text-[#6B6B6B]">({capitalizeRole(user.role)})</span>
+                <span className="text-[#C5C0B6]" aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1 text-[#55534F]">
+                  <DeviceCategoryIcon category={presence.deviceCategory} className="w-3.5 h-3.5 text-[#8A6D36]" />
+                  {presence.deviceShortLabel}
+                  {presence.isPwa ? ' (App)' : ''}
+                </span>
+              </span>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Empty State */}
@@ -1923,6 +1971,7 @@ export default function ProfessionalsPage() {
               <thead>
                 <tr className="bg-[#FAF9F7] border-b border-[#E5E2DC] text-[11px] uppercase tracking-wider text-[#6B6B6B] font-semibold">
                   <th className="py-3.5 px-4">Profissional</th>
+                  <th className="py-3.5 px-4">Online & Dispositivo</th>
                   <th className="py-3.5 px-4">Perfil & “Sobre”</th>
                   <th className="py-3.5 px-4 text-right">Produção Mês</th>
                   <th className="py-3.5 px-4 text-right">Meta</th>
@@ -1969,6 +2018,10 @@ export default function ProfessionalsPage() {
                             </div>
                           </div>
                         </div>
+                      </td>
+
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        <PresenceSummaryInline resolved={prof.presence} theme="light" />
                       </td>
 
                       <td className="py-3.5 px-4 max-w-[280px]">
@@ -2297,6 +2350,10 @@ export default function ProfessionalsPage() {
                       <span className="truncate" title={prof.email}>
                         {prof.email || 'E-mail não informado'}
                       </span>
+                    </div>
+
+                    <div className="pt-1">
+                      <PresenceSummaryInline resolved={prof.presence} theme="light" />
                     </div>
                   </div>
 
@@ -2655,7 +2712,7 @@ export default function ProfessionalsPage() {
                       </div>
 
                       {/* Contact & Record Details */}
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                         <div className="bg-[#FAF9F7] border border-[#E5E2DC] rounded-xl p-3 space-y-0.5">
                           <span className="text-[10px] uppercase tracking-wider text-[#6B6B6B] flex items-center gap-1">
                             <Phone className="w-3 h-3 text-[#8A6D36]" /> Telefone
@@ -2681,6 +2738,18 @@ export default function ProfessionalsPage() {
                               ? new Date(selectedProf.createdAt).toLocaleDateString('pt-BR')
                               : '—'}
                           </p>
+                        </div>
+                        <div className="bg-[#FAF9F7] border border-[#E5E2DC] rounded-xl p-3 space-y-1">
+                          <span className="text-[10px] uppercase tracking-wider text-[#6B6B6B] flex items-center gap-1">
+                            <DeviceCategoryIcon category={selectedProf.presence.deviceCategory} className="w-3 h-3 text-[#8A6D36]" /> Acesso & Dispositivo
+                          </span>
+                          <PresenceSummaryInline resolved={selectedProf.presence} theme="light" />
+                          {selectedProf.presence.deviceCategory && (
+                            <p className="text-[11px] text-[#6B6B6B] truncate">
+                              {selectedProf.presence.isPwa ? 'App PWA Instalado' : `Via ${selectedProf.presence.browser || 'Navegador'}`}
+                              {selectedProf.presence.appVersion ? ` · v${selectedProf.presence.appVersion}` : ''}
+                            </p>
+                          )}
                         </div>
                       </div>
                     </>

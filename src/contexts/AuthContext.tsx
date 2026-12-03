@@ -6,6 +6,7 @@ import { User, Salon, Role } from '../types';
 import { AuthService } from '../services/AuthService';
 import { DEMO_SALON_ID, ensureTutorialSalon, isDemoEmailAddress } from '@/lib/seedTutorialSalon';
 import { logAuthAuditEvent } from '../lib/audit';
+import { markUserPresenceOffline, useUserPresence } from '../hooks/useUserPresence';
 
 interface AuthContextType {
   currentUser: AuthUser | null;
@@ -1334,10 +1335,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  useUserPresence(currentUser, Boolean(userData?.id));
+
   const logout = async () => {
     setLoading(true);
     const userEmail = currentUser?.email || currentUser?.uid || 'Unknown';
+    const uid = currentUser?.uid;
     try {
+      await markUserPresenceOffline(uid);
       sessionStorage.removeItem('demo_role');
     } catch (e) {}
     setDemoRole(null);

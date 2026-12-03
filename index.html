@@ -28,7 +28,7 @@
       }
     }
     </script>
-    <meta name="theme-color" content="#050505" />
+    <meta name="theme-color" content="#D4AF37" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,400;1,600&family=Inter:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -37,7 +37,7 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-title" content="LumiereOS" />
+    <meta name="apple-mobile-web-app-title" content="LumièreOS" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   </head>
@@ -61,39 +61,54 @@
         <p style="color: #6B6B6B; font-size: 14px; margin-bottom: 32px; max-width: 320px;">Preparando seu sistema de gestão premium.</p>
         
         <script>
-          // Show reload button after 6 seconds if app hasn't loaded
+          // Show safe recovery button only if loading takes over 10 seconds
           setTimeout(function() {
             var btn = document.getElementById('init-reload-btn');
             if (btn) btn.style.display = 'block';
-          }, 6000);
+          }, 10000);
           
           function forceClear() {
             try {
-              localStorage.clear();
+              var keysToRemove = [];
+              for (var i = 0; i < localStorage.length; i++) {
+                var k = localStorage.key(i);
+                if (k && k.indexOf('firebase') === -1 && k.indexOf('lumiere_pwa_') !== 0) {
+                  keysToRemove.push(k);
+                }
+              }
+              for (var j = 0; j < keysToRemove.length; j++) {
+                localStorage.removeItem(keysToRemove[j]);
+              }
               sessionStorage.clear();
-              if ('ServiceWorkerRegistration' in window) {
+              if ('serviceWorker' in navigator && navigator.serviceWorker) {
                 navigator.serviceWorker.getRegistrations().then(function(registrations) {
-                  for(let registration of registrations) {
-                    registration.unregister();
+                  for (var r = 0; r < registrations.length; r++) {
+                    registrations[r].update();
                   }
                 });
               }
               if ('caches' in window) {
                 caches.keys().then(function(names) {
-                  for (let name of names) caches.delete(name);
+                  for (var n = 0; n < names.length; n++) {
+                    var lower = names[n].toLowerCase();
+                    if (lower.indexOf('lumiere') !== -1 || lower.indexOf('workbox') !== -1 || lower.indexOf('pages-cache') !== -1 || lower.indexOf('core-application-cache') !== -1) {
+                      caches.delete(names[n]);
+                    }
+                  }
                 });
               }
             } catch(e) {}
-            window.location.href = '/?fresh=' + Date.now();
+            setTimeout(function() {
+              window.location.reload();
+            }, 250);
           }
         </script>
         
         <button id="init-reload-btn" onclick="forceClear()" style="display: none; background: #262626; color: white; border: 1px solid #404040; padding: 10px 20px; border-radius: 8px; font-weight: 500; cursor: pointer;">
-          Limpar Cache e Recarregar
+          Atualizar e Recarregar
         </button>
       </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-
