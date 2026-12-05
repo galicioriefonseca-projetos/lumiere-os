@@ -1,7 +1,7 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { getAdminDb } from '../../shared/firebaseAdmin.js';
 import { verifyIdToken, resolvePlatformAdmin } from '../../shared/auth.js';
-import { env } from '../../config/env.js';
+import { getAsaasSettings } from '../../billing/asaasConfig.js';
 
 // Catálogo administrativo espelhado no catálogo comercial do frontend.
 // Limite de profissionais continua sendo uma regra operacional, não o argumento principal de venda.
@@ -38,6 +38,10 @@ export default async function asaasSettingsHandler(req: VercelRequest, res: Verc
     const adminDb = getAdminDb();
     const body = req.body || {};
 
+    // Toda ação exige admin da plataforma (antes, o "seed" de planos era público)
+    const user = await requirePlatformAdmin(req, adminDb);
+    if (!user) return res.status(403).json({ error: 'Acesso negado: apenas administradores da plataforma podem acessar estas configurações.' });
+
     if (body.action === 'seed') {
       const batch = adminDb.batch();
       const now = new Date().toISOString();
@@ -46,16 +50,14 @@ export default async function asaasSettingsHandler(req: VercelRequest, res: Verc
       return res.status(200).json({ success: true, message: 'Catálogo comercial atual sincronizado.' });
     }
 
-    const user = await requirePlatformAdmin(req, adminDb);
-    if (!user) return res.status(403).json({ error: 'Acesso negado: apenas administradores da plataforma podem acessar estas configurações.' });
-
     if (req.method === 'GET') {
-      const doc = await adminDb.collection('settings').doc('asaas').get();
-      const data = doc.data() || {};
+      const current = await getAsaasSettings(adminDb);
+      const data = current.settingsDoc;
       return res.status(200).json({
-        mode: data.mode || 'sandbox',
-        hasApiKey: !!data.apiKey,
-        hasWebhookToken: !!(data.webhookToken || env.asaas.webhookToken),
+        mode: current.mode,
+        hasApiKey: !!current.apiKey,
+        apiKeySource: current.apiKeySource,
+        hasWebhookToken: !!current.webhookToken,
         productId: data.productId || '',
         startOfferId: data.startOfferId || '',
         founderOfferId: data.founderOfferId || '',
@@ -69,25 +71,24 @@ export default async function asaasSettingsHandler(req: VercelRequest, res: Verc
     if (mode && mode !== 'sandbox' && mode !== 'production') return res.status(400).json({ error: 'Modo Asaas inválido.' });
 
     const updateData: any = { updatedAt: Date.now() };
-    if (typeof body.apiKey === 'string' && body.apiKey.trim() && !body.apiKey.includes('*')) {
-      let cleanKey = body.apiKey.trim();
-      const secondIndex = cleanKey.indexOf('$aact_', 1);
-      if (secondIndex > 0) cleanKey = cleanKey.slice(0, secondIndex).trim();
-      updateData.apiKey = cleanKey;
-      if (cleanKey.startsWith('$aact_hmlg_')) mode = 'sandbox';
-      else if (cleanKey.startsWith('$aact_prod_')) mode = 'production';
-    }
+    // Chave e token do webhook são secretos: ficam só nas variáveis da Vercel
+    // (ASAAS_API_KEY e ASAAS_WEBHOOK_TOKEN). Aqui só se salvam campos não secretos.
+    const triedToSaveSecret =
+      (typeof body.apiKey === 'string' && body.apiKey.trim() && !body.apiKey.includes('*')) ||
+      (typeof body.webhookToken === 'string' && body.webhookToken.trim() && !body.webhookToken.includes('*'));
     if (mode) updateData.mode = mode;
-    if (typeof body.webhookToken === 'string' && body.webhookToken.trim() && !body.webhookToken.includes('*')) {
-      updateData.webhookToken = body.webhookToken.trim();
-    }
 
     for (const key of ['productId', 'startOfferId', 'founderOfferId', 'performanceOfferId', 'networkOfferId', 'enterpriseOfferId']) {
       if (body[key] !== undefined) updateData[key] = String(body[key] || '').trim();
     }
 
     await adminDb.collection('settings').doc('asaas').set(updateData, { merge: true });
-    return res.status(200).json({ success: true, message: 'Configurações salvas.' });
+    return res.status(200).json({
+      success: true,
+      message: triedToSaveSecret
+        ? 'Configurações salvas. A chave e o token do webhook não são mais salvos aqui: cadastre-os em ASAAS_API_KEY e ASAAS_WEBHOOK_TOKEN na Vercel.'
+        : 'Configurações salvas.',
+    });
   } catch (error: any) {
     console.error('[Asaas Settings] Error:', error);
     return res.status(500).json({ error: 'Não foi possível processar as configurações do Asaas.' });

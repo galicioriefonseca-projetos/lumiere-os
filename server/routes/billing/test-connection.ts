@@ -1,4 +1,5 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
+import { getAsaasSettings } from '../../billing/asaasConfig.js';
 import { getAdminDb } from '../../shared/firebaseAdmin.js';
 import { billingService } from '../../billing/BillingService.js';
 import { verifyIdToken, resolvePlatformAdmin } from '../../shared/auth.js';
@@ -26,12 +27,13 @@ export default async function asaasTestConnectionHandler(req: VercelRequest, res
     }
 
     let { mode, apiKey, webhookToken } = req.body || {};
-    if (!apiKey) {
-      const savedDoc = await adminDb.collection('settings').doc('asaas').get();
-      const saved = savedDoc.data() || {};
-      apiKey = saved.apiKey;
-      if (!mode) mode = saved.mode;
-      if (!webhookToken) webhookToken = saved.webhookToken;
+    let usingConfiguredKey = false;
+    if (!apiKey || String(apiKey).includes('*')) {
+      const current = await getAsaasSettings(adminDb);
+      apiKey = current.apiKey;
+      mode = current.mode;
+      webhookToken = current.webhookToken;
+      usingConfiguredKey = true;
     }
 
     if (!apiKey) {
@@ -53,16 +55,13 @@ export default async function asaasTestConnectionHandler(req: VercelRequest, res
     const isConnected = await billingService.testConnection({ mode, apiKey: cleanKey, webhookToken });
     
     if (isConnected) {
-      const updatePayload: Record<string, any> = {
+      // A chave não é mais gravada no Firestore: a fonte oficial é ASAAS_API_KEY na Vercel
+      return res.status(200).json({
+        message: usingConfiguredKey
+          ? `Conectado com sucesso (${mode === 'production' ? 'produção' : 'sandbox'}, chave da Vercel).`
+          : `Chave válida (${mode === 'production' ? 'produção' : 'sandbox'}). Para usar, cadastre-a em ASAAS_API_KEY na Vercel e faça um novo deploy.`,
         mode,
-        apiKey: cleanKey,
-        updatedAt: Date.now()
-      };
-      if (webhookToken && !webhookToken.includes('*')) {
-        updatePayload.webhookToken = webhookToken;
-      }
-      await adminDb.collection('settings').doc('asaas').set(updatePayload, { merge: true });
-      return res.status(200).json({ message: 'Conectado com sucesso' });
+      });
     } else {
       return res.status(400).json({ error: 'Credenciais inválidas' });
     }
