@@ -3,7 +3,7 @@ import { z } from "zod";
 import { env } from "../config/env.js";
 import { getAdminAuth, getAdminDb, isFirebaseAdminCredentialError } from "../firebaseAdmin.js";
 import { authLimiter } from "../middleware/rateLimiter.js";
-import { verifyIdToken } from "../shared/auth.js";
+import { verifyIdToken, isVerifiedPlatformAdminEmail } from "../shared/auth.js";
 import {
   DEMO_DISPLAY_NAME,
   DEMO_SALON_ID,
@@ -142,9 +142,11 @@ async function resolveMembershipAndRepairUser(params: {
   email: string;
   displayName?: string;
   phone?: string;
+  emailVerified?: boolean;
   existingUserData?: Record<string, any> | null;
 }) {
   const { adminDb, uid, email, displayName, phone, existingUserData } = params;
+  const emailVerified = params.emailVerified === true;
   const cleanEmail = String(email || "").trim().toLowerCase();
   const now = Date.now();
 
@@ -166,9 +168,10 @@ async function resolveMembershipAndRepairUser(params: {
   let isPlatformAdmin =
     platformAdminSnap.exists ||
     existingUserData?.role === "platform_admin" ||
-    cleanEmail === "galicioriefonseca@gmail.com";
+    isVerifiedPlatformAdminEmail({ email: cleanEmail, email_verified: emailVerified });
 
-  if (!isPlatformAdmin && cleanEmail) {
+  // Vínculo de admin por e-mail só vale para e-mail verificado pelo Firebase
+  if (!isPlatformAdmin && cleanEmail && emailVerified) {
     const platformAdminByEmailSnap = await adminDb
       .collection("platformAdmins")
       .where("email", "==", cleanEmail)
@@ -730,12 +733,15 @@ router.post("/resolve-salon", async (req, res) => {
     const adminDb = getAdminDb();
     const decoded = await adminAuth.verifyIdToken(idToken);
     const uid = decoded.uid;
-    let email = (decoded.email || req.body?.email || "").toLowerCase().trim();
+    // O e-mail vem só do token/conta do Firebase, nunca do corpo da requisição
+    let email = (decoded.email || "").toLowerCase().trim();
+    let emailVerified = decoded.email_verified === true;
     let displayName = decoded.name || "";
     let phone = decoded.phone_number || "";
     if (!email || !displayName) {
       try {
         const userRecord = await adminAuth.getUser(uid);
+        if (!email) emailVerified = userRecord.emailVerified === true;
         email = email || (userRecord.email || "").toLowerCase().trim();
         displayName = displayName || userRecord.displayName || "";
         phone = phone || userRecord.phoneNumber || "";
@@ -752,6 +758,7 @@ router.post("/resolve-salon", async (req, res) => {
       uid,
       email,
       displayName,
+      emailVerified,
       phone,
       existingUserData,
     });
@@ -895,11 +902,13 @@ router.post("/sync-google-account", async (req, res) => {
     const decoded = await adminAuth.verifyIdToken(idToken);
     const uid = decoded.uid;
     let email = (decoded.email || "").toLowerCase().trim();
+    let emailVerified = decoded.email_verified === true;
     let displayName = decoded.name || "";
     let phone = decoded.phone_number || "";
     if (!email) {
       try {
         const userRecord = await adminAuth.getUser(uid);
+        emailVerified = userRecord.emailVerified === true;
         email = (userRecord.email || "").toLowerCase().trim();
         displayName = displayName || userRecord.displayName || "";
         phone = phone || userRecord.phoneNumber || "";
@@ -918,6 +927,7 @@ router.post("/sync-google-account", async (req, res) => {
       uid,
       email,
       displayName,
+      emailVerified,
       phone,
       existingUserData,
     });

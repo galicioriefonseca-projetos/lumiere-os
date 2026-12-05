@@ -9,7 +9,8 @@ describe('Billing Security', () => {
   it('keeps Asaas webhook authentication fail-closed', () => {
     const source = readSource('server/routes/billing/webhook.ts');
 
-    expect(source).toContain("if (!configuredToken || !receivedToken || receivedToken !== configuredToken)");
+    expect(source).toContain("if (!isAuthorized)");
+    expect(source).toContain("crypto.timingSafeEqual");
     expect(source).toContain("return res.status(401).json({ error: 'Não autorizado' });");
     expect(source).not.toContain("if (billingSettings?.webhookToken && token !== billingSettings.webhookToken)");
   });

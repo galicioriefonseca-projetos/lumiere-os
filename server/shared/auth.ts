@@ -21,6 +21,31 @@ export async function verifyIdToken(reqOrHeader: any): Promise<any> {
   return decodedToken;
 }
 
+function normalizeEmail(email: unknown): string {
+  return String(email || "").trim().toLowerCase();
+}
+
+function hasVerifiedEmail(user: { email?: string; email_verified?: boolean } | null | undefined): boolean {
+  return Boolean(user && user.email && user.email_verified === true);
+}
+
+/** E-mail do token bate com PLATFORM_ADMIN_EMAIL e foi verificado pelo Firebase. */
+export function isVerifiedPlatformAdminEmail(user: { email?: string; email_verified?: boolean } | null | undefined): boolean {
+  const configured = normalizeEmail(env.app.platformAdminEmail);
+  return Boolean(configured) && hasVerifiedEmail(user) && normalizeEmail(user?.email) === configured;
+}
+
+/** E-mail pertence à lista AGENCY_OWNER_EMAILS (comparação sem verificação, para dados já gravados). */
+export function isAgencyOwnerEmail(email: unknown): boolean {
+  const normalized = normalizeEmail(email);
+  return Boolean(normalized) && env.app.agencyOwnerEmails.includes(normalized);
+}
+
+/** Usuário autenticado com e-mail verificado que está em AGENCY_OWNER_EMAILS. */
+export function isVerifiedAgencyOwner(user: { email?: string; email_verified?: boolean } | null | undefined): boolean {
+  return hasVerifiedEmail(user) && isAgencyOwnerEmail(user?.email);
+}
+
 export async function resolvePlatformAdmin(user: any, adminDb: any): Promise<boolean> {
   if (!user || !user.uid) return false;
 
@@ -51,9 +76,8 @@ export async function resolvePlatformAdmin(user: any, adminDb: any): Promise<boo
     console.warn(`[Platform Admin] Erro ao consultar users/${user.uid}:`, err);
   }
 
-  // 4. Fallback PLATFORM_ADMIN_EMAIL (temporário, sem VITE_*)
-  const platformAdminEmail = env.app.platformAdminEmail;
-  if (user.email && platformAdminEmail && user.email === platformAdminEmail) {
+  // 4. Fallback PLATFORM_ADMIN_EMAIL (temporário, sem VITE_*): exige e-mail verificado
+  if (isVerifiedPlatformAdminEmail(user)) {
     return true;
   }
 

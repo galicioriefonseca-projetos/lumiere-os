@@ -40,13 +40,17 @@ export default async function asaasWebhookHandler(req: VercelRequest, res: Verce
       String(env.asaas.webhookSecret || process.env.ASAAS_WEBHOOK_SECRET || '').trim()
     ].filter(t => t && !t.includes('*'));
 
-    let configuredToken = configuredCandidates[0] || '';
-    if (receivedToken && configuredCandidates.includes(receivedToken)) {
-      configuredToken = receivedToken;
-    }
+    // Comparação em tempo constante para não vazar o token por diferença de tempo de resposta
+    const tokensMatch = (a: string, b: string): boolean => {
+      const bufA = Buffer.from(a, 'utf8');
+      const bufB = Buffer.from(b, 'utf8');
+      return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
+    };
+    const isAuthorized =
+      receivedToken.length > 0 && configuredCandidates.some((candidate) => tokensMatch(receivedToken, candidate));
 
     // Segurança: webhook deve falhar fechado.
-    if (!configuredToken || !receivedToken || receivedToken !== configuredToken) {
+    if (!isAuthorized) {
       console.warn('[Asaas Webhook] Requisição rejeitada: autenticação do webhook inválida ou não configurada.');
       return res.status(401).json({ error: 'Não autorizado' });
     }

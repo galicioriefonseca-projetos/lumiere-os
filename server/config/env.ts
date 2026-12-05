@@ -44,6 +44,10 @@ export function validateEnv() {
     app: {
       env: process.env.NODE_ENV || 'development',
       platformAdminEmail: process.env.PLATFORM_ADMIN_EMAIL,
+      agencyOwnerEmails: String(process.env.AGENCY_OWNER_EMAILS || '')
+        .split(',')
+        .map((email) => email.trim().toLowerCase())
+        .filter(Boolean),
       url: process.env.APP_URL || 'https://lumiere-os.vercel.app',
       emailFrom: process.env.EMAIL_FROM || 'LumièreOS <onboarding@resend.dev>',
       healthcheckSecret: process.env.HEALTHCHECK_SECRET,

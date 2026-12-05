@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { getAdminDb } from '../../shared/firebaseAdmin.js';
-import { verifyIdToken } from '../../shared/auth.js';
+import { verifyIdToken, resolvePlatformAdmin } from '../../shared/auth.js';
 
 function isEssenzaSalon(salonData: any): boolean {
   return /essenza/i.test(String(salonData?.name || ''));
@@ -48,15 +48,10 @@ export default async function manualConfirmHandler(req: VercelRequest, res: Verc
 
     const adminDb = getAdminDb();
     
-    // Verifica se o usuário é platform_admin
-    const userDoc = await adminDb.collection('users').doc(user.uid).get();
-    const isMasterAdmin = userDoc.data()?.role === 'platform_admin' || user.email === 'galicioriefonseca@gmail.com';
-    
+    // Verifica se o usuário é platform_admin (claims, platformAdmins/{uid}, users.role ou PLATFORM_ADMIN_EMAIL verificado)
+    const isMasterAdmin = await resolvePlatformAdmin(user, adminDb);
     if (!isMasterAdmin) {
-      const pAdminDoc = await adminDb.collection('platformAdmins').doc(user.uid).get();
-      if (!pAdminDoc.exists) {
-        return res.status(403).json({ error: 'Acesso restrito ao Administrador Master da plataforma.' });
-      }
+      return res.status(403).json({ error: 'Acesso restrito ao Administrador Master da plataforma.' });
     }
 
     const { salonId, amount, dueDate, paymentMethod = 'PIX', description, paymentId } = req.body || {};
