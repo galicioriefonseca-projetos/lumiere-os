@@ -194,6 +194,13 @@ async function resolveMembershipAndRepairUser(params: {
       ...(existingUserData ? {} : { createdAt: now }),
     };
     await adminDb.collection("users").doc(uid).set(adminProfile, { merge: true });
+    if (!platformAdminSnap.exists) {
+      // Registra o admin por UID para o app não depender de e-mail fixo no código
+      await adminDb
+        .collection("platformAdmins")
+        .doc(uid)
+        .set({ uid, email: adminProfile.email, createdAt: now, source: "auth-sync" }, { merge: true });
+    }
     return {
       found: true,
       status: existingUserData ? "existing" : "synced",
@@ -648,75 +655,37 @@ router.post("/register", authLimiter, async (req, res) => {
     }
 
     const adminAuth = getAdminAuth();
-    const adminDb = getAdminDb();
-    let uid = "";
 
+    // Segurança: esta rota só cria contas novas. Nunca altera a senha de uma conta existente
+    // (antes, qualquer pessoa podia trocar a senha de qualquer conta só sabendo o e-mail).
     try {
-      const existingUser = await adminAuth.getUserByEmail(cleanEmail);
-      uid = existingUser.uid;
-
-      // Verifica se já existe um salão ativo e concluído para outro fluxo, ou se é uma conta em fase de cadastro/teste
-      const userSnap = await adminDb.collection("users").doc(uid).get();
-      const userData = userSnap.exists ? userSnap.data() : null;
-      const salonId = userData?.salonId || `salon_${uid}`;
-      const salonSnap = await adminDb.collection("salons").doc(salonId).get();
-      const salonData = salonSnap.exists ? salonSnap.data() : null;
-
-      const isPendingOrTestAccount =
-        !salonSnap.exists ||
-        salonData?.onboardingCompleted !== true ||
-        salonData?.subscriptionStatus !== "active" ||
-        userData?.role === "platform_admin" ||
-        cleanEmail === "galicioriefonseca31@gmail.com";
-
-      if (isPendingOrTestAccount) {
-        await adminAuth.updateUser(uid, {
-          password: String(password),
-          ...(cleanName ? { displayName: cleanName } : {}),
-        });
-      } else {
-        // Tenta validar a senha informada via Identity Toolkit se a conta já estiver totalmente concluída
-        const apiKey = env.firebase.apiKey;
-        if (apiKey) {
-          const checkResp = await fetch(
-            `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${apiKey}`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ email: cleanEmail, password: String(password), returnSecureToken: true }),
-            }
-          );
-          if (!checkResp.ok) {
-            await adminAuth.updateUser(uid, {
-              password: String(password),
-              ...(cleanName ? { displayName: cleanName } : {}),
-            });
-          }
-        }
-      }
+      await adminAuth.getUserByEmail(cleanEmail);
+      return res.status(409).json({
+        error: "Este e-mail já tem uma conta. Entre com sua senha ou use \"Esqueci minha senha\" na tela de login.",
+        code: "auth/email-already-in-use",
+      });
     } catch (err: any) {
-      if (err?.code === "auth/user-not-found") {
-        const created = await adminAuth.createUser({
-          email: cleanEmail,
-          password: String(password),
-          displayName: cleanName || cleanEmail.split("@")[0],
-        });
-        uid = created.uid;
-      } else {
+      if (err?.code !== "auth/user-not-found") {
         throw err;
       }
     }
 
-    const customToken = await adminAuth.createCustomToken(uid, { email: cleanEmail });
+    const created = await adminAuth.createUser({
+      email: cleanEmail,
+      password: String(password),
+      displayName: cleanName || cleanEmail.split("@")[0],
+    });
+
+    const customToken = await adminAuth.createCustomToken(created.uid);
     return res.status(200).json({
       success: true,
-      uid,
+      uid: created.uid,
       customToken,
     });
   } catch (err: any) {
     console.error("[PlatformAuthProxy] Erro no registro assistido:", err);
     return res.status(500).json({
-      error: err?.message || "Não foi possível concluir a criação da conta.",
+      error: "Não foi possível concluir a criação da conta.",
     });
   }
 });
