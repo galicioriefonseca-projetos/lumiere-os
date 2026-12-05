@@ -118,7 +118,7 @@ export default function LoginPage() {
     }
 
     const uData = userSnap?.exists() ? userSnap.data() : null;
-    if (uData?.role === 'platform_admin' || user.email?.toLowerCase() === 'galicioriefonseca@gmail.com') {
+    if (uData?.role === 'platform_admin') {
       isPlatformUser = true;
     }
 

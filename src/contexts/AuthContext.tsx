@@ -97,6 +97,17 @@ const isOfflineError = (error: any): boolean => {
 const DEMO_MODE_ENABLED = import.meta.env.VITE_ENABLE_DEMO_MODE === "true";
 const DEMO_USER_EMAIL = import.meta.env.VITE_DEMO_USER_EMAIL || "";
 
+
+/** Admin da plataforma pelo papel gravado em users/{uid} (o servidor grava após validar e-mail verificado). */
+async function hasPlatformAdminRole(uid: string): Promise<boolean> {
+  try {
+    const userSnap = await getDoc(doc(db, 'users', uid));
+    return userSnap.exists() && userSnap.data()?.role === 'platform_admin';
+  } catch {
+    return false;
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [userData, setUserData] = useState<User | null>(null);
@@ -343,8 +354,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const adminRef = doc(db, 'platformAdmins', uid);
       const adminSnap = await getDoc(adminRef);
       let isPlatformAdminFromColl = adminSnap.exists();
-      if (currentUser?.email && currentUser.email.toLowerCase() === 'galicioriefonseca@gmail.com') {
-        isPlatformAdminFromColl = true;
+      if (!isPlatformAdminFromColl) {
+        isPlatformAdminFromColl = await hasPlatformAdminRole(uid);
       }
       setIsPlatformAdmin(isPlatformAdminFromColl);
 
@@ -775,8 +786,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           console.error("[AuthInit] Erro ao buscar platformAdmins document:", err);
         }
 
-        if (user.email && user.email.toLowerCase() === 'galicioriefonseca@gmail.com') {
-          isPlatformAdminFromColl = true;
+        if (!isPlatformAdminFromColl) {
+          isPlatformAdminFromColl = await hasPlatformAdminRole(user.uid);
         }
         setIsPlatformAdmin(isPlatformAdminFromColl);
 
@@ -1227,7 +1238,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             const isOffline = isOfflineError(syncErr);
             if (isOffline) {
               setSyncError("Não foi possível conectar ao banco de dados. Verifique sua conexão e tente novamente.");
-            } else if (isPlatformAdminFromColl || (user.email && user.email.toLowerCase() === 'galicioriefonseca@gmail.com')) {
+            } else if (isPlatformAdminFromColl) {
               console.log("[AuthInit] Ativando perfil virtual de platform_admin sob erro no fluxo de sincronização.");
               setIsPlatformAdmin(true);
               setUserData({
@@ -1410,7 +1421,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const isTargetDemo = Boolean(currentUser) && !isEssenzaSalon && Boolean(
     DEMO_MODE_ENABLED === true ||
     (DEMO_USER_EMAIL && currentUser?.email?.toLowerCase() === DEMO_USER_EMAIL.toLowerCase()) ||
-    currentUser?.email?.toLowerCase() === 'galicioriefonseca@gmail.com' ||
+    isPlatformAdmin ||
     isDemoEmailAddress(currentUser?.email)
   );
 

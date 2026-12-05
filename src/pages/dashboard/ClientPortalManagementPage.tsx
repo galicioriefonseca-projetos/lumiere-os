@@ -57,7 +57,7 @@ import { ClientReport, ClientContract, ClientPortalInvite, ClientApproval, Clien
 import { copyTextToClipboard, openExternalUrl } from '@/lib/utils';
 
 export default function ClientPortalManagementPage() {
-  const { currentUser, salonData } = useAuth();
+  const { currentUser, salonData, isPlatformAdmin } = useAuth();
   const [activeTab, setActiveTab] = useState<'systemUsers' | 'invites' | 'reports' | 'comparison' | 'contracts' | 'approvals' | 'deliverables' | 'tickets' | 'serviceRequests'>('systemUsers');
 
   // Loading states
@@ -914,9 +914,9 @@ export default function ClientPortalManagementPage() {
     return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(val);
   };
 
-  const emailCandidate = String(salonData?.ownerEmail || currentUser?.email || '').toLowerCase();
   const isAgencyAccount = 
-    emailCandidate.includes('galicioriefonseca31@gmail.com') ||
+    isPlatformAdmin ||
+    salonData?.enabledModules?.clientPortal === true ||
     salonData?.segment === 'agency' || 
     salonData?.businessType === 'agency';
 
@@ -929,7 +929,7 @@ export default function ClientPortalManagementPage() {
           </div>
           <h2 className="text-xl font-bold text-white">Módulo Exclusivo para Agências</h2>
           <p className="text-sm text-[#8FAEA2] leading-relaxed">
-            O Portal do Cliente (relatórios de marketing, aprovação de criativos e contratos) é uma funcionalidade exclusiva para contas de Agência (disponível para a conta <span className="text-[#DFC498] font-mono">galicioriefonseca31@gmail.com</span>).
+            O Portal do Cliente (relatórios de marketing, aprovação de criativos e contratos) é uma funcionalidade exclusiva para contas de Agência.
           </p>
           <p className="text-xs text-[#8FAEA2]/80">
             Para salões de beleza e estética, utilize o módulo de Clientes & CRM para a gestão de fichas, histórico e atendimentos.
