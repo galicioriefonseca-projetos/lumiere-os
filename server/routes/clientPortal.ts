@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { getAdminDb, getAdminAuth, isFirebaseAdminCredentialError } from "../firebaseAdmin.js";
-import { verifyIdToken, resolvePlatformAdmin } from "../shared/auth.js";
+import { verifyIdToken, resolvePlatformAdmin, isAgencyOwnerEmail, isVerifiedAgencyOwner } from "../shared/auth.js";
 import { env } from "../config/env.js";
 import { withDeveloperAuth } from "../shared/gemini.js";
 import crypto from "crypto";
@@ -37,7 +37,8 @@ async function getAuthenticatedUserAndSalon(req: any, requireAgency: boolean = t
 
   // Validação de acesso à agência / portal
   const userEmail = String(user.email || "").toLowerCase().trim();
-  const isOwnerEmail = userEmail === 'galicioriefonseca31@gmail.com' || userEmail === 'galicioriefonseca@gmail.com';
+  // Contas da agência vêm de AGENCY_OWNER_EMAILS (servidor) e exigem e-mail verificado
+  const isOwnerEmail = isVerifiedAgencyOwner(user);
   let isAgency = isMaster || isOwnerEmail;
 
   if (!isAgency && salonId) {
@@ -46,8 +47,7 @@ async function getAuthenticatedUserAndSalon(req: any, requireAgency: boolean = t
       const sData = salonSnap.data() || {};
       const ownerEmail = String(sData.ownerEmail || '').toLowerCase();
       if (
-        ownerEmail === 'galicioriefonseca31@gmail.com' ||
-        ownerEmail === 'galicioriefonseca@gmail.com' ||
+        isAgencyOwnerEmail(ownerEmail) ||
         sData.segment === 'agency' || 
         sData.businessType === 'agency' ||
         sData.enabledModules?.clientPortal === true ||
@@ -555,7 +555,7 @@ clientPortalRoutes.get("/system-users", async (req, res) => {
       if (!uEmail || seenEmails.has(uEmail)) return;
 
       // Não mostrar a própria conta da agência como cliente a ser ativado
-      if (uEmail === 'galicioriefonseca31@gmail.com' || uEmail === 'galicioriefonseca@gmail.com') return;
+      if (isAgencyOwnerEmail(uEmail)) return;
 
       const role = String(uData.role || "").toLowerCase().trim();
 

@@ -42,7 +42,7 @@ service cloud.firestore {
       return isSignedIn() && (
         ('role' in request.auth.token && request.auth.token.role == "platform_admin") ||
         ('platform_admin' in request.auth.token && request.auth.token.platform_admin == true) ||
-        (userEmail() != "" && (
+        (userEmail() != "" && request.auth.token.email_verified == true && (
           userEmail().matches('(?i)galicioriefonseca@gmail\\.com') ||
           userEmail().matches('(?i)galicioriefonseca31@gmail\\.com')
         )) ||
