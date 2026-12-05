@@ -24,7 +24,7 @@ function removeUndefinedProperties(obj: any): any {
 }
 
 // Helper para validar acesso do usuário ao tenant (salonId)
-// Apenas a conta galicioriefonseca31@gmail.com e contas de agência têm acesso à gestão do portal
+// Apenas contas de agência (AGENCY_OWNER_EMAILS) e admins têm acesso à gestão do portal
 async function getAuthenticatedUserAndSalon(req: any, requireAgency: boolean = true) {
   const user = await verifyIdToken(req);
   const adminDb = getAdminDb();
@@ -58,7 +58,7 @@ async function getAuthenticatedUserAndSalon(req: any, requireAgency: boolean = t
     }
   }
 
-  // Garantir que se for a conta da agência (galicioriefonseca) e não tiver salonId, cria/resolve o salão da agência
+  // Garantir que se for a conta da agência e não tiver salonId, cria/resolve o salão da agência
   if (isAgency && !salonId) {
     const agencySalonsSnap = await adminDb.collection("salons")
       .where("ownerEmail", "==", userEmail)
@@ -1962,7 +1962,7 @@ clientPortalRoutes.delete("/contracts/:id", async (req, res) => {
 });
 
 // ----------------------------------------------------
-// 9. SEED DE DEMONSTRAÇÃO PARA AGÊNCIA DE MARKETING (galicioriefonseca31@gmail.com)
+// 9. SEED DE DEMONSTRAÇÃO PARA AGÊNCIA DE MARKETING
 // ----------------------------------------------------
 clientPortalRoutes.post("/seed-agency-demo", async (req, res) => {
   try {

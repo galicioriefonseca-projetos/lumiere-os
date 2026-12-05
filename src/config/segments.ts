@@ -274,11 +274,9 @@ export function detectBusinessSegment(salonData: any): BusinessSegment {
 
   const name = String(salonData.name || '').toLowerCase();
   const segmentRaw = String(salonData.businessType || salonData.segment || salonData.businessSegment || '').toLowerCase();
-  const emailRaw = String(salonData.ownerEmail || salonData.email || '').toLowerCase();
-
   if (
     segmentRaw === 'agency' || 
-    emailRaw.includes('galicioriefonseca31@gmail.com') ||
+    salonData.enabledModules?.clientPortal === true ||
     /agencia|agência|marketing|mídia|midia|trafego|tráfego|web|publicidade|gf\s*marketing/i.test(name)
   ) {
     return 'agency';
