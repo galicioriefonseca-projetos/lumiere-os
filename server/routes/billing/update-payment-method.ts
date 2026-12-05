@@ -1,4 +1,5 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
+import { getAsaasSettings } from '../../billing/asaasConfig.js';
 import { asaasProvider } from '../../billing/AsaasProvider.js';
 import { BillingService } from '../../billing/BillingService.js';
 import { BillingCycle, PaymentMethod } from '../../billing/types.js';
@@ -75,14 +76,8 @@ function buildCustomerData(salonData: any) {
 }
 
 async function getSettings() {
-  const db = getAdminDb();
-  const doc = await db.collection('settings').doc('asaas').get();
-  const data = doc.exists ? doc.data() || {} : {};
-  let rawKey = String(data.apiKey || env.asaas.apiKey || '');
-  const secondIndex = rawKey.indexOf('$aact_', 1);
-  if (secondIndex > 0) rawKey = rawKey.slice(0, secondIndex).trim();
-  const mode = (data.mode || (rawKey.startsWith('$aact_prod_') ? 'production' : 'sandbox')) as 'sandbox' | 'production';
-  return { mode, apiKey: rawKey };
+  const { mode, apiKey } = await getAsaasSettings();
+  return { mode, apiKey };
 }
 
 export default async function asaasUpdatePaymentMethodHandler(req: VercelRequest, res: VercelResponse) {

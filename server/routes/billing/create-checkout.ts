@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { getAsaasSettings } from '../../billing/asaasConfig.js';
 import { billingService } from '../../billing/BillingService.js';
 import { asaasProvider } from '../../billing/AsaasProvider.js';
 import { getAdminDb } from '../../shared/firebaseAdmin.js';
@@ -233,10 +234,9 @@ export default async function createCheckoutHandler(req: VercelRequest, res: Ver
       return res.status(422).json({ success: false, code: 'BILLING_DATA_INVALID', error: validationError.message, missingFields: ['document', 'legalName', 'email', 'mobilePhone'] });
     }
 
-    const settingsDoc = await adminDb.collection('settings').doc('asaas').get();
-    const settingsData = settingsDoc.exists ? settingsDoc.data() || {} : {};
-    const apiKey = String(settingsData.apiKey || env.asaas.apiKey || '').trim();
-    const mode = settingsData.mode === 'production' ? 'production' : 'sandbox';
+    const asaasSettings = await getAsaasSettings(adminDb);
+    const settingsData = asaasSettings.settingsDoc;
+    const { apiKey, mode } = asaasSettings;
     if (!apiKey) return res.status(503).json({ success: false, code: 'PAYMENT_NOT_CONFIGURED', error: 'O serviço de pagamento ainda não está configurado. Configure a chave do Asaas para continuar.' });
 
     const existingCheckoutId = String(billingData.checkoutId || '');

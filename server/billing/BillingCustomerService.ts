@@ -1,4 +1,5 @@
 import { getAdminDb } from '../shared/firebaseAdmin.js';
+import { getAsaasSettings } from './asaasConfig.js';
 import { asaasProvider } from './AsaasProvider.js';
 import { env } from '../config/env.js';
 
@@ -95,10 +96,7 @@ export async function saveBillingCustomerData(salonId: string, input: any) {
   if (!salonSnap.exists) throw new Error('Salão não encontrado.');
 
   const salon = salonSnap.data() || {};
-  const settingsSnap = await db.collection('settings').doc('asaas').get();
-  const settings = settingsSnap.data() || {};
-  const mode = settings.mode === 'production' ? 'production' : 'sandbox';
-  const apiKey = String(settings.apiKey || env.asaas.apiKey || '').trim();
+  const { mode, apiKey } = await getAsaasSettings(db);
   if (!apiKey) throw new Error('Integração Asaas não configurada.');
 
   const customerId = salon.billing?.customerId || salon.asaasCustomerId;
