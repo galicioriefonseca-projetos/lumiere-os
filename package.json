@@ -13,7 +13,7 @@
     "lint": "tsc --noEmit",
     "test:rules": "firebase emulators:exec --only firestore \"vitest run firestore.rules.test.ts\"",
     "test:webhook": "vitest run tests/webhook/webhook-security.test.ts",
-    "test:billing": "vitest run tests/billing/billing-security.test.ts tests/billing/subscription-idempotency.test.ts tests/billing/asaas-config.test.ts",
+    "test:billing": "vitest run tests/billing/billing-security.test.ts tests/billing/subscription-idempotency.test.ts tests/billing/asaas-config.test.ts tests/billing/asaas-callback-fallback.test.ts",
     "test:cross-platform": "vitest run tests/cross-platform/device-and-date.test.ts",
     "test": "npm run test:webhook && npm run test:billing && npm run test:cross-platform",
     "test:security": "npm run test:webhook && npm run test:billing",

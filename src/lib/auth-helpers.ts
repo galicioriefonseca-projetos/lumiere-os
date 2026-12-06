@@ -1,5 +1,5 @@
 import { collection, query, where, getDocs, doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { db, auth } from '@/lib/firebase';
 
 /**
  * Translates Firebase Auth and Firestore error codes into elegant, human-readable Brazilian Portuguese messages.
@@ -135,9 +135,10 @@ export async function createActivationToken(email: string, salonId: string): Pro
 
   // 1. Try server endpoint first (bypasses Firestore client permissions)
   try {
+    const idToken = await auth?.currentUser?.getIdToken();
     const res = await fetch('/api/auth/simulate-activation', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}) },
       body: JSON.stringify({ simEmail: cleanEmail, simSalon: 'Salão Lumière Classic' }),
     });
     if (res.ok) {

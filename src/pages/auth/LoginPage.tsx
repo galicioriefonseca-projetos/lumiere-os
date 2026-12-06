@@ -370,9 +370,10 @@ export default function LoginPage() {
 
     try {
       // Tenta rota de backend com permissões administrativas
+      const simAuthToken = await currentUser?.getIdToken();
       const response = await fetch('/api/auth/simulate-activation', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(simAuthToken ? { Authorization: `Bearer ${simAuthToken}` } : {}) },
         body: JSON.stringify({
           simEmail: simEmail.trim().toLowerCase(),
           simSalon: simSalon || 'Salão Lumière Classic',
