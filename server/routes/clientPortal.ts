@@ -50,7 +50,11 @@ async function getAuthenticatedUserAndSalon(req: any, requireAgency: boolean = t
     if (salonSnap.exists) {
       const sData = salonSnap.data() || {};
       const ownerEmail = String(sData.ownerEmail || '').toLowerCase();
-      if (isAgencyOwnerEmail(ownerEmail) && (sData.ownerId === user.uid || userData?.salonId === salonId)) {
+      const agencyRole = String(userData?.role || "").toLowerCase();
+      if (
+        isAgencyOwnerEmail(ownerEmail) &&
+        (sData.ownerId === user.uid || (userData?.salonId === salonId && ["owner", "manager", "admin"].includes(agencyRole)))
+      ) {
         isGfAgency = true;
       }
       if (
@@ -589,12 +593,20 @@ clientPortalRoutes.get("/system-users", async (req, res) => {
         return; // Exclui profissionais e colaboradores da listagem de ativação do portal
       }
 
-      seenEmails.add(uEmail);
-
       const userSalon = uData.salonId ? salonsMap.get(uData.salonId) : null;
+
+      // Só o dono do salão aparece (gerentes, admins internos e contas sem papel ficam de fora)
+      const isSalonOwner = role === "owner" || (userSalon && userSalon.ownerId === doc.id);
+      if (!isSalonOwner) return;
+
+      seenEmails.add(uEmail);
       const linkedClient = agencyClientsByUserId.get(doc.id) || agencyClientsByEmail.get(uEmail) || (uData.salonId ? agencyClientsBySalonId.get(uData.salonId) : null);
 
-      const isPortalActive = Boolean(linkedClient?.portalAccessEnabled || uData.portalAccessEnabled || userSalon?.clientPortalActive);
+      // Ativo só se ESTA conta foi ativada (não basta o salão estar ativo)
+      const isPortalActive = Boolean(
+        uData.portalAccessEnabled ||
+        (linkedClient?.portalAccessEnabled && (linkedClient?.portalUserId === doc.id || String(linkedClient?.email || "").toLowerCase().trim() === uEmail))
+      );
 
       users.push({
         userId: doc.id,
@@ -655,6 +667,14 @@ clientPortalRoutes.post("/system-users/:userId/toggle-portal", async (req, res) 
     if (userSalonId) {
       const salonSnap = await adminDb.collection("salons").doc(userSalonId).get();
       if (salonSnap.exists) userSalonData = salonSnap.data();
+    }
+
+    // Ativar só para o dono do salão (desativar continua permitido para limpar acessos indevidos)
+    const isSalonOwner = userRole === "owner" || userSalonData?.ownerId === userId;
+    if (shouldEnable && !isSalonOwner) {
+      return res.status(400).json({
+        error: "Apenas o proprietário do salão pode ter o Portal do Cliente ativado. Gerentes e colaboradores não têm acesso.",
+      });
     }
 
     const finalCompanyName = companyName || userSalonData?.name || userData.companyName || userData.fullName || "Cliente";
@@ -991,12 +1011,12 @@ clientPortalRoutes.get("/client-view", async (req, res) => {
       }
     }
 
-    const { salonId: authenticatedSalonId, user, userData, isAgency } = await getAuthenticatedUserAndSalon(req, false);
+    const { salonId: authenticatedSalonId, user, userData, isAgency, isGfAgency } = await getAuthenticatedUserAndSalon(req, false);
     
     // REGRA MANDATÓRIA: Apenas proprietários da empresa têm acesso ao portal do cliente. Profissionais/staff não têm acesso.
     const userRole = String(userData?.role || "").toLowerCase().trim();
-    const isStaffOrProfessional = userRole === "staff" || userRole === "professional" || userRole === "receptionist" || userRole === "employee" || userRole === "colaborador";
-    if (isStaffOrProfessional && !isAgency) {
+    const isStaffOrProfessional = userRole === "staff" || userRole === "professional" || userRole === "receptionist" || userRole === "employee" || userRole === "colaborador" || userRole === "manager" || userRole === "admin";
+    if (isStaffOrProfessional && !isGfAgency) {
       return res.status(403).json({ 
         error: "Acesso restrito ao proprietário da empresa. Profissionais e colaboradores não possuem acesso ao Portal do Cliente (GMN)." 
       });
@@ -1006,8 +1026,11 @@ clientPortalRoutes.get("/client-view", async (req, res) => {
     let finalClientId = userData?.clientId;
     let isPreview = false;
 
-    // Se for o dono da agência ou admin visualizando em modo preview:
-    if (userData?.role === "owner" || userData?.role === "manager" || userData?.role === "platform_admin" || await resolvePlatformAdmin(user, adminDb) || isAgency) {
+    // Modo preview ("Ver Portal como Cliente"): só a agência GF/admin pode abrir o portal de qualquer cliente.
+    // Antes, qualquer dono/gerente podia passar ?salonId= de outro salão e ver relatórios e contratos de todos.
+    const requestedSalonId = req.query.salonId ? String(req.query.salonId) : authenticatedSalonId;
+    const canPreviewOwnSalon = userRole === "owner" && requestedSalonId === authenticatedSalonId;
+    if (isGfAgency || canPreviewOwnSalon) {
       if (req.query.salonId || req.query.clientId) {
         isPreview = true;
         if (req.query.salonId) finalSalonId = String(req.query.salonId);
