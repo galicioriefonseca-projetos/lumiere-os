@@ -76,7 +76,24 @@ export class AsaasProvider implements BillingProvider {
     if (data.callback?.successUrl) {
       payload.callback = { successUrl: data.callback.successUrl, cancelUrl: data.callback.cancelUrl, expiredUrl: data.callback.expiredUrl, autoRedirect: data.callback.autoRedirect ?? true };
     }
-    return this.mapSubscription(await this.request(mode, apiKey, '/subscriptions', 'POST', payload));
+    try {
+      return this.mapSubscription(await this.request(mode, apiKey, '/subscriptions', 'POST', payload));
+    } catch (err: any) {
+      // O Asaas recusa callback quando a conta não tem site/domínio cadastrado
+      // (Minha Conta → Informações). Nesse caso, cria a assinatura sem redirecionamento.
+      if (payload.callback && this.isDomainNotConfiguredError(err)) {
+        console.warn('[AsaasProvider] Conta Asaas sem domínio cadastrado; criando assinatura sem callback.');
+        const { callback: _callback, ...withoutCallback } = payload;
+        return this.mapSubscription(await this.request(mode, apiKey, '/subscriptions', 'POST', withoutCallback));
+      }
+      throw err;
+    }
+  }
+
+  private isDomainNotConfiguredError(err: any): boolean {
+    if (err?.status !== 400) return false;
+    const errors: any[] = err?.responseBody?.errors || [];
+    return errors.some((e) => /dom[ií]nio configurado|cadastre um site/i.test(String(e?.description || '')));
   }
 
   async createRecurringCheckout(mode: 'sandbox' | 'production', apiKey: string, data: any, silentOnError: boolean = false): Promise<any> {

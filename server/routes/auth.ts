@@ -1,9 +1,10 @@
+import crypto from "crypto";
 import { Router } from "express";
 import { z } from "zod";
 import { env } from "../config/env.js";
 import { getAdminAuth, getAdminDb, isFirebaseAdminCredentialError } from "../firebaseAdmin.js";
 import { authLimiter } from "../middleware/rateLimiter.js";
-import { verifyIdToken, isVerifiedPlatformAdminEmail } from "../shared/auth.js";
+import { verifyIdToken, isVerifiedPlatformAdminEmail, resolvePlatformAdmin } from "../shared/auth.js";
 import {
   DEMO_DISPLAY_NAME,
   DEMO_SALON_ID,
@@ -759,13 +760,24 @@ router.post("/resolve-salon", async (req, res) => {
 
 router.post("/simulate-activation", authLimiter, async (req, res) => {
   try {
+    // Simulador é ferramenta interna: só admin da plataforma (antes era público)
+    let requester;
+    try {
+      requester = await verifyIdToken(req);
+    } catch {
+      return res.status(401).json({ error: "Faça login como administrador para usar o simulador." });
+    }
+    if (!(await resolvePlatformAdmin(requester, getAdminDb()))) {
+      return res.status(403).json({ error: "Apenas administradores da plataforma podem usar o simulador." });
+    }
+
     const { simEmail, simSalon, simName } = req.body;
     if (!simEmail || typeof simEmail !== "string" || !simEmail.includes("@")) {
       return res.status(400).json({ error: "E-mail válido é obrigatório para simular ativação." });
     }
 
     const cleanEmail = simEmail.trim().toLowerCase();
-    const mockSalonId = "salon_sim_" + Math.random().toString(36).substring(2, 9).toUpperCase();
+    const mockSalonId = "salon_sim_" + crypto.randomBytes(5).toString("hex").toUpperCase();
     const now = Date.now();
 
     const adminDb = getAdminDb();
@@ -789,11 +801,8 @@ router.post("/simulate-activation", authLimiter, async (req, res) => {
     });
 
     // 2. Gerar token de ativação com expiração de 24h
-    const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-    let token = "";
-    for (let i = 0; i < 32; i++) {
-      token += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
+    // Token imprevisível (antes usava Math.random)
+    const token = crypto.randomBytes(24).toString("base64url");
     const expiresAt = now + 24 * 60 * 60 * 1000;
 
     await adminDb.collection("activationTokens").doc(token).set({
