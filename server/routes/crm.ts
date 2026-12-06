@@ -6,6 +6,7 @@ import { getAdminDb, isFirebaseAdminCredentialError } from "../shared/firebaseAd
 import { resolvePlatformAdmin, verifyIdToken } from "../shared/auth.js";
 import { adminLimiter, aiLimiter } from "../middleware/rateLimiter.js";
 import { formatBrazilPhoneE164 } from "../services/crmWebhookSync.js";
+import { decryptSecret, sendCloudText } from "../whatsapp/cloudApi.js";
 
 const router = Router();
 
@@ -106,38 +107,15 @@ async function withDeveloperAuth<T>(
 
 async function sendWhatsAppCloudText(
   phoneNumberId: string,
-  accessToken: string,
+  storedAccessToken: string,
   toPhone: string,
   textBody: string
-): Promise<{ ok: boolean; waMessageId?: string; error?: string }> {
-  try {
-    const response = await fetch(
-      `https://graph.facebook.com/v20.0/${encodeURIComponent(phoneNumberId)}/messages`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          messaging_product: "whatsapp",
-          to: toPhone,
-          type: "text",
-          text: { body: textBody },
-        }),
-      }
-    );
-    const json = (await response.json().catch(() => ({}))) as {
-      messages?: Array<{ id?: string }>;
-      error?: { message?: string };
-    };
-    if (!response.ok) {
-      return { ok: false, error: json.error?.message || `HTTP ${response.status}` };
-    }
-    return { ok: true, waMessageId: json.messages?.[0]?.id };
-  } catch (err: unknown) {
-    return { ok: false, error: err instanceof Error ? err.message : "Erro de rede Cloud API." };
+): Promise<{ ok: boolean; waMessageId?: string; error?: string; errorCode?: number }> {
+  const accessToken = decryptSecret(storedAccessToken);
+  if (!accessToken) {
+    return { ok: false, error: "Token do WhatsApp ilegível no servidor. Salve o token novamente." };
   }
+  return sendCloudText(phoneNumberId, accessToken, toPhone, textBody);
 }
 
 // =====================================================
@@ -214,8 +192,26 @@ router.post("/messages/send", adminLimiter, async (req: Request, res: Response) 
       mediaType: "text",
       deliveryStatus: sentViaCloudApi ? "sent" : "queued",
       ...(waMessageId ? { waMessageId } : {}),
+      ...(cloudApiError ? { deliveryError: cloudApiError } : {}),
       createdAt: now,
     });
+
+    if (waMessageId) {
+      await adminDb
+        .doc(`salons/${salonId}/whatsappMessages/${waMessageId}`)
+        .set({
+          waMessageId,
+          kind: "crm_reply",
+          sentWith: "text",
+          conversationId,
+          crmMessageId: msgRef.id,
+          toPhone: cleanPhone,
+          status: "accepted",
+          createdAt: now,
+          updatedAt: now,
+        })
+        .catch(() => null);
+    }
 
     // Compute SLA firstResponseMs if this is the first response after lastInboundAt
     const firstResponseMs =

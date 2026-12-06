@@ -57,6 +57,13 @@ export const WhatsAppSettingsDialog: React.FC<WhatsAppSettingsDialogProps> = ({
   const [maskedWebhookSecret, setMaskedWebhookSecret] = useState('');
   const [lastWebhookEvent, setLastWebhookEvent] = useState<LastWebhookEvent | null>(null);
   const [selectedTestAppId, setSelectedTestAppId] = useState<string>('');
+  const [templateName, setTemplateName] = useState('');
+  const [templateLanguage, setTemplateLanguage] = useState('pt_BR');
+  const [tokenUnreadable, setTokenUnreadable] = useState(false);
+  const [serverChecks, setServerChecks] = useState<{
+    tokenEncryptionConfigured: boolean;
+    metaAppSecretConfigured: boolean;
+  } | null>(null);
   const [defaultTemplate, setDefaultTemplate] = useState(
     'Olá {cliente}! ✨ Aqui é do *{salao}*. Confirmamos seu atendimento de *{servico}* com *{profissional}* no dia *{data}* às *{hora}*?\n\nToque no link seguro para confirmar ou avisar com 1 clique:\n{link}'
   );
@@ -104,6 +111,10 @@ export const WhatsAppSettingsDialog: React.FC<WhatsAppSettingsDialogProps> = ({
       setMaskedWebhookSecret(res.maskedWebhookSecret || '');
       setWebhookVerifyToken(res.webhookVerifyToken);
       setLastWebhookEvent(res.lastWebhookEvent || null);
+      setTemplateName(res.confirmationTemplateName || '');
+      setTemplateLanguage(res.confirmationTemplateLanguage || 'pt_BR');
+      setTokenUnreadable(Boolean(res.tokenUnreadable));
+      setServerChecks(res.serverChecks || null);
       if (res.defaultMessageTemplate) {
         setDefaultTemplate(res.defaultMessageTemplate);
       }
@@ -134,6 +145,8 @@ export const WhatsAppSettingsDialog: React.FC<WhatsAppSettingsDialogProps> = ({
         webhookSecret: webhookSecret.trim() || undefined,
         defaultMessageTemplate: defaultTemplate.trim(),
         webhookVerifyToken: webhookVerifyToken.trim() || undefined,
+        confirmationTemplateName: templateName.trim(),
+        confirmationTemplateLanguage: templateLanguage.trim() || 'pt_BR',
       });
       setWebhookVerifyToken(res.webhookVerifyToken);
       if (accessToken.trim()) {
@@ -411,7 +424,53 @@ export const WhatsAppSettingsDialog: React.FC<WhatsAppSettingsDialogProps> = ({
                     }
                     className="bg-white border-[#E5E2DC] text-xs h-9"
                   />
+                  {tokenUnreadable && (
+                    <p className="text-[11px] text-red-700">
+                      O token salvo não pôde ser lido pelo servidor. Cole o token novamente e salve.
+                    </p>
+                  )}
                 </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <Label className="text-xs text-[#171717]">Nome do modelo de confirmação (Meta)</Label>
+                    <Input
+                      value={templateName}
+                      onChange={(e) =>
+                        setTemplateName(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_'))
+                      }
+                      placeholder="Ex: confirmacao_agendamento"
+                      className="bg-white border-[#E5E2DC] text-xs h-9"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs text-[#171717]">Idioma do modelo</Label>
+                    <Input
+                      value={templateLanguage}
+                      onChange={(e) => setTemplateLanguage(e.target.value)}
+                      placeholder="pt_BR"
+                      className="bg-white border-[#E5E2DC] text-xs h-9"
+                    />
+                  </div>
+                </div>
+                <p className="text-[11px] text-[#6B6B6B] leading-relaxed">
+                  Fora da janela de 24 horas a Meta só entrega mensagens enviadas a partir de um modelo
+                  aprovado. Crie o modelo (categoria Utilidade) no Gerenciador do WhatsApp com 6 variáveis
+                  nesta ordem: {'{{1}}'} cliente, {'{{2}}'} salão, {'{{3}}'} serviço, {'{{4}}'} profissional,
+                  {' '}{'{{5}}'} data, {'{{6}}'} hora; e 2 botões de resposta rápida: 1º Confirmar, 2º Cancelar.
+                  Sem modelo, o envio automático só funciona para quem conversou com o salão nas últimas 24h.
+                  Cada mensagem é cobrada pela Meta direto na conta do salão.
+                </p>
+
+                {serverChecks &&
+                  (!serverChecks.tokenEncryptionConfigured || !serverChecks.metaAppSecretConfigured) && (
+                    <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">
+                      Configuração do servidor incompleta:
+                      {!serverChecks.tokenEncryptionConfigured && ' chave de criptografia do token ausente.'}
+                      {!serverChecks.metaAppSecretConfigured &&
+                        ' App Secret da Meta ausente (respostas e status da Meta serão recusados).'}
+                    </p>
+                  )}
               </div>
             )}
 
