@@ -8,7 +8,10 @@ import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
+import LocalScoreReportForm from '@/components/portal/LocalScoreReportForm';
+import type { LocalScoreMetrics } from '../../types';
 import { 
+  Gauge,
   Building2, 
   FileText, 
   Briefcase, 
@@ -247,7 +250,7 @@ export default function ClientPortalManagementPage() {
     period: 'Outubro / 2026',
     periodInput: '2026-10',
     summary: '',
-    reportType: 'google_meu_negocio' as 'google_meu_negocio' | 'general' | 'meta_ads',
+    reportType: 'google_meu_negocio' as 'google_meu_negocio' | 'general' | 'meta_ads' | 'local_score',
     leads: 0,
     reach: 0,
     conversions: 0,
@@ -269,6 +272,9 @@ export default function ClientPortalManagementPage() {
     externalUrl: '',
     status: 'published'
   });
+
+  // Dados do relatório LocalScore (lidos do PDF e revisados pela agência)
+  const [localScoreMetrics, setLocalScoreMetrics] = useState<LocalScoreMetrics | null>(null);
 
   // Contract Form State
   const [contractForm, setContractForm] = useState({
@@ -563,6 +569,12 @@ export default function ClientPortalManagementPage() {
         return;
       }
 
+      const isLocalScore = reportForm.reportType === 'local_score';
+      if (isLocalScore && !localScoreMetrics) {
+        toast.error('Envie o PDF do LocalScore antes de publicar.');
+        return;
+      }
+
       setActionLoading(true);
       const idToken = await currentUser.getIdToken();
 
@@ -586,7 +598,8 @@ export default function ClientPortalManagementPage() {
           revenue: Number(reportForm.revenue || 0),
           roas: Number(reportForm.roas || 0)
         },
-        gmbMetrics: {
+        localScoreMetrics: isLocalScore ? localScoreMetrics : undefined,
+        gmbMetrics: isLocalScore ? undefined : {
           directionRequests: Number(reportForm.directionRequests || 0),
           calls: Number(reportForm.calls || 0),
           websiteClicks: Number(reportForm.websiteClicks || 0),
@@ -1424,6 +1437,7 @@ export default function ClientPortalManagementPage() {
                                       title: `Desempenho Google Meu Negócio - ${userItem.salonName}`
                                     }));
                                   }
+                                  setLocalScoreMetrics(null);
                                   setIsReportModalOpen(true);
                                 }}
                                 size="sm"
@@ -1795,6 +1809,7 @@ export default function ClientPortalManagementPage() {
                   <Button
                     onClick={() => {
                       setEditingReport(null);
+                      setLocalScoreMetrics(null);
                       setReportForm({
                         title: `Desempenho Google Meu Negócio - ${selectedCompanyObj?.name || ''}`,
                         clientId: selectedAgencyCompanyId,
@@ -1862,6 +1877,7 @@ export default function ClientPortalManagementPage() {
                     <Button
                       onClick={() => {
                         setEditingReport(null);
+                        setLocalScoreMetrics(null);
                         setReportForm({
                           title: `Desempenho Google Meu Negócio - ${selectedCompanyObj?.name || ''}`,
                           clientId: selectedAgencyCompanyId,
@@ -2000,6 +2016,7 @@ export default function ClientPortalManagementPage() {
                               : '';
 
                             setEditingReport(rep);
+                            setLocalScoreMetrics((rep as any).localScoreMetrics || null);
                             setReportForm({
                               title: rep.title,
                               clientId: rep.clientId || '',
@@ -2680,7 +2697,7 @@ export default function ClientPortalManagementPage() {
             {/* Tipo de Relatório */}
             <div className="space-y-1.5">
               <Label className="text-xs text-[#8FAEA2]">Tipo de Relatório</Label>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 <button
                   type="button"
                   onClick={() => setReportForm(prev => ({ ...prev, reportType: 'google_meu_negocio' }))}
@@ -2713,6 +2730,17 @@ export default function ClientPortalManagementPage() {
                   }`}
                 >
                   <Sparkles className="w-3.5 h-3.5" /> Consolidado Geral
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReportForm(prev => ({ ...prev, reportType: 'local_score' }))}
+                  className={`p-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
+                    reportForm.reportType === 'local_score'
+                      ? 'border-[#DFC498] bg-[#DFC498]/15 text-[#DFC498]'
+                      : 'border-white/10 bg-black/20 text-[#8FAEA2] hover:text-white'
+                  }`}
+                >
+                  <Gauge className="w-3.5 h-3.5" /> LocalScore
                 </button>
               </div>
             </div>
@@ -2804,6 +2832,30 @@ export default function ClientPortalManagementPage() {
               <span className="text-[10px] text-[#DFC498] block">Período formatado: <strong>{reportForm.period}</strong></span>
             </div>
 
+            {reportForm.reportType === 'local_score' && (
+              <LocalScoreReportForm
+                clientId={reportForm.clientId}
+                metrics={localScoreMetrics}
+                onChange={setLocalScoreMetrics}
+                getIdToken={() => currentUser!.getIdToken()}
+                onParsed={(m) => {
+                  const months = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+                  const ym = m.reportDate ? m.reportDate.slice(0, 7) : '';
+                  const [yy, mm] = ym.split('-');
+                  const dateBr = m.reportDate ? m.reportDate.split('-').reverse().join('/') : '';
+                  setReportForm(prev => ({
+                    ...prev,
+                    title: prev.title || `Nota LocalScore${m.profileName ? ` — ${m.profileName}` : ''}`,
+                    periodInput: ym || prev.periodInput,
+                    period: yy && mm ? `${months[Number(mm) - 1]} / ${yy}` : prev.period,
+                    summary: prev.summary || `Nota LocalScore ${m.score}/100 (${m.scoreLabel})${dateBr ? ` em ${dateBr}` : ''}. Veja abaixo os pilares do perfil e os próximos passos.`,
+                  }));
+                }}
+              />
+            )}
+
+            {reportForm.reportType !== 'local_score' && (
+              <>
             {/* SEÇÃO GOOGLE MEU NEGÓCIO & RANQUEAMENTO */}
             <div className="p-3.5 rounded-xl bg-black/30 border border-[#DFC498]/30 space-y-3">
               <div className="flex items-center justify-between">
@@ -2956,6 +3008,8 @@ export default function ClientPortalManagementPage() {
                 />
               </div>
             </div>
+              </>
+            )}
 
             <div className="space-y-1.5">
               <Label className="text-xs text-[#8FAEA2]">Resumo Executivo / Destaques do Mês</Label>
@@ -3407,6 +3461,7 @@ export default function ClientPortalManagementPage() {
                     const cId = selectedAgencyCompanyId;
                     setCreatedInviteModal(null);
                     setEditingReport(null);
+                    setLocalScoreMetrics(null);
                     setReportForm({
                       title: `Desempenho Google Meu Negócio - ${createdInviteModal.companyName}`,
                       clientId: cId !== 'all' ? cId : '',

@@ -48,6 +48,8 @@ import MarketingGlossaryTab from '@/components/portal/MarketingGlossaryTab';
 import AdditionalServicesTab from '@/components/portal/AdditionalServicesTab';
 import AccountTimelineTab from '@/components/portal/AccountTimelineTab';
 import ReportsAnalyticsTab from '@/components/portal/ReportsAnalyticsTab';
+import LocalScoreReportView from '@/components/portal/LocalScoreReportView';
+import LocalScoreEvolutionCard from '@/components/portal/LocalScoreEvolutionCard';
 import GoogleBusinessMap from '@/components/maps/GoogleBusinessMap';
 
 interface ClientPortalData {
@@ -446,8 +448,13 @@ export default function ClientPortalPage() {
         
         {/* TAB 1: RELATÓRIOS & ANÁLISE DO GOOGLE MEU NEGÓCIO */}
         {activeTab === 'reports' && (
+          <LocalScoreEvolutionCard reports={reports} onOpenReport={(report) => setSelectedReport(report)} />
+        )}
+        {activeTab === 'reports' && (
+          reports.some((r) => r.reportType !== 'local_score') || !reports.some((r) => r.reportType === 'local_score')
+        ) && (
           <ReportsAnalyticsTab
-            reports={reports}
+            reports={reports.filter((r) => r.reportType !== 'local_score')}
             agencyName={agency.name}
             clientName={client.name}
             onOpenReportDetails={(report) => setSelectedReport(report)}
@@ -662,7 +669,18 @@ export default function ClientPortalPage() {
             </DialogDescription>
           </DialogHeader>
 
-          {selectedReport && (
+          {selectedReport && selectedReport.reportType === 'local_score' && selectedReport.localScoreMetrics && (
+            <div className="space-y-4 pt-2">
+              {selectedReport.summary && (
+                <p className="text-xs text-[#8FAEA2] leading-relaxed bg-black/20 p-3 rounded-xl border border-white/5">
+                  {selectedReport.summary}
+                </p>
+              )}
+              <LocalScoreReportView metrics={selectedReport.localScoreMetrics} />
+            </div>
+          )}
+
+          {selectedReport && !(selectedReport.reportType === 'local_score' && selectedReport.localScoreMetrics) && (
             <div className="space-y-4 pt-2">
               <div className="space-y-1.5">
                 <h5 className="text-xs font-semibold text-[#DFC498] uppercase tracking-wider">Resumo Executivo</h5>
