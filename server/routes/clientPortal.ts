@@ -1,4 +1,5 @@
 import { aiLimiter, publicLimiter } from "../middleware/rateLimiter.js";
+import { LOCAL_SCORE_PROMPT, sanitizeLocalScoreMetrics } from "../portal/localScore.js";
 import { Router } from "express";
 import { getAdminDb, getAdminAuth, isFirebaseAdminCredentialError } from "../firebaseAdmin.js";
 import { verifyIdToken, resolvePlatformAdmin, isAgencyOwnerEmail, isVerifiedAgencyOwner } from "../shared/auth.js";
@@ -1302,6 +1303,7 @@ clientPortalRoutes.post("/reports", async (req, res) => {
       reportType,
       metrics,
       gmbMetrics,
+      localScoreMetrics,
       startDate,
       endDate,
       month,
@@ -1310,6 +1312,7 @@ clientPortalRoutes.post("/reports", async (req, res) => {
       fileUrl,
       status
     } = req.body || {};
+    const isLocalScoreReport = reportType === "local_score";
 
     if (!title || !period) {
       return res.status(400).json({ error: "Título e período são obrigatórios." });
@@ -1395,6 +1398,7 @@ clientPortalRoutes.post("/reports", async (req, res) => {
       year: finalYear,
       summary: summary || "",
       reportType: reportType || (gmbMetrics ? "google_meu_negocio" : "general"),
+      localScoreMetrics: isLocalScoreReport ? sanitizeLocalScoreMetrics(localScoreMetrics) : null,
       metrics: {
         leads: Number(metrics?.leads || 0),
         reach: Number(metrics?.reach || 0),
@@ -1405,7 +1409,7 @@ clientPortalRoutes.post("/reports", async (req, res) => {
         cpc: Number(metrics?.cpc || 0),
         cpl: Number(metrics?.cpl || 0)
       },
-      gmbMetrics: gmbMetrics ? {
+      gmbMetrics: gmbMetrics && !isLocalScoreReport ? {
         totalInteractions: Number(gmbMetrics.totalInteractions || 0),
         calls: Number(gmbMetrics.calls || 0),
         chatClicks: Number(gmbMetrics.chatClicks || 0),
@@ -1474,6 +1478,11 @@ clientPortalRoutes.put("/reports/:id", async (req, res) => {
     };
     delete updatePayload.id;
     delete updatePayload.salonId;
+    if ("localScoreMetrics" in updatePayload) {
+      const isLocalScoreUpdate = (updatePayload.reportType || snap.data()?.reportType) === "local_score";
+      updatePayload.localScoreMetrics = isLocalScoreUpdate ? sanitizeLocalScoreMetrics(updatePayload.localScoreMetrics) : null;
+      if (isLocalScoreUpdate) updatePayload.gmbMetrics = null;
+    }
 
     await reportRef.update(removeUndefinedProperties(updatePayload));
     return res.json({ success: true });
@@ -1507,7 +1516,8 @@ clientPortalRoutes.post("/reports/parse-pdf", aiLimiter, async (req, res) => {
     const { salonId } = await getGfAgencyContext(req);
     if (!salonId) return res.status(403).json({ error: "Agência não identificada." });
 
-    const { pdfBase64, rawText, fileName, clientId } = req.body || {};
+    const { pdfBase64, rawText, fileName, clientId, reportType } = req.body || {};
+    const isLocalScore = reportType === "local_score";
     if (!pdfBase64 && !rawText) {
       return res.status(400).json({ error: "Arquivo PDF ou texto do Google Meu Negócio não fornecido." });
     }
@@ -1620,64 +1630,46 @@ Regras:
 18. "totalImpressions": Total geral de impressões/visualizações (ou igual a peopleViewedProfile se não houver distinção).
 19. "summary": Um resumo executivo claro, motivador e estratégico em português do Brasil (3 a 5 frases), explicando detalhadamente ao dono do estabelecimento o impacto comercial dessas métricas (quantos clientes ligaram, pediram rotas até o salão, visitaram o site e de onde vieram) e orientações práticas para expandir ainda mais a visibilidade local.`;
 
-    contentsParts.push({ text: prompt });
+    contentsParts.push({ text: isLocalScore ? LOCAL_SCORE_PROMPT : prompt });
 
-    // Parser local resiliente caso a IA retorne 503 / alta demanda
+    // Plano B quando a IA está indisponível: só números encontrados no texto colado.
+    // Nada é inventado; o que não for encontrado vem zerado para a agência revisar.
     const parseGmbLocally = (text: string, cName: string) => {
-      const findNum = (regex: RegExp, def = 0) => {
+      const findNum = (regex: RegExp) => {
         const m = text.match(regex);
         if (m && m[1]) {
           const n = Number(m[1].replace(/\D/g, ''));
-          return isNaN(n) ? def : n;
+          return isNaN(n) ? 0 : n;
         }
-        return def;
+        return 0;
       };
-      const totalInt = findNum(/interople|interac[çc][õo]es[^\d]*(\d+)/i) || findNum(/total[^\d]*(\d+)/i) || 275;
-      const cls = findNum(/chamadas?[^\d]*(\d+)/i) || findNum(/liga[çc][õo]es[^\d]*(\d+)/i) || 45;
-      const cht = findNum(/chat[^\d]*(\d+)/i) || 28;
-      const bks = findNum(/agendamentos?[^\d]*(\d+)/i) || 35;
-      const dirs = findNum(/(?:rota|orienta[çc][õo]es|mapas?)[^\d]*(\d+)/i) || 80;
-      const webs = findNum(/website[^\d]*(\d+)/i) || findNum(/site[^\d]*(\d+)/i) || 62;
-      const views = findNum(/(?:visualizaram|pessoas|impress[õo]es)[^\d]*(\d+)/i) || 1034;
+      const totalInt = findNum(/intera[çc][õo]es[^\d]*(\d[\d.]*)/i);
+      const cls = findNum(/chamadas?[^\d]*(\d[\d.]*)/i) || findNum(/liga[çc][õo]es[^\d]*(\d[\d.]*)/i);
+      const cht = findNum(/chat[^\d]*(\d[\d.]*)/i);
+      const bks = findNum(/agendamentos?[^\d]*(\d[\d.]*)/i);
+      const dirs = findNum(/(?:rotas?|orienta[çc][õo]es)[^\d]*(\d[\d.]*)/i);
+      const webs = findNum(/website[^\d]*(\d[\d.]*)/i);
+      const views = findNum(/visualizaram[^\d]*(\d[\d.]*)/i);
 
       return {
-        businessName: cName || "Estabelecimento",
-        period: "Outubro de 2026",
-        startDate: "2026-10-01",
-        endDate: "2026-10-31",
-        month: 10,
-        year: 2026,
+        businessName: cName || "",
+        period: "",
+        startDate: "",
+        endDate: "",
         totalInteractions: totalInt,
         calls: cls,
         chatClicks: cht,
         bookings: bks,
         directionRequests: dirs,
         websiteClicks: webs,
-        monthlyInteractions: [
-          { month: "junho de 2026", interactions: Math.round(totalInt * 0.8) },
-          { month: "julho de 2026", interactions: Math.round(totalInt * 0.85) },
-          { month: "agosto de 2026", interactions: Math.round(totalInt * 0.9) },
-          { month: "setembro de 2026", interactions: Math.round(totalInt * 0.95) },
-          { month: "outubro de 2026", interactions: totalInt }
-        ],
+        monthlyInteractions: [],
         peopleViewedProfile: views,
-        searchImpressions: Math.round(views * 0.55),
-        mapsImpressions: Math.round(views * 0.45),
+        searchImpressions: 0,
+        mapsImpressions: 0,
         totalImpressions: views,
-        platformBreakdown: {
-          searchMobile: { count: Math.round(views * 0.5), percentage: 50 },
-          mapsMobile: { count: Math.round(views * 0.25), percentage: 25 },
-          searchDesktop: { count: Math.round(views * 0.15), percentage: 15 },
-          mapsDesktop: { count: Math.round(views * 0.10), percentage: 10 }
-        },
-        rating: 5.0,
-        reviewsCount: 82,
-        targetKeyword: "salão de beleza e estética",
-        topKeywords: [
-          { keyword: "salao de beleza", count: 140 },
-          { keyword: "corte e coloracao", count: 95 }
-        ],
-        summary: `Relatório de desempenho processado para ${cName}. O Perfil da Empresa registrou ${totalInt} interações no total, com ${dirs} solicitações de rotas no mapa, ${cls} chamadas telefônicas e ${webs} cliques no site. A visibilidade local manteve excelente engajamento com os clientes da região.`
+        topKeywords: [],
+        summary: "",
+        needsReview: true
       };
     };
 
@@ -1723,7 +1715,20 @@ Regras:
       }
     }
 
-    // Se todos os modelos falharam por 503 / alta demanda, mas temos texto bruto, usar o parser local resiliente!
+    if (isLocalScore) {
+      if (!parsedData) {
+        throw new Error(lastError?.message || 'A leitura por IA está indisponível agora. Tente novamente em alguns segundos.');
+      }
+      return res.json({
+        success: true,
+        reportType: "local_score",
+        parsedData: sanitizeLocalScoreMetrics(parsedData),
+        client: { id: cleanClientId, name: clientDoc.name || clientDoc.companyName || "Cliente", email: clientDoc.email || "" },
+        detectedClientId: cleanClientId
+      });
+    }
+
+    // Se todos os modelos falharam por 503 / alta demanda, mas temos texto bruto, usar o parser local (sem inventar números)
     if (!parsedData && rawText) {
       console.warn("[ClientPortal parse-pdf] IA temporariamente indisponível (503 alta demanda). Ativando parser local resiliente de GMN.");
       parsedData = parseGmbLocally(rawText, clientDoc.name || clientDoc.companyName || "Cliente");

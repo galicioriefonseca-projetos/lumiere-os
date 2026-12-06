@@ -681,6 +681,44 @@ export const AVAILABLE_BADGES = [
 ] as const;
 
 // --- Área do Cliente / Client Portal Types ---
+export type LocalScoreSeverity = 'critical' | 'important' | 'opportunity';
+
+/** Relatório LocalScore (localscore.com.br): índice independente, não é métrica oficial do Google. */
+export interface LocalScoreMetrics {
+  reportDate: string;
+  profileName: string;
+  category: string;
+  score: number;
+  scoreLabel: string;
+  pillars: { reputation: number; optimization: number; media: number; registry: number };
+  reviews: {
+    count: number;
+    rating: number;
+    lastReviewDays: number | null;
+    respondedCount: number | null;
+    respondedOf: number | null;
+    recommendedCount: number | null;
+  };
+  media: { photos: number; videos: number; lastOwnerPhotoDays: number | null; recommendedPhotos: number | null };
+  competition: {
+    radiusKm: number | null;
+    position: number | null;
+    total: number | null;
+    segmentAverageReviews: number | null;
+    leaderReviews: number | null;
+    competitors: Array<{ position: number; name: string; rating: number | null; reviews: number }>;
+  } | null;
+  geogrid: {
+    keyword: string;
+    top3Percentage: number | null;
+    coverage: string;
+    averagePosition: number | null;
+    scanDate: string;
+  } | null;
+  recommendations: Array<{ severity: LocalScoreSeverity; title: string; why: string; steps: string[] }>;
+  showCompetitorNames: boolean;
+}
+
 export interface ClientReport {
   id: string;
   salonId: string;
@@ -690,7 +728,8 @@ export interface ClientReport {
   title: string;
   period: string;
   summary: string;
-  reportType?: 'general' | 'google_meu_negocio' | 'meta_ads' | 'seo';
+  reportType?: 'general' | 'google_meu_negocio' | 'meta_ads' | 'seo' | 'local_score';
+  localScoreMetrics?: LocalScoreMetrics | null;
   metrics: {
     leads?: number;
     reach?: number;
