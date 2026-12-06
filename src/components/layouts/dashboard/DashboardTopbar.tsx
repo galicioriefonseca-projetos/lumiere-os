@@ -21,9 +21,10 @@ interface DashboardTopbarProps {
 
 export function DashboardTopbar({ onOpenMobileMenu, onOpenGuide, onOpenRoadmap, onOpenFounderDetail, onOpenUpdates, onOpenGmail, onOpenGoogleCalendar, onOpenGoogleContacts, navigation }: DashboardTopbarProps) {
   const { salonData, isPlatformAdmin } = useAuth();
-  const planName = isPlatformAdmin ? 'MASTER' : (salonData?.plan === 'founder' ? 'FOUNDER' : (salonData?.plan || 'Premium'));
+  const isPureAdmin = isPlatformAdmin && !salonData;
+  const planName = isPureAdmin ? 'MASTER' : (salonData?.plan === 'founder' ? 'FOUNDER' : (salonData?.plan || 'Premium'));
   const getStatusText = () => {
-    if (isPlatformAdmin) return 'ativo';
+    if (isPureAdmin) return 'ativo';
     if (salonData?.subscriptionStatus === 'preview') return 'Garantia de 7 dias pela Asaas';
     if (salonData?.subscriptionStatus === 'active') return 'ativo';
     return 'pendente';

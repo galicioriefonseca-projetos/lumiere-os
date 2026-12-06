@@ -150,7 +150,9 @@ export function ProtectedRoute({ children, requireAdmin = false }: { children: R
     );
   }
 
-  const isRouteAllowed = !userData ? true : canAccessRoute(role, location.pathname);
+  // Conta híbrida (admin da plataforma com salão próprio): o /master vale pela marcação de admin, não pelo papel
+  const isMasterRouteForAdmin = isPlatformAdmin && location.pathname.startsWith('/master');
+  const isRouteAllowed = !userData ? true : isMasterRouteForAdmin || canAccessRoute(role, location.pathname);
   if (!isRouteAllowed) {
     return (
       <div className="min-h-screen bg-[#061A14] text-[#F5F9F7] flex items-center justify-center p-4">
