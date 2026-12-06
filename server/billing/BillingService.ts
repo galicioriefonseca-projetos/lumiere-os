@@ -1,5 +1,6 @@
 import { env } from "../config/env.js";
 import { getAdminDb } from '../shared/firebaseAdmin.js';
+import { getAsaasSettings } from './asaasConfig.js';
 import { asaasProvider } from './AsaasProvider.js';
 import { Plan, PaymentMethod, Subscription, BillingCycle } from './types.js';
 import crypto from 'crypto';
@@ -21,14 +22,9 @@ class CheckoutInProgressError extends Error {
 
 export class BillingService {
   private async getSettings(): Promise<BillingSettings> {
-    const adminDb = getAdminDb();
-    const doc = await adminDb.collection('settings').doc('asaas').get();
-    if (!doc.exists || !doc.data()?.apiKey) {
-      const defaultSettings: BillingSettings = { mode: 'sandbox', apiKey: env.asaas.apiKey || '', webhookToken: env.asaas.webhookToken || '', updatedAt: Date.now() };
-      try { await adminDb.collection('settings').doc('asaas').set(defaultSettings); } catch (e) { console.warn('Failed to seed default settings', e); }
-      return defaultSettings;
-    }
-    return doc.data() as BillingSettings;
+    // Credenciais vêm da Vercel (ASAAS_API_KEY); nada secreto é gravado no Firestore
+    const { settingsDoc, mode, apiKey, webhookToken } = await getAsaasSettings();
+    return { ...settingsDoc, mode, apiKey, webhookToken } as BillingSettings;
   }
 
   async testConnection(settingsOverride?: BillingSettings) {

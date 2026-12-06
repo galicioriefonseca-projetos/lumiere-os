@@ -2,7 +2,7 @@ import { getAdminDb } from '../shared/firebaseAdmin.js';
 import { asaasProvider } from './AsaasProvider.js';
 import { BillingCycle } from './types.js';
 import { commercialPlan, commercialPlanPrice, normalizePlanId } from './commercialPlans.js';
-import { env } from '../config/env.js';
+import { getAsaasSettings } from './asaasConfig.js';
 
 interface BillingSettings {
   mode: 'sandbox' | 'production';
@@ -11,10 +11,8 @@ interface BillingSettings {
 }
 
 async function getSettings(): Promise<BillingSettings> {
-  const db = getAdminDb();
-  const snap = await db.collection('settings').doc('asaas').get();
-  if (snap.exists && snap.data()?.apiKey) return snap.data() as BillingSettings;
-  return { mode: 'sandbox', apiKey: env.asaas.apiKey || '', webhookToken: env.asaas.webhookToken || '' };
+  const { mode, apiKey, webhookToken } = await getAsaasSettings();
+  return { mode, apiKey, webhookToken };
 }
 
 export async function changeBillingCycle(salonId: string, cycle: BillingCycle) {

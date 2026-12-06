@@ -131,6 +131,9 @@ export default function MasterPanel() {
       }
       const data = await res.json();
       setAsaasSettings({
+        mode: data.mode || 'sandbox',
+        apiKeySource: data.apiKeySource || 'none',
+        hasWebhookToken: !!data.hasWebhookToken,
         productId: data.productId || '',
         startOfferId: data.startOfferId || '',
         founderOfferId: data.founderOfferId || '',
@@ -1270,35 +1273,28 @@ export default function MasterPanel() {
                    </div>
                  ) : (
                    <div className="space-y-4 text-left">
-                     <div className="space-y-1.5">
-                       <label className="text-xs uppercase tracking-wider text-muted-foreground font-semibold">Ambiente (Modo)</label>
-                       <select
-                         className="flex h-10 w-full rounded-md border border-input bg-card px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 text-white"
-                         value={(billingSettings as any).mode || 'sandbox'}
-                         onChange={(e) => setAsaasSettings({ ...billingSettings, mode: e.target.value as 'sandbox' | 'production' } as any)}
-                       >
-                         <option value="sandbox">Sandbox (Testes)</option>
-                         <option value="production">Produção</option>
-                       </select>
-                     </div>
-                     <div className="space-y-1.5">
-                       <label className="text-xs uppercase tracking-wider text-muted-foreground font-semibold">Asaas API Key</label>
-                       <Input
-                         type="password"
-                         placeholder="Ex: $aact_..."
-                         className="bg-card border-border text-white"
-                         value={(billingSettings as any).apiKey || ''}
-                         onChange={(e) => setAsaasSettings({ ...billingSettings, apiKey: e.target.value } as any)}
-                       />
-                     </div>
-                     <div className="space-y-1.5">
-                       <label className="text-xs uppercase tracking-wider text-muted-foreground font-semibold">Webhook Token</label>
-                       <Input
-                         placeholder="Token para validar os webhooks"
-                         className="bg-card border-border text-white"
-                         value={(billingSettings as any).webhookToken || ''}
-                         onChange={(e) => setAsaasSettings({ ...billingSettings, webhookToken: e.target.value } as any)}
-                       />
+                     <div className="rounded-md border border-border bg-card/50 p-3 space-y-1.5 text-sm">
+                       <p className="text-xs uppercase tracking-wider text-muted-foreground font-semibold">Credenciais (Vercel)</p>
+                       <p className="text-white">
+                         Ambiente: <strong>{(billingSettings as any).mode === 'production' ? 'Produção' : 'Sandbox (testes)'}</strong>
+                         <span className="text-muted-foreground"> — definido pelo prefixo da chave</span>
+                       </p>
+                       <p className="text-white">
+                         Chave da API:{' '}
+                         <strong>
+                           {(billingSettings as any).apiKeySource === 'env'
+                             ? 'configurada na Vercel (ASAAS_API_KEY)'
+                             : (billingSettings as any).apiKeySource === 'firestore'
+                               ? 'legada no banco — cadastre ASAAS_API_KEY na Vercel'
+                               : 'não configurada'}
+                         </strong>
+                       </p>
+                       <p className="text-white">
+                         Token do webhook: <strong>{(billingSettings as any).hasWebhookToken ? 'configurado' : 'não configurado (ASAAS_WEBHOOK_TOKEN)'}</strong>
+                       </p>
+                       <p className="text-xs text-muted-foreground">
+                         Para trocar a chave ou o token, altere as variáveis na Vercel e faça um novo deploy. Eles não ficam mais salvos no banco.
+                       </p>
                      </div>
                      <div className="pt-2 flex flex-wrap gap-3">
                        <Button
@@ -1310,7 +1306,9 @@ export default function MasterPanel() {
                         <Button
                           onClick={async () => {
                              try {
-                               await fetch('/api/billing/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'seed' }) });
+                               const seedToken = await currentUser?.getIdToken();
+                               const seedRes = await fetch('/api/billing/settings', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${seedToken}` }, body: JSON.stringify({ action: 'seed' }) });
+                               if (!seedRes.ok) throw new Error('seed failed');
                                toast.success('Planos sincronizados com sucesso.');
                              } catch(err) {
                                toast.error('Erro ao sincronizar planos.');
