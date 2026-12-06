@@ -90,7 +90,9 @@ export default function LoginPage() {
       if (demoQuery && isRealLoggedSession) {
         return;
       }
-      if (isPlatformAdmin || userData.role === 'platform_admin') {
+      // Admin puro vai ao Painel Master; conta híbrida (admin + salão) abre o painel do salão,
+      // com o atalho "Painel Master" no menu
+      if (userData.role === 'platform_admin' || (isPlatformAdmin && !userData.salonId)) {
         navigate('/master', { replace: true });
       } else if (userData.role === 'professional') {
         navigate('/dashboard/meu-painel', { replace: true });
@@ -120,6 +122,9 @@ export default function LoginPage() {
     const uData = userSnap?.exists() ? userSnap.data() : null;
     if (uData?.role === 'platform_admin') {
       isPlatformUser = true;
+    } else if (isPlatformUser && uData?.salonId) {
+      // Conta híbrida: entra pelo painel do salão
+      isPlatformUser = false;
     }
 
     if (uData && (uData.isActive === false || uData.status === 'inactive' || uData.status === 'deleted')) {

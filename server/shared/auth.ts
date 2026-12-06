@@ -29,10 +29,13 @@ function hasVerifiedEmail(user: { email?: string; email_verified?: boolean } | n
   return Boolean(user && user.email && user.email_verified === true);
 }
 
-/** E-mail do token bate com PLATFORM_ADMIN_EMAIL e foi verificado pelo Firebase. */
+/** E-mail do token está em PLATFORM_ADMIN_EMAIL (aceita lista separada por vírgula) e foi verificado pelo Firebase. */
 export function isVerifiedPlatformAdminEmail(user: { email?: string; email_verified?: boolean } | null | undefined): boolean {
-  const configured = normalizeEmail(env.app.platformAdminEmail);
-  return Boolean(configured) && hasVerifiedEmail(user) && normalizeEmail(user?.email) === configured;
+  const configured = String(env.app.platformAdminEmail || "")
+    .split(",")
+    .map(normalizeEmail)
+    .filter(Boolean);
+  return configured.length > 0 && hasVerifiedEmail(user) && configured.includes(normalizeEmail(user?.email));
 }
 
 /** E-mail pertence à lista AGENCY_OWNER_EMAILS (comparação sem verificação, para dados já gravados). */

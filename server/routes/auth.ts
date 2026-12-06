@@ -183,7 +183,21 @@ async function resolveMembershipAndRepairUser(params: {
     }
   }
 
-  if (isPlatformAdmin) {
+  // Conta híbrida: admin da plataforma que também é dono/gestor de um salão (ex.: conta da agência).
+  // Mantém papel e salão; o acesso ao Painel Master vem de platformAdmins/{uid}.
+  const existingRole = String(existingUserData?.role || "").toLowerCase();
+  const isHybridAdmin =
+    isPlatformAdmin && Boolean(existingUserData?.salonId) && Boolean(existingRole) && existingRole !== "platform_admin";
+  if (isHybridAdmin) {
+    if (!platformAdminSnap.exists) {
+      await adminDb
+        .collection("platformAdmins")
+        .doc(uid)
+        .set({ uid, email: cleanEmail, createdAt: now, source: "auth-sync-hybrid" }, { merge: true });
+    }
+  }
+
+  if (isPlatformAdmin && !isHybridAdmin) {
     const adminProfile = {
       id: uid,
       fullName: existingUserData?.fullName || displayName || "Administrador da Plataforma",

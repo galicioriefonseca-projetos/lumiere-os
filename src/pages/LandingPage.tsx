@@ -373,7 +373,7 @@ export default function LandingPage() {
 
     if (isPwaSource || isStandalone) {
       if (currentUser && userData) {
-        if (isPlatformAdmin || userData.role === 'platform_admin') {
+        if (userData.role === 'platform_admin' || (isPlatformAdmin && !userData.salonId)) {
           navigate('/master', { replace: true });
         } else if (userData.role === 'professional') {
           navigate('/dashboard/meu-painel', { replace: true });
