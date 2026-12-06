@@ -74,8 +74,7 @@ async function syncAuthenticatedGoogleUser(user: AuthUser): Promise<AuthUser> {
   const existingData = userDocSnap?.exists() ? userDocSnap.data() : null;
   const isPlatformAdminExplicit =
     (adminDocSnap && adminDocSnap.exists()) ||
-    existingData?.role === 'platform_admin' ||
-    user.email?.toLowerCase() === 'galicioriefonseca@gmail.com';
+    existingData?.role === 'platform_admin';
 
   const isDemoOwner =
     (DEMO_MODE_ENABLED === true && user.email === DEMO_USER_EMAIL) ||

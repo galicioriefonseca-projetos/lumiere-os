@@ -42,11 +42,11 @@ export const getNavigationByRole = (role: string | undefined, salonData?: any, u
   const cfg = SEGMENTS[segment] || SEGMENTS.beauty;
   const lex = cfg.lexicon;
 
-  const emailCandidate = String(salonData?.ownerEmail || userEmail || userData?.email || '').toLowerCase();
   const salonNameCandidate = String(salonData?.name || '').toLowerCase();
+  // Conta de agência: segmento/tipo do salão, módulo de portal habilitado ou admin da plataforma
   const isAgencyAccount = 
-    emailCandidate.includes('galicioriefonseca31@gmail.com') ||
-    emailCandidate.includes('galicioriefonseca@gmail.com') ||
+    role === 'platform_admin' ||
+    salonData?.enabledModules?.clientPortal === true ||
     salonNameCandidate.includes('essenza') ||
     segment === 'agency' || 
     salonData?.segment === 'agency' || 
