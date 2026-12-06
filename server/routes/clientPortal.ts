@@ -40,12 +40,19 @@ async function getAuthenticatedUserAndSalon(req: any, requireAgency: boolean = t
   // Contas da agência vêm de AGENCY_OWNER_EMAILS (servidor) e exigem e-mail verificado
   const isOwnerEmail = isVerifiedAgencyOwner(user);
   let isAgency = isMaster || isOwnerEmail;
+  // Agência GF de fato (rotas que mexem com OUTROS salões): admin, e-mail da agência
+  // verificado ou conta vinculada ao salão cujo dono está em AGENCY_OWNER_EMAILS.
+  // Diferente de isAgency, não aceita qualquer dono/gerente nem segmento "agency".
+  let isGfAgency = isMaster || isOwnerEmail;
 
   if (!isAgency && salonId) {
     const salonSnap = await adminDb.collection("salons").doc(salonId).get();
     if (salonSnap.exists) {
       const sData = salonSnap.data() || {};
       const ownerEmail = String(sData.ownerEmail || '').toLowerCase();
+      if (isAgencyOwnerEmail(ownerEmail) && (sData.ownerId === user.uid || userData?.salonId === salonId)) {
+        isGfAgency = true;
+      }
       if (
         isAgencyOwnerEmail(ownerEmail) ||
         sData.segment === 'agency' || 
@@ -149,8 +156,18 @@ async function getAuthenticatedUserAndSalon(req: any, requireAgency: boolean = t
     userData,
     isMaster,
     isAgency,
+    isGfAgency,
     salonId: String(salonId || "").trim()
   };
+}
+
+/** Rotas que leem ou alteram contas de outros salões: só a agência GF ou admin. */
+async function getGfAgencyContext(req: any) {
+  const ctx = await getAuthenticatedUserAndSalon(req, true);
+  if (!ctx.isGfAgency) {
+    throw new Error("Acesso exclusivo da agência GF ou do administrador da plataforma.");
+  }
+  return ctx;
 }
 
 // ----------------------------------------------------
@@ -509,7 +526,7 @@ clientPortalRoutes.get("/clients", async (req, res) => {
 // ----------------------------------------------------
 clientPortalRoutes.get("/system-users", async (req, res) => {
   try {
-    const { salonId } = await getAuthenticatedUserAndSalon(req, true);
+    const { salonId } = await getGfAgencyContext(req);
     if (!salonId) return res.status(403).json({ error: "Agência não identificada." });
 
     const adminDb = getAdminDb();
@@ -596,12 +613,6 @@ clientPortalRoutes.get("/system-users", async (req, res) => {
       });
     });
 
-    // Limpa quaisquer registros fictícios de testes anteriores se existirem no banco
-    try {
-      await adminDb.collection("users").doc("user_essenza_owner").delete().catch(() => {});
-      await adminDb.collection("salons").doc("salon_essenza_fernandopolis").delete().catch(() => {});
-    } catch (e) {}
-
     return res.json({ users });
   } catch (error: any) {
     console.error("[ClientPortal get-system-users]", error);
@@ -614,7 +625,7 @@ clientPortalRoutes.get("/system-users", async (req, res) => {
 // ----------------------------------------------------
 clientPortalRoutes.post("/system-users/:userId/toggle-portal", async (req, res) => {
   try {
-    const { salonId: agencySalonId } = await getAuthenticatedUserAndSalon(req, true);
+    const { salonId: agencySalonId } = await getGfAgencyContext(req);
     if (!agencySalonId) return res.status(403).json({ error: "Agência não identificada." });
 
     const { userId } = req.params;
@@ -1966,7 +1977,7 @@ clientPortalRoutes.delete("/contracts/:id", async (req, res) => {
 // ----------------------------------------------------
 clientPortalRoutes.post("/seed-agency-demo", async (req, res) => {
   try {
-    const { salonId, user } = await getAuthenticatedUserAndSalon(req);
+    const { salonId, user } = await getGfAgencyContext(req);
     if (!salonId) return res.status(403).json({ error: "Agência não identificada." });
 
     const adminDb = getAdminDb();
