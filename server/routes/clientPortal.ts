@@ -1,3 +1,4 @@
+import { aiLimiter, publicLimiter } from "../middleware/rateLimiter.js";
 import { Router } from "express";
 import { getAdminDb, getAdminAuth, isFirebaseAdminCredentialError } from "../firebaseAdmin.js";
 import { verifyIdToken, resolvePlatformAdmin, isAgencyOwnerEmail, isVerifiedAgencyOwner } from "../shared/auth.js";
@@ -165,6 +166,12 @@ async function getAuthenticatedUserAndSalon(req: any, requireAgency: boolean = t
   };
 }
 
+function inviteExpired(expiresAt: any): boolean {
+  if (!expiresAt) return false;
+  const ms = typeof expiresAt === "number" ? expiresAt : typeof expiresAt?.toMillis === "function" ? expiresAt.toMillis() : Number(expiresAt);
+  return Number.isFinite(ms) && ms > 0 && Date.now() > ms;
+}
+
 /** Rotas que leem ou alteram contas de outros salões: só a agência GF ou admin. */
 async function getGfAgencyContext(req: any) {
   const ctx = await getAuthenticatedUserAndSalon(req, true);
@@ -177,7 +184,7 @@ async function getGfAgencyContext(req: any) {
 // ----------------------------------------------------
 // 1. RESOLVER CONVITE DO CLIENTE (PÚBLICO)
 // ----------------------------------------------------
-clientPortalRoutes.get("/resolve-invite", async (req, res) => {
+clientPortalRoutes.get("/resolve-invite", publicLimiter, async (req, res) => {
   try {
     const token = String(req.query.token || req.query.inviteId || "").trim();
     if (!token) {
@@ -231,7 +238,7 @@ clientPortalRoutes.get("/resolve-invite", async (req, res) => {
 // ----------------------------------------------------
 // 2. ACEITAR CONVITE / CADASTRAR OU VINCULAR CLIENTE
 // ----------------------------------------------------
-clientPortalRoutes.post("/accept-invite", async (req, res) => {
+clientPortalRoutes.post("/accept-invite", publicLimiter, async (req, res) => {
   try {
     const { token, fullName, companyName, phone } = req.body || {};
     const user = await verifyIdToken(req);
@@ -249,7 +256,17 @@ clientPortalRoutes.post("/accept-invite", async (req, res) => {
     }
 
     const inviteData = inviteSnap.data() || {};
-    if (inviteData.expiresAt && Date.now() > inviteData.expiresAt) {
+    if (inviteData.inviteType !== "client" && inviteData.role !== "client") {
+      return res.status(400).json({ error: "Este link não é um convite de Área do Cliente." });
+    }
+    if (inviteData.status === "canceled") {
+      return res.status(410).json({ error: "Este convite foi cancelado pela agência." });
+    }
+    // Convite já usado só pode ser reaberto pela mesma conta que o aceitou
+    if (inviteData.status === "accepted" && inviteData.acceptedByUid && inviteData.acceptedByUid !== user.uid) {
+      return res.status(409).json({ error: "Este convite já foi usado por outra conta. Peça um novo link à agência." });
+    }
+    if (inviteData.status !== "accepted" && inviteExpired(inviteData.expiresAt)) {
       return res.status(410).json({ error: "Convite expirado." });
     }
 
@@ -258,30 +275,44 @@ clientPortalRoutes.post("/accept-invite", async (req, res) => {
     const finalClientName = fullName || inviteData.clientName || user.name || "Cliente";
     const finalCompanyName = companyName || inviteData.companyName || finalClientName;
 
-    // 1. Atualizar ou criar o perfil do usuário como 'client'
+    // 1. Perfil do usuário. Quem já usa o LumièreOS (dono, gerente, profissional…) NÃO perde o papel
+    // nem o salão: só ganha acesso ao portal da agência (agencySalonId), como no "Ativar Portal".
     const userRef = adminDb.collection("users").doc(user.uid);
-    await userRef.set({
-      id: user.uid,
-      email: user.email,
-      fullName: finalClientName,
-      phone: phone || inviteData.clientPhone || "",
-      role: "client",
-      salonId,
-      companyName: finalCompanyName,
-      onboardingStatus: "completed",
-      isActive: true,
-      updatedAt: now,
-      createdAt: now
-    }, { merge: true });
+    const existingUserSnap = await userRef.get();
+    const existingUser = existingUserSnap.exists ? existingUserSnap.data() || {} : {};
+    const existingRole = String(existingUser.role || "").toLowerCase().trim();
+    const isExistingLumiereUser = Boolean(existingRole && existingRole !== "client" && existingUser.salonId && existingUser.salonId !== salonId);
+
+    if (isExistingLumiereUser) {
+      await userRef.set({
+        portalAccessEnabled: true,
+        agencySalonId: salonId,
+        updatedAt: now
+      }, { merge: true });
+    } else {
+      await userRef.set({
+        id: user.uid,
+        email: user.email,
+        fullName: finalClientName,
+        phone: phone || inviteData.clientPhone || "",
+        role: "client",
+        salonId,
+        companyName: finalCompanyName,
+        onboardingStatus: "completed",
+        isActive: true,
+        updatedAt: now,
+        ...(existingUserSnap.exists ? {} : { createdAt: now })
+      }, { merge: true });
+    }
 
     // 2. Se houver clientId associado ao convite, vincula. Senão cria/atualiza registro na coleção de clientes da agência
     let clientId = inviteData.clientId;
     if (!clientId) {
-      // Buscar se cliente já existe pelo email
-      const existingClientsSnap = await adminDb.collection(`salons/${salonId}/clients`)
-        .where("email", "==", user.email.toLowerCase())
-        .limit(1)
-        .get();
+      // Buscar cliente existente pelo e-mail do convite (ou pelo e-mail da conta, se confirmado)
+      const lookupEmail = String(inviteData.clientEmail || (user.email_verified ? user.email : "") || "").toLowerCase().trim();
+      const existingClientsSnap = lookupEmail
+        ? await adminDb.collection(`salons/${salonId}/clients`).where("email", "==", lookupEmail).limit(1).get()
+        : ({ empty: true, docs: [] } as any);
 
       if (!existingClientsSnap.empty) {
         clientId = existingClientsSnap.docs[0].id;
@@ -895,120 +926,106 @@ clientPortalRoutes.delete("/invites/:token", async (req, res) => {
 // ----------------------------------------------------
 // 6. DADOS DO PORTAL DO CLIENTE (VISÃO DO CLIENTE LOGADO OU PREVIEW DA AGÊNCIA)
 // ----------------------------------------------------
-clientPortalRoutes.get("/client-view", async (req, res) => {
+clientPortalRoutes.get("/client-view", publicLimiter, async (req, res) => {
   try {
     const adminDb = getAdminDb();
     const guestToken = String(req.query.token || "").trim();
 
-    // SUPORTE A ACESSO DIRETO POR TOKEN (Sem exigência de senha/cadastro prévio do cliente)
+    // ACESSO DIRETO POR LINK (sem senha). Só mostra dados do cliente ligado ao convite.
     if (guestToken) {
-      const inviteRef = adminDb.collection("invites").doc(guestToken);
-      const inviteSnap = await inviteRef.get();
-      if (inviteSnap.exists) {
-        const inviteData = inviteSnap.data() || {};
-        const finalSalonId = inviteData.salonId;
-        const finalClientId = inviteData.clientId;
-
-        if (finalSalonId) {
-          const salonSnap = await adminDb.collection("salons").doc(finalSalonId).get();
-          const salonData = salonSnap.exists ? salonSnap.data() || {} : {};
-
-          let clientInfo: any = null;
-          if (finalClientId) {
-            const clientSnap = await adminDb.collection(`salons/${finalSalonId}/clients`).doc(finalClientId).get();
-            if (clientSnap.exists) clientInfo = clientSnap.data();
-          }
-
-          // Busca relatórios publicados daquele cliente
-          const reportsSnap = await adminDb.collection(`salons/${finalSalonId}/reports`).get();
-          const reports: any[] = [];
-          reportsSnap.forEach(doc => {
-            const data = doc.data();
-            const matchesClientId = Boolean(finalClientId && data.clientId === finalClientId);
-            const matchesClientEmail = Boolean(inviteData.clientEmail && data.clientEmail && String(data.clientEmail).toLowerCase().trim() === String(inviteData.clientEmail).toLowerCase().trim());
-            const matchesClientName = Boolean((inviteData.companyName || inviteData.clientName) && data.clientName && (
-              String(data.clientName).toLowerCase().includes(String(inviteData.companyName || "").toLowerCase()) ||
-              String(inviteData.companyName || "").toLowerCase().includes(String(data.clientName).toLowerCase())
-            ));
-
-            if (data.status === "published" && (matchesClientId || matchesClientEmail || matchesClientName || (!data.clientId && !data.clientEmail))) {
-              reports.push({ id: doc.id, ...data });
-            }
-          });
-
-          reports.sort((a, b) => {
-            const timeA = a.startDate ? new Date(a.startDate).getTime() : (a.year && a.month ? new Date(a.year, a.month - 1, 1).getTime() : (a.createdAt || 0));
-            const timeB = b.startDate ? new Date(b.startDate).getTime() : (b.year && b.month ? new Date(b.year, b.month - 1, 1).getTime() : (b.createdAt || 0));
-            return timeB - timeA;
-          });
-
-          // Contratos
-          const contractsSnap = await adminDb.collection(`salons/${finalSalonId}/contracts`).get();
-          const contracts: any[] = [];
-          contractsSnap.forEach(doc => {
-            const data = doc.data();
-            if (!finalClientId || data.clientId === finalClientId || (data.clientEmail && String(data.clientEmail).toLowerCase() === String(inviteData.clientEmail).toLowerCase())) {
-              contracts.push({ id: doc.id, ...data });
-            }
-          });
-
-          // Aprovações
-          const approvalsSnap = await adminDb.collection(`salons/${finalSalonId}/approvals`).get();
-          const approvals: any[] = [];
-          approvalsSnap.forEach(doc => {
-            const data = doc.data();
-            if (!finalClientId || data.clientId === finalClientId) {
-              approvals.push({ id: doc.id, ...data });
-            }
-          });
-
-          // Tickets
-          const ticketsSnap = await adminDb.collection(`salons/${finalSalonId}/tickets`).get();
-          const tickets: any[] = [];
-          ticketsSnap.forEach(doc => {
-            const data = doc.data();
-            if (!finalClientId || data.clientId === finalClientId) {
-              tickets.push({ id: doc.id, ...data });
-            }
-          });
-
-          // Entregáveis
-          const deliverablesSnap = await adminDb.collection(`salons/${finalSalonId}/deliverables`).get();
-          const deliverables: any[] = [];
-          deliverablesSnap.forEach(doc => {
-            const data = doc.data();
-            if (!finalClientId || data.clientId === finalClientId) {
-              deliverables.push({ id: doc.id, ...data });
-            }
-          });
-
-          return res.json({
-            agency: {
-              id: finalSalonId,
-              name: salonData.name || "Agência de Marketing",
-              ownerName: salonData.ownerName || "",
-              phone: salonData.phone || "",
-              email: salonData.ownerEmail || salonData.email || "",
-              city: salonData.city || "",
-              state: salonData.state || ""
-            },
-            client: {
-              id: finalClientId || inviteData.clientId || "client_guest",
-              name: inviteData.companyName || clientInfo?.name || inviteData.clientName || "Cliente",
-              contactName: inviteData.clientName || clientInfo?.contactName || "",
-              email: inviteData.clientEmail || "",
-              phone: inviteData.clientPhone || clientInfo?.phone || ""
-            },
-            reports,
-            contracts,
-            approvals,
-            tickets,
-            deliverables,
-            isPreview: false,
-            isGuestTokenAccess: true
-          });
-        }
+      const inviteSnap = await adminDb.collection("invites").doc(guestToken).get();
+      if (!inviteSnap.exists) {
+        return res.status(404).json({ error: "Link de acesso não encontrado." });
       }
+      const inviteData = inviteSnap.data() || {};
+
+      if (inviteData.inviteType !== "client" && inviteData.role !== "client") {
+        return res.status(403).json({ error: "Este link não dá acesso à Área do Cliente." });
+      }
+      if (inviteData.status === "canceled") {
+        return res.status(410).json({ error: "Este link foi cancelado pela agência. Solicite um novo." });
+      }
+      // Convite nunca aceito e vencido não abre mais o portal
+      if (inviteData.status !== "accepted" && inviteExpired(inviteData.expiresAt)) {
+        return res.status(410).json({ error: "Este link expirou. Solicite um novo à agência." });
+      }
+
+      const finalSalonId = String(inviteData.salonId || "");
+      if (!finalSalonId) {
+        return res.status(404).json({ error: "Agência do link não encontrada." });
+      }
+
+      // Cliente do link: pelo clientId do convite ou pelo e-mail exato cadastrado no convite
+      let finalClientId: string = inviteData.clientId ? String(inviteData.clientId) : "";
+      const inviteEmail = String(inviteData.clientEmail || "").toLowerCase().trim();
+      if (!finalClientId && inviteEmail) {
+        const byEmail = await adminDb.collection(`salons/${finalSalonId}/clients`).where("email", "==", inviteEmail).limit(1).get();
+        if (!byEmail.empty) finalClientId = byEmail.docs[0].id;
+      }
+      if (!finalClientId) {
+        return res.status(409).json({ error: "Este link ainda não está ligado a um cliente. Peça um novo link à agência." });
+      }
+
+      const salonSnap = await adminDb.collection("salons").doc(finalSalonId).get();
+      const salonData = salonSnap.exists ? salonSnap.data() || {} : {};
+      const clientSnap = await adminDb.collection(`salons/${finalSalonId}/clients`).doc(finalClientId).get();
+      const clientInfo: any = clientSnap.exists ? clientSnap.data() : null;
+      const clientEmail = String(clientInfo?.email || inviteEmail || "").toLowerCase().trim();
+
+      // Consultas filtradas no banco (antes lia tudo da agência e filtrava depois)
+      const listByClient = async (collectionName: string) => {
+        const snap = await adminDb.collection(`salons/${finalSalonId}/${collectionName}`).where("clientId", "==", finalClientId).get();
+        return snap.docs.map((d) => ({ id: d.id, ...d.data() } as any));
+      };
+
+      const reportsById = new Map<string, any>();
+      for (const r of await listByClient("reports")) reportsById.set(r.id, r);
+      if (clientEmail) {
+        const byEmailReports = await adminDb.collection(`salons/${finalSalonId}/reports`).where("clientEmail", "==", clientEmail).get();
+        byEmailReports.docs.forEach((d) => {
+          const data = d.data() || {};
+          if (!data.clientId || String(data.clientId) === finalClientId) reportsById.set(d.id, { id: d.id, ...data });
+        });
+      }
+      const reports = Array.from(reportsById.values()).filter((r) => r.status === "published");
+      reports.sort((a, b) => {
+        const timeA = a.startDate ? new Date(a.startDate).getTime() : (a.year && a.month ? new Date(a.year, a.month - 1, 1).getTime() : (a.createdAt || 0));
+        const timeB = b.startDate ? new Date(b.startDate).getTime() : (b.year && b.month ? new Date(b.year, b.month - 1, 1).getTime() : (b.createdAt || 0));
+        return timeB - timeA;
+      });
+
+      const [contracts, approvals, tickets, deliverables] = await Promise.all([
+        listByClient("contracts"),
+        listByClient("approvals"),
+        listByClient("tickets"),
+        listByClient("deliverables"),
+      ]);
+
+      return res.json({
+        agency: {
+          id: finalSalonId,
+          name: salonData.name || "Agência de Marketing",
+          ownerName: salonData.ownerName || "",
+          phone: salonData.phone || "",
+          email: salonData.ownerEmail || salonData.email || "",
+          city: salonData.city || "",
+          state: salonData.state || ""
+        },
+        client: {
+          id: finalClientId,
+          name: clientInfo?.name || inviteData.companyName || inviteData.clientName || "Cliente",
+          contactName: clientInfo?.contactName || inviteData.clientName || "",
+          email: clientEmail,
+          phone: clientInfo?.phone || inviteData.clientPhone || ""
+        },
+        reports,
+        contracts,
+        approvals,
+        tickets,
+        deliverables,
+        isPreview: false,
+        isGuestTokenAccess: true
+      });
     }
 
     const { salonId: authenticatedSalonId, user, userData, isAgency, isGfAgency } = await getAuthenticatedUserAndSalon(req, false);
@@ -1484,9 +1501,10 @@ clientPortalRoutes.delete("/reports/:id", async (req, res) => {
 // ----------------------------------------------------
 // 7.1 RECONHECIMENTO AUTOMÁTICO DE PDF (GEMINI AI)
 // ----------------------------------------------------
-clientPortalRoutes.post("/reports/parse-pdf", async (req, res) => {
+clientPortalRoutes.post("/reports/parse-pdf", aiLimiter, async (req, res) => {
   try {
-    const { salonId } = await getAuthenticatedUserAndSalon(req);
+    // Leitura por IA gasta créditos do Gemini: só a agência GF ou admin
+    const { salonId } = await getGfAgencyContext(req);
     if (!salonId) return res.status(403).json({ error: "Agência não identificada." });
 
     const { pdfBase64, rawText, fileName, clientId } = req.body || {};
