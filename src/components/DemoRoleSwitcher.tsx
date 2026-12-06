@@ -50,7 +50,9 @@ export function DemoRoleSwitcher() {
     (currentUser?.email && import.meta.env.VITE_DEMO_USER_EMAIL && currentUser.email.toLowerCase() === import.meta.env.VITE_DEMO_USER_EMAIL.toLowerCase()) ||
     isDemoEmailAddress(currentUser?.email) ||
     import.meta.env.VITE_ENABLE_DEMO_MODE === 'true' ||
-    (isPlatformAdmin && !isEssenza)
+    // Só admin "puro" (sem salão próprio): em conta com salão real, "Reiniciar Dados Demo"
+    // trocaria o salão da conta pelo salão de demonstração
+    (isPlatformAdmin && !isEssenza && !userData?.salonId)
   );
 
   if (!isDemoActive) {

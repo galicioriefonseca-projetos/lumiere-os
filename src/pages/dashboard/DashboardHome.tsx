@@ -366,7 +366,8 @@ export default function DashboardHome() {
     return events.slice(0, 6);
   }, [windowAnalytics.todayAppointments, checklistRunsToday, lumiAlerts, lumiInsights]);
 
-  if (isPlatformAdmin) {
+  // Admin "puro" (sem salão) vê o atalho para o Master; conta híbrida vê o dashboard do próprio salão
+  if (isPlatformAdmin && !userData?.salonId) {
     return (
       <div className="rounded-2xl border border-[#E5E2DC] bg-white p-8 text-center max-w-lg mx-auto mt-12 space-y-4">
         <Crown className="w-10 h-10 text-[#8A6D36] mx-auto" />
