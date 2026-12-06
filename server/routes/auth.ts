@@ -1044,6 +1044,32 @@ const presenceOfflineSchema = z.object({
     .optional(),
 });
 
+/**
+ * Diz ao app se a conta logada é admin da plataforma (sem depender do fluxo da tela de login).
+ * Para admin reconhecido por e-mail verificado (PLATFORM_ADMIN_EMAIL), registra platformAdmins/{uid}
+ * sem mexer no papel nem no salão da conta (conta híbrida, ex.: agência).
+ */
+router.get("/admin-status", async (req, res) => {
+  try {
+    const user = await verifyIdToken(req);
+    const adminDb = getAdminDb();
+    const isPlatformAdmin = await resolvePlatformAdmin(user, adminDb);
+    if (isPlatformAdmin) {
+      const ref = adminDb.collection("platformAdmins").doc(user.uid);
+      const snap = await ref.get();
+      if (!snap.exists) {
+        await ref.set({ uid: user.uid, email: String(user.email || "").toLowerCase(), createdAt: Date.now(), source: "admin-status" }, { merge: true });
+      }
+    }
+    // Ajuda o app a explicar por que o acesso não foi liberado (e-mail listado, mas não confirmado)
+    const listedButUnverified =
+      !isPlatformAdmin && Boolean(user.email) && isVerifiedPlatformAdminEmail({ email: user.email, email_verified: true });
+    return res.json({ isPlatformAdmin, emailVerified: user.email_verified === true, needsEmailVerification: listedButUnverified });
+  } catch (err: any) {
+    return res.status(401).json({ isPlatformAdmin: false, error: "Sessão inválida." });
+  }
+});
+
 router.post("/presence-offline", async (req, res) => {
   try {
     const decoded = await verifyIdToken(req);

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { User as AuthUser, onAuthStateChanged, signOut, GoogleAuthProvider, signInWithPopup, getAuth } from 'firebase/auth';
 import { auth, db } from '@/lib/firebase';
 import { doc, getDoc, onSnapshot, setDoc, updateDoc, collection, query, where, getDocs } from 'firebase/firestore';
@@ -113,6 +113,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [userData, setUserData] = useState<User | null>(null);
   const [salonData, setSalonData] = useState<Salon | null>(null);
   const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
+  // Confirmação do servidor (/api/auth/admin-status): vale também para conta híbrida (agência + admin)
+  const serverAdminRef = useRef<{ uid: string; isAdmin: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncError, setSyncError] = useState<string | null>(null);
 
@@ -138,6 +140,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   // Para a conta oficial do Essenza, desativa qualquer simulação de função residual
+  // Pergunta ao servidor se a conta é admin da plataforma a cada sessão (não depende da tela de login)
+  useEffect(() => {
+    if (!currentUser) {
+      serverAdminRef.current = null;
+      return;
+    }
+    if (serverAdminRef.current?.uid === currentUser.uid) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const token = await currentUser.getIdToken();
+        const resp = await fetch('/api/auth/admin-status', { headers: { Authorization: `Bearer ${token}` } });
+        if (!resp.ok) return;
+        const data = await resp.json().catch(() => ({}));
+        if (cancelled) return;
+        serverAdminRef.current = { uid: currentUser.uid, isAdmin: data?.isPlatformAdmin === true };
+        if (data?.isPlatformAdmin === true) {
+          setIsPlatformAdmin(true);
+        } else if (data?.needsEmailVerification) {
+          console.warn('[AuthContext] Conta listada como admin, mas o e-mail ainda não foi confirmado. Entre pelo Google ou confirme o e-mail.');
+        }
+      } catch (err) {
+        console.warn('[AuthContext] Não foi possível verificar o status de admin:', err);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser]);
+
   useEffect(() => {
     const isEssenza = Boolean(
       salonData?.id === 'c2c4ec8f-55f4-4f9b-ae7f-3fd38d7dc6a4' ||
@@ -357,7 +389,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!isPlatformAdminFromColl) {
         isPlatformAdminFromColl = await hasPlatformAdminRole(uid);
       }
-      setIsPlatformAdmin(isPlatformAdminFromColl);
+      setIsPlatformAdmin(isPlatformAdminFromColl || (serverAdminRef.current?.uid === uid && serverAdminRef.current.isAdmin));
 
       const normalizedFetchEmail = (currentUser?.email || '').trim().toLowerCase();
       const isProtectedEssenzaEmail =
@@ -789,7 +821,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!isPlatformAdminFromColl) {
           isPlatformAdminFromColl = await hasPlatformAdminRole(user.uid);
         }
-        setIsPlatformAdmin(isPlatformAdminFromColl);
+        setIsPlatformAdmin(isPlatformAdminFromColl || (serverAdminRef.current?.uid === user.uid && serverAdminRef.current.isAdmin));
 
         const normalizedInitEmail = (user.email || '').trim().toLowerCase();
         const isProtectedInitEmail =
