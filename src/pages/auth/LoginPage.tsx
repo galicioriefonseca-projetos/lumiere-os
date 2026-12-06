@@ -10,6 +10,7 @@ import {
   signInWithEmailAndPassword, 
   signInWithCustomToken, 
   sendPasswordResetEmail,
+  sendEmailVerification,
   User as AuthUser,
 } from 'firebase/auth';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
@@ -156,6 +157,22 @@ export default function LoginPage() {
       });
 
       const resolveData = await resolveResp.json().catch(() => ({}));
+      if (resolveData?.needsEmailVerification) {
+        // Vínculo pelo e-mail exige e-mail confirmado: envia o link e pede novo login
+        let message = resolveData?.error || 'Confirme seu e-mail para acessar o salão.';
+        try {
+          await sendEmailVerification(user);
+        } catch (verifyErr: any) {
+          if (verifyErr?.code === 'auth/too-many-requests') {
+            message = `Já enviamos um link de confirmação para ${user.email}. Verifique a caixa de entrada e o spam, clique no link e entre de novo.`;
+          } else {
+            console.warn('[Login] Falha ao enviar e-mail de confirmação:', verifyErr);
+          }
+        }
+        setError(message);
+        await auth.signOut();
+        return null;
+      }
       if (resolveResp.status === 403 || resolveData?.blocked) {
         setError(resolveData?.error || "Seu perfil está inativo neste salão.");
         await auth.signOut();

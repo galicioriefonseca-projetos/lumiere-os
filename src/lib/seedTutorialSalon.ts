@@ -28,7 +28,6 @@ export function isDemoEmailAddress(email?: string | null): boolean {
   return (
     normalized === 'demo@lumiereos.com.br' ||
     normalized === 'demo@example.com' ||
-    normalized === 'leandropfonseca20@gmail.com' ||
     /^demo\.[a-z0-9]+@demo\.lumiereos\.com\.br$/i.test(normalized)
   );
 }

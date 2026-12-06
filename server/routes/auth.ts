@@ -211,8 +211,23 @@ async function resolveMembershipAndRepairUser(params: {
     };
   }
 
+  // Vincular conta a salão/profissional/convite pelo e-mail só com e-mail confirmado.
+  // Quem já está vinculado (users.salonId, salon_{uid}, ownerId == uid) não é afetado.
+  const needsEmailVerificationResult = {
+    found: false,
+    blocked: true,
+    needsEmailVerification: true,
+    status: undefined,
+    role: undefined,
+    salonId: undefined,
+    salonData: undefined,
+    user: undefined,
+    error: `Confirme seu e-mail (${cleanEmail}) para acessar o salão. Enviamos um link de confirmação: abra o e-mail, clique no link e entre de novo.`,
+  };
+
   // 2. Verificar salão de propriedade (salon_{uid}, ownerId == uid, ownerEmail == cleanEmail)
   let ownerSalonDoc: any = null;
+  let ownerMatchedByEmail = false;
   const directSalonSnap = await adminDb.collection("salons").doc(`salon_${uid}`).get();
   if (directSalonSnap.exists) {
     ownerSalonDoc = directSalonSnap;
@@ -237,6 +252,7 @@ async function resolveMembershipAndRepairUser(params: {
       .get();
     if (!byEmailSnap.empty) {
       ownerSalonDoc = byEmailSnap.docs[0];
+      ownerMatchedByEmail = true;
     }
   }
 
@@ -298,6 +314,9 @@ async function resolveMembershipAndRepairUser(params: {
   }
 
   // 4. Se for dono localizado acima
+  if (ownerSalonDoc && ownerMatchedByEmail && !emailVerified) {
+    return needsEmailVerificationResult;
+  }
   if (ownerSalonDoc) {
     const salonId = ownerSalonDoc.id;
     const salonData = ownerSalonDoc.data() || {};
@@ -345,6 +364,7 @@ async function resolveMembershipAndRepairUser(params: {
     for (const sDoc of allSalonsSnap.docs) {
       const sData = sDoc.data() || {};
       if (String(sData.ownerEmail || "").trim().toLowerCase() === cleanEmail) {
+        if (!emailVerified) return needsEmailVerificationResult;
         const salonId = sDoc.id;
         await sDoc.ref.set({ ownerId: uid, updatedAt: now }, { merge: true });
         const ownerProfile = {
@@ -380,13 +400,20 @@ async function resolveMembershipAndRepairUser(params: {
     const profsSnap = await sDoc.ref.collection("professionals").get();
     if (profsSnap.empty) continue;
 
+    const matchedByUid = profsSnap.docs.find(
+      (p: any) => p.id === uid || p.data()?.userId === uid || p.data()?.professionalId === uid
+    );
     const matchedProf =
-      profsSnap.docs.find((p: any) => p.id === uid || p.data()?.userId === uid || p.data()?.professionalId === uid) ||
+      matchedByUid ||
       (cleanEmail
         ? profsSnap.docs.find(
             (p: any) => String(p.data()?.email || "").trim().toLowerCase() === cleanEmail
           )
         : undefined);
+
+    if (matchedProf && !matchedByUid && !emailVerified) {
+      return needsEmailVerificationResult;
+    }
 
     if (matchedProf) {
       const profData = matchedProf.data() || {};
@@ -467,6 +494,10 @@ async function resolveMembershipAndRepairUser(params: {
       const maxUses = Number(inv.maxUses || 1);
       return uses < maxUses;
     });
+
+    if (matchedInvite && !emailVerified) {
+      return needsEmailVerificationResult;
+    }
 
     if (matchedInvite) {
       const invData = matchedInvite.data() || {};
@@ -736,6 +767,7 @@ router.post("/resolve-salon", async (req, res) => {
       return res.status(403).json({
         found: false,
         blocked: true,
+        needsEmailVerification: (resolved as any).needsEmailVerification === true,
         error: (resolved as any).error,
       });
     }
@@ -902,8 +934,10 @@ router.post("/sync-google-account", async (req, res) => {
     });
 
     if ((resolved as any).blocked) {
+      const needsEmailVerification = (resolved as any).needsEmailVerification === true;
       return res.status(403).json({
-        code: "auth/user-disabled",
+        code: needsEmailVerification ? "auth/email-not-verified" : "auth/user-disabled",
+        needsEmailVerification,
         error: (resolved as any).error || "Conta inativa.",
       });
     }
