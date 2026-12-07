@@ -15,3 +15,14 @@ export default function handler(req: VercelRequest, res: VercelResponse) {
   }
   return app(req as any, res as any);
 }
+
+/**
+ * Desliga o parser de corpo do runtime da Vercel: o Express (express.json/urlencoded em
+ * server/app.ts) passa a ler o corpo original. Necessário para validar assinaturas sobre os
+ * bytes brutos (ex.: X-Hub-Signature-256 da WhatsApp Cloud API).
+ */
+export const config = {
+  api: {
+    bodyParser: false,
+  },
+};

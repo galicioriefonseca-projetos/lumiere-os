@@ -1495,7 +1495,14 @@ async function handleWebhookEvents(req: Request, res: Response) {
         return res.status(503).json({ error: "Webhook não configurado." });
       }
       if (!verifyMetaSignature(rawBody, String(req.headers["x-hub-signature-256"] || ""), appSecret)) {
-        console.warn("[WhatsApp Webhook] Assinatura X-Hub-Signature-256 inválida.");
+        // Diagnóstico sem expor segredos: ajuda a distinguir corpo bruto ausente/alterado de App Secret errado.
+        console.warn("[WhatsApp Webhook] Assinatura X-Hub-Signature-256 inválida.", {
+          rawBodyPresent: Boolean(rawBody),
+          rawBodyBytes: rawBody ? rawBody.length : 0,
+          contentLength: String(req.headers["content-length"] || ""),
+          signatureHeaderPresent: Boolean(req.headers["x-hub-signature-256"]),
+          appSecretLength: appSecret.length,
+        });
         return res.status(401).json({ error: "Assinatura inválida." });
       }
     }
