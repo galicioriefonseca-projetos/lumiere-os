@@ -9,6 +9,19 @@ import { dispatchAppointmentPush } from "../services/fcmNotifications.js";
 import { recordInboundWhatsAppToCrm } from "../services/crmWebhookSync.js";
 import { verifyIdToken, resolvePlatformAdmin } from "../shared/auth.js";
 import { adminLimiter, publicLimiter } from "../middleware/rateLimiter.js";
+import {
+  decryptSecret,
+  encryptSecret,
+  getMetaAppSecret,
+  isEncryptedSecret,
+  isTokenEncryptionConfigured,
+  normalizeStatusEvent,
+  sendCloudMessage,
+  sendCloudTemplate,
+  shouldAdvanceStatus,
+  verifyMetaSignature,
+  type MetaStatusEvent,
+} from "../whatsapp/cloudApi.js";
 
 const router = Router();
 
@@ -49,6 +62,10 @@ interface WhatsAppIntegrationConfig {
   defaultMessageTemplate?: string;
   webhookVerifyToken?: string;
   webhookSecret?: string;
+  /** Nome do modelo (template) de confirmação aprovado na Meta. */
+  confirmationTemplateName?: string;
+  /** Código do idioma do modelo (ex.: pt_BR). */
+  confirmationTemplateLanguage?: string;
   lastWebhookEvent?: LastWebhookEvent;
   updatedAt?: number;
   updatedBy?: string;
@@ -278,7 +295,8 @@ router.get("/whatsapp-settings", adminLimiter, async (req: Request, res: Respons
       .get();
 
     const data = docSnap.exists ? (docSnap.data() as Partial<WhatsAppIntegrationConfig>) : {};
-    const rawToken = typeof data.accessToken === "string" ? data.accessToken : "";
+    const rawToken = decryptSecret(data.accessToken);
+    const tokenUnreadable = Boolean(data.accessToken) && !rawToken;
     const maskedAccessToken =
       rawToken.length > 10
         ? `${rawToken.slice(0, 6)}••••••${rawToken.slice(-4)}`
@@ -305,7 +323,15 @@ router.get("/whatsapp-settings", adminLimiter, async (req: Request, res: Respons
       phoneNumberId: data.phoneNumberId || "",
       wabaId: data.wabaId || "",
       hasAccessToken: Boolean(rawToken),
+      tokenUnreadable,
+      tokenEncrypted: isEncryptedSecret(data.accessToken),
       maskedAccessToken,
+      confirmationTemplateName: data.confirmationTemplateName || "",
+      confirmationTemplateLanguage: data.confirmationTemplateLanguage || "pt_BR",
+      serverChecks: {
+        tokenEncryptionConfigured: isTokenEncryptionConfigured(),
+        metaAppSecretConfigured: Boolean(getMetaAppSecret()),
+      },
       hasWebhookSecret: Boolean(rawSecret),
       maskedWebhookSecret,
       defaultMessageTemplate: data.defaultMessageTemplate || DEFAULT_TEMPLATE,
@@ -327,6 +353,13 @@ const whatsappSettingsBodySchema = z.object({
   webhookSecret: z.string().trim().max(256).optional(),
   defaultMessageTemplate: z.string().trim().min(10).max(1200).optional(),
   webhookVerifyToken: z.string().trim().max(120).optional(),
+  confirmationTemplateName: z
+    .string()
+    .trim()
+    .max(512)
+    .regex(/^[a-z0-9_]*$/, "Use apenas letras minúsculas, números e _ (como na Meta).")
+    .optional(),
+  confirmationTemplateLanguage: z.string().trim().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/).optional(),
 });
 
 router.post("/whatsapp-settings", adminLimiter, async (req: Request, res: Response) => {
@@ -345,6 +378,8 @@ router.post("/whatsapp-settings", adminLimiter, async (req: Request, res: Respon
       webhookSecret,
       defaultMessageTemplate,
       webhookVerifyToken,
+      confirmationTemplateName,
+      confirmationTemplateLanguage,
     } = parsed.data;
 
     const auth = await authorizeSalonAccess(req, salonId, SALON_MANAGEMENT_ROLES);
@@ -357,12 +392,28 @@ router.post("/whatsapp-settings", adminLimiter, async (req: Request, res: Respon
     const existingSnap = await docRef.get();
     const existing = existingSnap.exists ? (existingSnap.data() as Partial<WhatsAppIntegrationConfig>) : {};
 
-    const finalToken =
-      accessToken && accessToken.length > 0 ? accessToken : existing.accessToken || "";
+    const plainToken =
+      accessToken && accessToken.length > 0 ? accessToken : decryptSecret(existing.accessToken);
     const finalWebhookSecret =
       webhookSecret !== undefined && webhookSecret.length > 0
         ? webhookSecret
         : existing.webhookSecret || "";
+
+    // Token sempre salvo criptografado. Sem a chave no servidor, não aceitamos token novo.
+    let finalToken = "";
+    if (plainToken) {
+      if (!isTokenEncryptionConfigured()) {
+        if (accessToken) {
+          return res.status(503).json({
+            error:
+              "O servidor ainda não está pronto para guardar tokens com segurança (chave de criptografia ausente). Fale com o suporte do LumièreOS.",
+          });
+        }
+        finalToken = String(existing.accessToken || "");
+      } else {
+        finalToken = encryptSecret(plainToken);
+      }
+    }
 
     if (enabled && (!phoneNumberId || !finalToken)) {
       return res.status(400).json({
@@ -382,6 +433,12 @@ router.post("/whatsapp-settings", adminLimiter, async (req: Request, res: Respon
         webhookSecret: finalWebhookSecret,
         defaultMessageTemplate: defaultMessageTemplate || existing.defaultMessageTemplate || DEFAULT_TEMPLATE,
         webhookVerifyToken: verifyTokenToSave,
+        confirmationTemplateName:
+          confirmationTemplateName !== undefined
+            ? confirmationTemplateName
+            : existing.confirmationTemplateName || "",
+        confirmationTemplateLanguage:
+          confirmationTemplateLanguage || existing.confirmationTemplateLanguage || "pt_BR",
         updatedAt: Date.now(),
         updatedBy: auth.ctx.uid,
       },
@@ -489,74 +546,78 @@ router.post("/send-whatsapp-confirmation", adminLimiter, async (req: Request, re
     let cloudApiError: string | undefined;
     let whatsappMessageId: string | undefined;
 
-    if (waConfig.enabled && waConfig.phoneNumberId && waConfig.accessToken && cleanPhone) {
-      try {
-        const graphUrl = `https://graph.facebook.com/v20.0/${encodeURIComponent(
-          waConfig.phoneNumberId
-        )}/messages`;
+    const waAccessToken = decryptSecret(waConfig.accessToken);
+    let sentWith: "template" | "interactive" | undefined;
 
-        const interactivePayload = {
-          messaging_product: "whatsapp",
-          recipient_type: "individual",
-          to: cleanPhone,
-          type: "interactive",
-          interactive: {
-            type: "button",
-            header: {
-              type: "text",
-              text: salonName.slice(0, 60),
+    if (waConfig.enabled && waConfig.phoneNumberId && waAccessToken && cleanPhone) {
+      const confirmPayload = `CONFIRM_APPT|${salonId}|${appointmentId}|${confirmToken}`;
+      const cancelPayload = `CANCEL_APPT|${salonId}|${appointmentId}|${confirmToken}`;
+      const templateName = String(waConfig.confirmationTemplateName || "").trim();
+
+      // Mensagem iniciada pelo salão: fora da janela de 24h a Meta só aceita MODELO APROVADO.
+      // Ordem das variáveis do modelo: {{1}} cliente, {{2}} salão, {{3}} serviço,
+      // {{4}} profissional, {{5}} data, {{6}} hora. Botões: 1 Confirmar, 2 Cancelar.
+      const result = templateName
+        ? await sendCloudTemplate(waConfig.phoneNumberId, waAccessToken, {
+            to: cleanPhone,
+            templateName,
+            languageCode: String(waConfig.confirmationTemplateLanguage || "pt_BR"),
+            bodyParams: [
+              firstName,
+              salonName,
+              String(apptData.serviceName || "Atendimento"),
+              String(apptData.professionalName || "Nossa equipe"),
+              formatDateBR(apptData.date),
+              String(apptData.time || ""),
+            ],
+            quickReplyPayloads: [confirmPayload, cancelPayload],
+          })
+        : await sendCloudMessage(waConfig.phoneNumberId, waAccessToken, {
+            to: cleanPhone,
+            type: "interactive",
+            interactive: {
+              type: "button",
+              header: { type: "text", text: salonName.slice(0, 60) },
+              body: {
+                text: `Olá ${firstName}! Confirmamos seu horário de ${apptData.serviceName || "atendimento"} com ${
+                  apptData.professionalName || "nossa equipe"
+                } para o dia ${formatDateBR(apptData.date)} às ${apptData.time}?\n\nVocê também pode confirmar pelo link: ${confirmUrl}`.slice(
+                  0,
+                  1024
+                ),
+              },
+              action: {
+                buttons: [
+                  { type: "reply", reply: { id: confirmPayload, title: "Confirmar horário" } },
+                  { type: "reply", reply: { id: cancelPayload, title: "Cancelar" } },
+                ],
+              },
             },
-            body: {
-              text: `Olá ${firstName}! Confirmamos seu horário de ${apptData.serviceName || "atendimento"} com ${
-                apptData.professionalName || "nossa equipe"
-              } para o dia ${formatDateBR(apptData.date)} às ${apptData.time}?\n\nVocê também pode confirmar pelo link: ${confirmUrl}`.slice(
-                0,
-                1024
-              ),
-            },
-            action: {
-              buttons: [
-                {
-                  type: "reply",
-                  reply: {
-                    id: `CONFIRM_APPT|${salonId}|${appointmentId}|${confirmToken}`,
-                    title: "Confirmar horário",
-                  },
-                },
-                {
-                  type: "reply",
-                  reply: {
-                    id: `CANCEL_APPT|${salonId}|${appointmentId}|${confirmToken}`,
-                    title: "Cancelar",
-                  },
-                },
-              ],
-            },
-          },
-        };
+          });
 
-        const graphRes = await fetch(graphUrl, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${waConfig.accessToken}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(interactivePayload),
-        });
-
-        const graphJson = (await graphRes.json().catch(() => ({}))) as {
-          messages?: Array<{ id?: string }>;
-          error?: { message?: string };
-        };
-
-        if (graphRes.ok && graphJson.messages?.[0]?.id) {
-          sentViaCloudApi = true;
-          whatsappMessageId = graphJson.messages[0].id;
-        } else {
-          cloudApiError = graphJson.error?.message || "A API do WhatsApp retornou falha no disparo direto.";
-        }
-      } catch (apiErr: unknown) {
-        cloudApiError = apiErr instanceof Error ? apiErr.message : "Erro ao contatar WhatsApp Cloud API.";
+      if (result.ok && result.waMessageId) {
+        sentViaCloudApi = true;
+        whatsappMessageId = result.waMessageId;
+        sentWith = templateName ? "template" : "interactive";
+        await adminDb
+          .doc(`salons/${salonId}/whatsappMessages/${result.waMessageId}`)
+          .set({
+            waMessageId: result.waMessageId,
+            kind: "appointment_confirmation",
+            sentWith,
+            ...(templateName ? { templateName } : {}),
+            appointmentId,
+            toPhone: cleanPhone,
+            status: "accepted",
+            createdAt: now,
+            updatedAt: now,
+          })
+          .catch((e) => console.error("[WhatsApp] Falha ao registrar mensagem enviada", e));
+      } else {
+        cloudApiError =
+          result.errorCode === 131047 && !templateName
+            ? "A cliente não conversou com o salão nas últimas 24 horas. Para enviar a confirmação automática, cadastre o nome do modelo aprovado na Meta nas configurações do WhatsApp."
+            : result.error;
       }
     }
 
@@ -567,7 +628,9 @@ router.post("/send-whatsapp-confirmation", adminLimiter, async (req: Request, re
           apptData.status === "confirmed" ? "confirmed_by_client" : "awaiting_client",
         whatsappSentAt: now,
         confirmationChannel: sentViaCloudApi ? "whatsapp_cloud" : "whatsapp_link",
-        ...(whatsappMessageId ? { whatsappMessageId } : {}),
+        ...(whatsappMessageId
+          ? { whatsappMessageId, whatsappDeliveryStatus: "accepted", whatsappDeliveryError: null }
+          : {}),
         ...(rawPhone && !apptData.clientPhone ? { clientPhone: rawPhone } : {}),
         updatedAt: now,
       },
@@ -578,6 +641,7 @@ router.post("/send-whatsapp-confirmation", adminLimiter, async (req: Request, re
       success: true,
       mode: sentViaCloudApi ? "whatsapp_cloud" : "wa_link",
       sentViaCloudApi,
+      sentWith,
       cloudApiError,
       whatsappUrl,
       confirmUrl,
@@ -1159,10 +1223,12 @@ router.get("/whatsapp-webhook", handleWebhookVerification);
 router.get("/whatsapp-webhook/:salonId", handleWebhookVerification);
 
 interface MetaWebhookBody {
+  object?: string;
   entry?: Array<{
     changes?: Array<{
       value?: {
         metadata?: { phone_number_id?: string };
+        statuses?: MetaStatusEvent[];
         messages?: Array<{
           from?: string;
           type?: string;
@@ -1232,7 +1298,8 @@ function extractWebhookEvents(body: MetaWebhookBody, paramSalonId?: string): Nor
             textBody: String(
               msg.text?.body || msg.interactive?.button_reply?.title || msg.button?.text || ""
             ),
-            explicitSalonId: paramSalonId,
+            // Eventos da Meta são roteados SOMENTE pelo phone_number_id assinado.
+            explicitSalonId: undefined,
           });
         }
       }
@@ -1302,7 +1369,16 @@ function extractWebhookEvents(body: MetaWebhookBody, paramSalonId?: string): Nor
   return events;
 }
 
-async function validateSalonWebhookSecretIfConfigured(
+function isMetaWebhookBody(body: MetaWebhookBody): boolean {
+  return body.object === "whatsapp_business_account" || Array.isArray(body.entry);
+}
+
+/**
+ * Provedores não oficiais (Evolution, Z-API, Twilio, genérico) precisam de um
+ * segredo por salão. Sem segredo configurado o evento é recusado (antes era aceito,
+ * o que permitia a qualquer pessoa cancelar horários ou injetar mensagens no CRM).
+ */
+async function validateNonMetaWebhookSecret(
   adminDb: FirebaseFirestore.Firestore,
   salonId: string,
   req: Request
@@ -1312,28 +1388,92 @@ async function validateSalonWebhookSecretIfConfigured(
     .get()
     .catch(() => null);
   const configuredSecret = String(waSnap?.data()?.webhookSecret || "").trim();
-  if (!configuredSecret) return true;
+  if (!configuredSecret) return false;
 
   const providedSecret = String(
     req.headers["x-webhook-secret"] || req.query.secret || req.query.token || ""
   ).trim();
-  if (providedSecret && safeTimingEqual(providedSecret, configuredSecret)) {
-    return true;
-  }
+  return Boolean(providedSecret) && safeTimingEqual(providedSecret, configuredSecret);
+}
 
-  // Also allow Meta Hub signature if computed over JSON body
-  const hubSig = String(req.headers["x-hub-signature-256"] || "").trim();
-  if (hubSig.startsWith("sha256=")) {
-    const expected =
-      "sha256=" +
-      crypto
-        .createHmac("sha256", configuredSecret)
-        .update(JSON.stringify(req.body || {}))
-        .digest("hex");
-    if (safeTimingEqual(hubSig, expected)) return true;
-  }
+async function applyDeliveryStatuses(
+  adminDb: FirebaseFirestore.Firestore,
+  body: MetaWebhookBody
+): Promise<number> {
+  let applied = 0;
+  for (const entry of body.entry || []) {
+    for (const change of entry.changes || []) {
+      const statuses = Array.isArray(change.value?.statuses) ? change.value!.statuses! : [];
+      if (statuses.length === 0) continue;
+      const salonId = await resolveSalonIdForPhoneNumberId(
+        adminDb,
+        change.value?.metadata?.phone_number_id
+      );
+      if (!salonId) continue;
 
-  return false;
+      for (const raw of statuses) {
+        const st = normalizeStatusEvent(raw);
+        if (!st) continue;
+        const msgRef = adminDb.doc(`salons/${salonId}/whatsappMessages/${st.waMessageId}`);
+        const msgSnap = await msgRef.get().catch(() => null);
+        const msg = msgSnap?.exists ? msgSnap.data() || {} : {};
+        if (!shouldAdvanceStatus(msg.status, st.status)) continue;
+
+        const now = Date.now();
+        await msgRef.set(
+          {
+            waMessageId: st.waMessageId,
+            status: st.status,
+            [`${st.status}At`]: st.timestampMs,
+            ...(st.billable !== undefined ? { billable: st.billable } : {}),
+            ...(st.pricingCategory ? { pricingCategory: st.pricingCategory } : {}),
+            ...(st.errorCode !== undefined ? { errorCode: st.errorCode } : {}),
+            ...(st.errorMessage ? { errorMessage: st.errorMessage } : {}),
+            ...(msgSnap?.exists ? {} : { createdAt: now }),
+            updatedAt: now,
+          },
+          { merge: true }
+        );
+        applied += 1;
+
+        const appointmentId = typeof msg.appointmentId === "string" ? msg.appointmentId : "";
+        if (appointmentId && SAFE_ID_REGEX.test(appointmentId)) {
+          await adminDb
+            .doc(`salons/${salonId}/appointments/${appointmentId}`)
+            .set(
+              {
+                whatsappDeliveryStatus: st.status,
+                whatsappDeliveryError: st.status === "failed" ? st.errorMessage || "Falha na entrega." : null,
+                updatedAt: now,
+              },
+              { merge: true }
+            )
+            .catch(() => null);
+        }
+
+        const conversationId = typeof msg.conversationId === "string" ? msg.conversationId : "";
+        const crmMessageId = typeof msg.crmMessageId === "string" ? msg.crmMessageId : "";
+        if (
+          conversationId &&
+          crmMessageId &&
+          SAFE_ID_REGEX.test(conversationId) &&
+          SAFE_ID_REGEX.test(crmMessageId)
+        ) {
+          await adminDb
+            .doc(`salons/${salonId}/crmConversations/${conversationId}/messages/${crmMessageId}`)
+            .set(
+              {
+                deliveryStatus: st.status,
+                ...(st.status === "failed" ? { deliveryError: st.errorMessage || "Falha na entrega." } : {}),
+              },
+              { merge: true }
+            )
+            .catch(() => null);
+        }
+      }
+    }
+  }
+  return applied;
 }
 
 async function handleWebhookEvents(req: Request, res: Response) {
@@ -1346,7 +1486,22 @@ async function handleWebhookEvents(req: Request, res: Response) {
           ? req.query.salonId
           : undefined;
 
+    const isMeta = isMetaWebhookBody(body);
+    if (isMeta) {
+      const appSecret = getMetaAppSecret();
+      const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
+      if (!appSecret) {
+        console.error("[WhatsApp Webhook] META_APP_SECRET não configurado: evento da Meta recusado.");
+        return res.status(503).json({ error: "Webhook não configurado." });
+      }
+      if (!verifyMetaSignature(rawBody, String(req.headers["x-hub-signature-256"] || ""), appSecret)) {
+        console.warn("[WhatsApp Webhook] Assinatura X-Hub-Signature-256 inválida.");
+        return res.status(401).json({ error: "Assinatura inválida." });
+      }
+    }
+
     const adminDb = getAdminDb();
+    const deliveryStatusesApplied = isMeta ? await applyDeliveryStatuses(adminDb, body) : 0;
     const events = extractWebhookEvents(body, paramSalonId);
     const updatedAppointments: Array<{ salonId: string; appointmentId: string; status: string }> = [];
 
@@ -1398,8 +1553,10 @@ async function handleWebhookEvents(req: Request, res: Response) {
       );
       if (!resolvedSalonId) continue;
 
-      const secretOk = await validateSalonWebhookSecretIfConfigured(adminDb, resolvedSalonId, req);
-      if (!secretOk) continue;
+      if (!isMeta) {
+        const secretOk = await validateNonMetaWebhookSecret(adminDb, resolvedSalonId, req);
+        if (!secretOk) continue;
+      }
 
       const decision = ev.explicitDecision || classifyWhatsAppReply(ev.textBody);
       let matchedDoc: FirebaseFirestore.DocumentSnapshot | null = null;
@@ -1460,6 +1617,7 @@ async function handleWebhookEvents(req: Request, res: Response) {
     return res.status(200).json({
       received: true,
       processedCount: updatedAppointments.length,
+      deliveryStatusesApplied,
       updatedAppointments,
     });
   } catch (err) {

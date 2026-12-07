@@ -50,7 +50,19 @@ app.set("trust proxy", 1);
 export default app;
 
 // Middleware básico JSON com limite expandido para 25mb para suportar PDFs em base64
-app.use(express.json({ limit: '25mb' }));
+// Guarda o corpo bruto (Buffer) apenas para webhooks que exigem assinatura sobre os bytes
+// originais (ex.: WhatsApp Cloud API / Meta: X-Hub-Signature-256).
+app.use(
+  express.json({
+    limit: '25mb',
+    verify: (req, _res, buf) => {
+      const url = (req as { url?: string }).url || '';
+      if (url.includes('whatsapp-webhook')) {
+        (req as { rawBody?: Buffer }).rawBody = Buffer.from(buf);
+      }
+    },
+  })
+);
 app.use(express.urlencoded({ limit: '25mb', extended: true }));
 
 // Habilitar CORS de forma nativa e segura

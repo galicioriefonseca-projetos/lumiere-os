@@ -180,6 +180,13 @@ export interface WhatsAppSettingsData {
   defaultMessageTemplate: string;
   webhookVerifyToken: string;
   lastWebhookEvent?: LastWebhookEvent | null;
+  tokenUnreadable?: boolean;
+  confirmationTemplateName?: string;
+  confirmationTemplateLanguage?: string;
+  serverChecks?: {
+    tokenEncryptionConfigured: boolean;
+    metaAppSecretConfigured: boolean;
+  };
 }
 
 export interface PublicConfirmInfo {
@@ -272,6 +279,8 @@ export async function saveWhatsAppSettings(payload: {
   webhookSecret?: string;
   defaultMessageTemplate: string;
   webhookVerifyToken?: string;
+  confirmationTemplateName?: string;
+  confirmationTemplateLanguage?: string;
 }): Promise<{ success: boolean; webhookVerifyToken: string }> {
   const headers = await getAuthHeaders();
   const res = await fetch('/api/appointments/whatsapp-settings', {
