@@ -1688,6 +1688,12 @@ export default function LandingPage() {
             <button type="button" onClick={() => go('faq')} className="hover:text-[#171717] cursor-pointer">
               Dúvidas
             </button>
+            <button type="button" onClick={() => navigate('/privacidade')} className="hover:text-[#171717] cursor-pointer">
+              Privacidade
+            </button>
+            <button type="button" onClick={() => navigate('/termos')} className="hover:text-[#171717] cursor-pointer">
+              Termos de Uso
+            </button>
             <button
               type="button"
               onClick={openWhatsAppContact}

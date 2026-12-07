@@ -617,7 +617,13 @@ export default function RegisterPage() {
                 className="mt-0.5 accent-[#171717] rounded" 
                 required 
               />
-              <span>Li e concordo com os Termos de Uso e a Política de Privacidade do LumièreOS.</span>
+              <span>
+                Li e concordo com os{' '}
+                <a href="/termos" target="_blank" rel="noopener noreferrer" className="underline hover:text-[#171717]">Termos de Uso</a>{' '}
+                e a{' '}
+                <a href="/privacidade" target="_blank" rel="noopener noreferrer" className="underline hover:text-[#171717]">Política de Privacidade</a>{' '}
+                do LumièreOS.
+              </span>
             </label>
 
             <button 
