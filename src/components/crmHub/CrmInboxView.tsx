@@ -336,7 +336,7 @@ export function CrmInboxView({
   }, [composerText, quickReplies]);
 
   const applyQuickReply = (qr: CrmQuickReply) => {
-    const firstName = activeConversation?.clientName.split(/\s+/)[0] || 'Cliente';
+    const firstName = (activeConversation?.clientName || '').split(/\s+/)[0] || 'Cliente';
     const hydrated = qr.body
       .replace(/\{cliente\}/g, firstName)
       .replace(/\{salao\}/g, salonName || 'Nosso Salão');
