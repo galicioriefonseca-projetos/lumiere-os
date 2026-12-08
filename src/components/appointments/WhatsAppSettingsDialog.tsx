@@ -199,7 +199,7 @@ export const WhatsAppSettingsDialog: React.FC<WhatsAppSettingsDialogProps> = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="bg-white border border-[#E5E2DC] text-[#171717] max-w-xl rounded-2xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="bg-white border border-[#E5E2DC] text-[#171717] max-w-xl rounded-2xl max-h-[90vh] overflow-y-auto overflow-x-hidden">
         <DialogHeader>
           <DialogTitle className="font-heading text-lg text-[#171717] flex items-center gap-2">
             <MessageCircle className="w-5 h-5 text-emerald-600" />
