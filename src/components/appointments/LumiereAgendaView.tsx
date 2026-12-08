@@ -298,7 +298,7 @@ export const LumiereAgendaView: React.FC<LumiereAgendaViewProps> = ({
       maxM = Math.max(maxM, mStart + dur);
     }
     return {
-      startHour: Math.max(6, Math.floor(minM / 60)),
+      startHour: Math.max(0, Math.floor(minM / 60)),
       endHour: Math.min(23, Math.ceil(maxM / 60)),
     };
   }, [salonData?.workingHours, selectedDate, filteredAppointments]);
@@ -974,6 +974,12 @@ export const LumiereAgendaView: React.FC<LumiereAgendaViewProps> = ({
                             );
                             const meta = getAppointmentStatusMeta(app);
                             const priceVal = resolveAppointmentPrice(app, services);
+                            const isCompact = heightPx < 50;
+                            const blockLabel =
+                              app.isBlock || app.status === 'blocked'
+                                ? `Bloqueio: ${app.notes || 'Horário indisponível'}`
+                                : app.clientName || 'Cliente';
+                            const timeRange = `${app.time}${durMin ? ` – ${minutesToTime(startMin + durMin)}` : ''}`;
 
                             // Detect simple overlap with previous block for readability
                             const prev = index > 0 ? colAppts[index - 1] : null;
@@ -997,19 +1003,43 @@ export const LumiereAgendaView: React.FC<LumiereAgendaViewProps> = ({
                                   borderLeftWidth: '4px',
                                   borderLeftColor: meta.accentHex,
                                 }}
+                                title={[
+                                  timeRange,
+                                  blockLabel,
+                                  !app.isBlock ? app.serviceName : '',
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')}
                                 className={cn(
-                                  'absolute z-10 rounded-xl border px-2.5 py-1.5 text-left shadow-xs transition-all hover:shadow-md hover:z-20 overflow-hidden cursor-pointer flex flex-col justify-between',
+                                  'absolute z-10 rounded-xl border px-2.5 text-left shadow-xs transition-all hover:shadow-md hover:z-20 overflow-hidden cursor-pointer flex flex-col',
+                                  isCompact ? 'py-1 justify-center' : 'py-1.5 justify-between',
                                   overlapsPrev ? 'left-4 right-1.5' : 'left-1.5 right-1.5',
                                   meta.cardBg,
                                   meta.cardBorder,
                                   meta.cardText
                                 )}
                               >
+                                {isCompact ? (
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <span className="text-[11px] font-bold tabular-nums shrink-0">
+                                      {app.time}
+                                    </span>
+                                    <span className="text-xs font-semibold truncate min-w-0 flex-1 leading-tight">
+                                      {blockLabel}
+                                    </span>
+                                    {app.confirmationStatus === 'awaiting_client' &&
+                                      app.status === 'scheduled' && (
+                                        <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse shrink-0" />
+                                      )}
+                                    {app.status === 'confirmed' && (
+                                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                                    )}
+                                  </div>
+                                ) : (
                                 <div className="min-w-0">
                                   <div className="flex items-center justify-between gap-1">
-                                    <span className="text-[11px] font-bold tabular-nums">
-                                      {app.time}
-                                      {durMin ? ` – ${minutesToTime(startMin + durMin)}` : ''}
+                                    <span className="text-[11px] font-bold tabular-nums truncate">
+                                      {timeRange}
                                     </span>
                                     <div className="flex items-center gap-1 shrink-0">
                                       {app.confirmationStatus === 'awaiting_client' &&
@@ -1025,9 +1055,7 @@ export const LumiereAgendaView: React.FC<LumiereAgendaViewProps> = ({
                                     </div>
                                   </div>
                                   <p className="text-xs font-semibold truncate leading-tight mt-0.5">
-                                    {app.isBlock || app.status === 'blocked'
-                                      ? `Bloqueio: ${app.notes || 'Horário indisponível'}`
-                                      : app.clientName}
+                                    {blockLabel}
                                   </p>
                                   {heightPx >= 52 && !app.isBlock && (
                                     <p className="text-[11px] opacity-85 truncate">
@@ -1035,8 +1063,9 @@ export const LumiereAgendaView: React.FC<LumiereAgendaViewProps> = ({
                                     </p>
                                   )}
                                 </div>
+                                )}
 
-                                {heightPx >= 72 && !app.isBlock && priceVal > 0 && (
+                                {!isCompact && heightPx >= 72 && !app.isBlock && priceVal > 0 && (
                                   <div className="flex items-center justify-between text-[10px] font-semibold opacity-90 pt-0.5">
                                     <span>{meta.shortLabel}</span>
                                     <span className="tabular-nums">{formatBRL(priceVal)}</span>
@@ -1129,6 +1158,9 @@ export const LumiereAgendaView: React.FC<LumiereAgendaViewProps> = ({
                               <div
                                 key={app.id}
                                 onClick={() => setActiveAppId(app.id)}
+                                title={[app.time, app.isBlock ? 'Bloqueio' : app.clientName, app.serviceName]
+                                  .filter(Boolean)
+                                  .join(' · ')}
                                 style={{
                                   borderLeftWidth: '4px',
                                   borderLeftColor: meta.accentHex,
@@ -1159,7 +1191,7 @@ export const LumiereAgendaView: React.FC<LumiereAgendaViewProps> = ({
                                     </p>
                                     <div className="flex items-center justify-between text-[10px] opacity-90 pt-0.5">
                                       <span className="truncate max-w-[70px]">
-                                        {app.professionalName.split(' ')[0]}
+                                        {(app.professionalName || '').split(' ')[0]}
                                       </span>
                                       <span className="font-semibold tabular-nums">
                                         {formatBRL(priceVal)}
@@ -1413,7 +1445,9 @@ export const LumiereAgendaView: React.FC<LumiereAgendaViewProps> = ({
                                   {activeAppointment.status === 'confirmed'
                                     ? 'Cliente já confirmado! O horário está garantido em verde na agenda.'
                                     : activeAppointment.confirmationStatus === 'awaiting_client'
-                                      ? 'Link enviado. Aguardando o cliente tocar em confirmar.'
+                                      ? activeAppointment.confirmationChannel === 'whatsapp_cloud'
+                                        ? 'Mensagem enviada pelo WhatsApp. Aguardando o cliente tocar em Confirmar.'
+                                        : 'Link enviado. Aguardando o cliente tocar em confirmar.'
                                       : 'Envie a mensagem para que o cliente confirme e o horário fique verde automaticamente.'}
                                 </p>
                               </div>

@@ -1307,7 +1307,9 @@ export default function ProfessionalDashboard() {
                             )}
                             {app.confirmationStatus === 'awaiting_client' && app.status === 'scheduled' && (
                               <p className="text-[11px] text-amber-800 mt-1 font-medium">
-                                Link enviado — aguardando cliente confirmar no WhatsApp
+                                {app.confirmationChannel === 'whatsapp_cloud'
+                                  ? 'Mensagem enviada — aguardando cliente confirmar no WhatsApp'
+                                  : 'Link enviado — aguardando cliente confirmar no WhatsApp'}
                               </p>
                             )}
                             {app.notes && (
