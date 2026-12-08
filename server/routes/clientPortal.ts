@@ -1698,19 +1698,34 @@ Regras:
     const modelsToTry = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
     let parsedData: any = null;
     let lastError: any = null;
+    // Orçamento de tempo: a função da Vercel é encerrada no maxDuration (vercel.json).
+    // Sem isso, um modelo lento consumia o tempo todo e o usuário só via "Não foi possível ler o PDF".
+    const deadline = Date.now() + 52_000;
+    const withTimeout = <T,>(promise: Promise<T>, ms: number, label: string): Promise<T> =>
+      Promise.race([
+        promise,
+        new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`TIMEOUT ${label}`)), ms)),
+      ]);
 
     for (const modelName of modelsToTry) {
+      if (deadline - Date.now() < 6_000) break;
       try {
         parsedData = await withDeveloperAuth(apiKey, async (ai) => {
           let attempt = 0;
           while (attempt < 2) {
             attempt++;
+            const remaining = deadline - Date.now() - 2_000;
+            if (remaining < 4_000) throw new Error('TIMEOUT orçamento esgotado');
             try {
-              const response = await ai.models.generateContent({
-                model: modelName,
-                contents: [{ role: 'user', parts: contentsParts }],
-                config: { responseMimeType: 'application/json' }
-              });
+              const response = await withTimeout(
+                ai.models.generateContent({
+                  model: modelName,
+                  contents: [{ role: 'user', parts: contentsParts }],
+                  config: { responseMimeType: 'application/json' }
+                }),
+                Math.min(35_000, remaining),
+                modelName
+              );
               const responseText = response.text || '';
               try {
                 return JSON.parse(responseText.trim());
@@ -1721,6 +1736,7 @@ Regras:
               }
             } catch (err: any) {
               const msg = String(err?.message || err);
+              if (msg.startsWith('TIMEOUT')) throw err; // lento demais: passa para o próximo modelo
               if ((msg.includes('503') || msg.includes('429') || msg.includes('high demand') || msg.includes('UNAVAILABLE')) && attempt < 2) {
                 await new Promise(r => setTimeout(r, 1500 * attempt));
                 continue;
@@ -1737,9 +1753,12 @@ Regras:
       }
     }
 
+    const busyMessage =
+      'A IA de leitura de PDF está sobrecarregada agora (instabilidade do Google Gemini). Tente de novo em 1 ou 2 minutos.';
     if (isLocalScore) {
       if (!parsedData) {
-        throw new Error(lastError?.message || 'A leitura por IA está indisponível agora. Tente novamente em alguns segundos.');
+        console.error("[ClientPortal parse-pdf] LocalScore sem leitura:", lastError?.message || lastError);
+        return res.status(503).json({ error: busyMessage, retryable: true });
       }
       return res.json({
         success: true,
@@ -1757,7 +1776,8 @@ Regras:
     }
 
     if (!parsedData) {
-      throw new Error(lastError?.message || 'Serviço de IA do Gemini temporariamente em alta demanda (503). Tente novamente em alguns segundos.');
+      console.error("[ClientPortal parse-pdf] Sem leitura:", lastError?.message || lastError);
+      return res.status(503).json({ error: busyMessage, retryable: true });
     }
 
     // Buscar relatórios anteriores do cliente selecionado para calcular o Comparativo de Meses
