@@ -995,12 +995,14 @@ clientPortalRoutes.get("/client-view", publicLimiter, async (req, res) => {
         return timeB - timeA;
       });
 
-      const [contracts, approvals, tickets, deliverables] = await Promise.all([
+      const [contracts, approvals, tickets, deliverables, missions] = await Promise.all([
         listByClient("contracts"),
         listByClient("approvals"),
         listByClient("tickets"),
         listByClient("deliverables"),
+        listByClient("clientMissions"),
       ]);
+      missions.sort((a: any, b: any) => (a.order ?? 0) - (b.order ?? 0));
 
       return res.json({
         agency: {
@@ -1024,6 +1026,7 @@ clientPortalRoutes.get("/client-view", publicLimiter, async (req, res) => {
         approvals,
         tickets,
         deliverables,
+        missions,
         isPreview: false,
         isGuestTokenAccess: true
       });
@@ -1248,6 +1251,11 @@ clientPortalRoutes.get("/client-view", publicLimiter, async (req, res) => {
       approvals,
       tickets,
       deliverables,
+      missions: finalClientId
+        ? (await adminDb.collection(`salons/${finalSalonId}/clientMissions`).where("clientId", "==", finalClientId).get())
+            .docs.map((d: any) => ({ id: d.id, ...d.data() }))
+            .sort((a: any, b: any) => (a.order ?? 0) - (b.order ?? 0))
+        : [],
       isPreview
     });
   } catch (error: any) {
@@ -2881,3 +2889,200 @@ clientPortalRoutes.patch("/service-requests/:id/status", async (req, res) => {
   }
 });
 
+
+// ----------------------------------------------------
+// MISSÕES DO CLIENTE (plano de ação compartilhado agência + cliente)
+// salons/{agencyId}/clientMissions/{id}
+// ----------------------------------------------------
+type MissionOwner = "client" | "agency" | "both";
+const MISSION_OWNERS: MissionOwner[] = ["client", "agency", "both"];
+const MISSION_SEVERITIES = ["critical", "high", "medium", "low"];
+
+function sanitizeMissionInput(raw: any) {
+  const title = String(raw?.title || "").trim().slice(0, 160);
+  if (title.length < 3) return null;
+  const owner: MissionOwner = MISSION_OWNERS.includes(raw?.owner) ? raw.owner : "client";
+  const steps = Array.isArray(raw?.steps)
+    ? raw.steps.map((s: unknown) => String(s || "").trim().slice(0, 300)).filter(Boolean).slice(0, 10)
+    : [];
+  const dueDate = typeof raw?.dueDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.dueDate) ? raw.dueDate : null;
+  return {
+    title,
+    why: String(raw?.why || "").trim().slice(0, 800),
+    steps,
+    owner,
+    severity: MISSION_SEVERITIES.includes(raw?.severity) ? raw.severity : "medium",
+    dueDate,
+    sourceReportId: typeof raw?.sourceReportId === "string" ? raw.sourceReportId.slice(0, 128) : null,
+  };
+}
+
+/** Lista missões da agência para um cliente. */
+clientPortalRoutes.get("/missions", async (req, res) => {
+  try {
+    const { salonId } = await getAuthenticatedUserAndSalon(req);
+    const clientId = String(req.query.clientId || "");
+    if (!salonId || !clientId) return res.status(400).json({ error: "Cliente não informado." });
+    const snap = await getAdminDb().collection(`salons/${salonId}/clientMissions`).where("clientId", "==", clientId).get();
+    const data = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    data.sort((a: any, b: any) => (a.order ?? 0) - (b.order ?? 0) || (a.createdAt || 0) - (b.createdAt || 0));
+    return res.json({ data });
+  } catch (error: any) {
+    return res.status(403).json({ error: error?.message || "Erro ao buscar missões." });
+  }
+});
+
+/** Cria uma ou várias missões (ex.: importadas do plano de ação do LocalScore). */
+clientPortalRoutes.post("/missions", async (req, res) => {
+  try {
+    const { salonId, user } = await getAuthenticatedUserAndSalon(req);
+    const clientId = String(req.body?.clientId || "").trim();
+    if (!salonId || !/^[a-zA-Z0-9_-]{1,128}$/.test(clientId)) return res.status(400).json({ error: "Cliente inválido." });
+    const adminDb = getAdminDb();
+    const clientSnap = await adminDb.doc(`salons/${salonId}/clients/${clientId}`).get();
+    if (!clientSnap.exists) return res.status(404).json({ error: "Cliente não encontrado." });
+
+    const items = (Array.isArray(req.body?.items) ? req.body.items : [req.body]).map(sanitizeMissionInput).filter(Boolean);
+    if (items.length === 0) return res.status(400).json({ error: "Informe ao menos uma missão com título." });
+    if (items.length > 30) return res.status(400).json({ error: "Máximo de 30 missões por vez." });
+
+    const existing = await adminDb.collection(`salons/${salonId}/clientMissions`).where("clientId", "==", clientId).get();
+    let order = existing.size;
+    const now = Date.now();
+    const batch = adminDb.batch();
+    const created: any[] = [];
+    for (const item of items) {
+      const ref = adminDb.collection(`salons/${salonId}/clientMissions`).doc();
+      const doc = {
+        id: ref.id,
+        salonId,
+        clientId,
+        ...item,
+        status: "pending",
+        order: order++,
+        createdBy: user.uid,
+        createdAt: now,
+        updatedAt: now,
+      };
+      batch.set(ref, doc);
+      created.push(doc);
+    }
+    await batch.commit();
+    return res.json({ success: true, data: created });
+  } catch (error: any) {
+    console.error("[ClientPortal missions create]", error);
+    return res.status(500).json({ error: "Erro ao criar missões." });
+  }
+});
+
+/** Agência edita, conclui (missões da agência) ou confirma a conclusão do cliente. */
+clientPortalRoutes.patch("/missions/:id", async (req, res) => {
+  try {
+    const { salonId, user } = await getAuthenticatedUserAndSalon(req);
+    const ref = getAdminDb().doc(`salons/${salonId}/clientMissions/${req.params.id}`);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: "Missão não encontrada." });
+    const body = req.body || {};
+    const now = Date.now();
+    const patch: Record<string, unknown> = { updatedAt: now };
+    if (body.title !== undefined || body.why !== undefined || body.steps !== undefined || body.owner !== undefined || body.dueDate !== undefined || body.severity !== undefined) {
+      const merged = sanitizeMissionInput({ ...snap.data(), ...body });
+      if (!merged) return res.status(400).json({ error: "Título inválido." });
+      Object.assign(patch, { title: merged.title, why: merged.why, steps: merged.steps, owner: merged.owner, dueDate: merged.dueDate, severity: merged.severity });
+    }
+    if (body.status === "done" || body.status === "pending") {
+      patch.status = body.status;
+      patch.doneAt = body.status === "done" ? now : null;
+      patch.doneBy = body.status === "done" ? "agency" : null;
+      if (body.status === "pending") patch.agencyVerified = false;
+    }
+    if (typeof body.agencyVerified === "boolean") {
+      patch.agencyVerified = body.agencyVerified;
+      patch.verifiedAt = body.agencyVerified ? now : null;
+      patch.verifiedBy = body.agencyVerified ? user.uid : null;
+    }
+    if (typeof body.agencyNote === "string") patch.agencyNote = body.agencyNote.trim().slice(0, 500);
+    await ref.update(patch);
+    return res.json({ success: true, data: { ...snap.data(), ...patch } });
+  } catch (error: any) {
+    return res.status(500).json({ error: "Erro ao atualizar missão." });
+  }
+});
+
+clientPortalRoutes.delete("/missions/:id", async (req, res) => {
+  try {
+    const { salonId } = await getAuthenticatedUserAndSalon(req);
+    await getAdminDb().doc(`salons/${salonId}/clientMissions/${req.params.id}`).delete();
+    return res.json({ success: true });
+  } catch (error: any) {
+    return res.status(500).json({ error: "Erro ao excluir missão." });
+  }
+});
+
+/**
+ * Resolve agência + cliente de quem está no portal (link de acesso ou conta logada).
+ * Usado só para o cliente marcar as próprias missões.
+ */
+async function resolvePortalClient(req: any): Promise<{ salonId: string; clientId: string }> {
+  const adminDb = getAdminDb();
+  const token = String(req.body?.token || req.query?.token || "").trim();
+  if (token) {
+    const inv = await adminDb.collection("invites").doc(token).get();
+    const d = inv.data() || {};
+    if (!inv.exists || (d.inviteType !== "client" && d.role !== "client") || d.status === "canceled") {
+      throw Object.assign(new Error("Link de acesso inválido."), { status: 403 });
+    }
+    let clientId = d.clientId ? String(d.clientId) : "";
+    const email = String(d.clientEmail || "").toLowerCase().trim();
+    if (!clientId && email && d.salonId) {
+      const byEmail = await adminDb.collection(`salons/${d.salonId}/clients`).where("email", "==", email).limit(1).get();
+      if (!byEmail.empty) clientId = byEmail.docs[0].id;
+    }
+    if (!d.salonId || !clientId) throw Object.assign(new Error("Link sem cliente vinculado."), { status: 403 });
+    return { salonId: String(d.salonId), clientId };
+  }
+
+  const { user, userData } = await getAuthenticatedUserAndSalon(req, false);
+  const email = String(user.email || "").toLowerCase().trim();
+  let salonId = String(userData?.agencySalonId || "");
+  let clientId = String(userData?.clientId || "");
+  if (!salonId || !clientId) {
+    const p = await adminDb.collection("portal_clients_by_email").doc(email).get();
+    if (p.exists) {
+      salonId = salonId || String(p.data()?.salonId || "");
+      clientId = clientId || String(p.data()?.clientId || "");
+    }
+  }
+  if (salonId && !clientId && email) {
+    const byEmail = await adminDb.collection(`salons/${salonId}/clients`).where("email", "==", email).limit(1).get();
+    if (!byEmail.empty) clientId = byEmail.docs[0].id;
+  }
+  if (!salonId || !clientId) throw Object.assign(new Error("Não encontramos seu cadastro de cliente na agência."), { status: 403 });
+  return { salonId, clientId };
+}
+
+/** Cliente marca/desmarca a própria missão (só missões do cliente ou compartilhadas). */
+clientPortalRoutes.post("/client-missions/:id/status", publicLimiter, async (req, res) => {
+  try {
+    const { salonId, clientId } = await resolvePortalClient(req);
+    const ref = getAdminDb().doc(`salons/${salonId}/clientMissions/${req.params.id}`);
+    const snap = await ref.get();
+    const m = snap.data() || {};
+    if (!snap.exists || m.clientId !== clientId) return res.status(404).json({ error: "Missão não encontrada." });
+    if (m.owner === "agency") return res.status(403).json({ error: "Esta missão é da agência." });
+    const status = req.body?.status === "done" ? "done" : "pending";
+    const now = Date.now();
+    const patch: Record<string, unknown> = {
+      status,
+      doneAt: status === "done" ? now : null,
+      doneBy: status === "done" ? "client" : null,
+      updatedAt: now,
+    };
+    if (status === "pending") patch.agencyVerified = false;
+    if (typeof req.body?.clientNote === "string") patch.clientNote = req.body.clientNote.trim().slice(0, 500);
+    await ref.update(patch);
+    return res.json({ success: true, data: { ...m, ...patch } });
+  } catch (error: any) {
+    return res.status(error?.status || 500).json({ error: error?.message || "Erro ao atualizar missão." });
+  }
+});

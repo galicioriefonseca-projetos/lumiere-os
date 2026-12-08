@@ -1573,3 +1573,25 @@ export interface CrmSettings {
   updatedAt: number;
 }
 
+
+/** Missão do plano de ação compartilhado entre agência e cliente (Portal do Cliente). */
+export interface ClientMission {
+  id: string;
+  salonId: string;
+  clientId: string;
+  title: string;
+  why?: string;
+  steps?: string[];
+  owner: 'client' | 'agency' | 'both';
+  severity?: 'critical' | 'high' | 'medium' | 'low';
+  dueDate?: string | null;
+  status: 'pending' | 'done';
+  doneAt?: number | null;
+  doneBy?: 'client' | 'agency' | null;
+  agencyVerified?: boolean;
+  clientNote?: string;
+  agencyNote?: string;
+  sourceReportId?: string | null;
+  order?: number;
+  createdAt: number;
+}
