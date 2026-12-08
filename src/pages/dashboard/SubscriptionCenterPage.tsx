@@ -1152,7 +1152,31 @@ export default function SubscriptionCenterPage() {
         {tab === 'lumi' && canManage && <LumiCreditsPanel />}
 
         {tab === 'documents' && (
-          <section className="space-y-6"><div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6"><div className="flex items-center gap-3"><FileText className="h-6 w-6 text-[#D4AF37]" /><div><h2 className="text-2xl font-semibold">Notas e documentos</h2><p className="mt-1 text-sm text-zinc-500">Acesse documentos associados às cobranças já emitidas.</p></div></div><div className="mt-6 space-y-3">{payments.filter(p => p.invoiceUrl || p.nfseUrl || p.nfsUrl || p.invoicePdf).length === 0 ? <div className="rounded-2xl border border-dashed border-zinc-800 p-8 text-center text-sm text-zinc-500">Nenhuma nota fiscal ou documento disponível ainda.</div> : payments.filter(p => p.invoiceUrl || p.nfseUrl || p.nfsUrl || p.invoicePdf).map(p => <div key={p.id} className="flex flex-col gap-3 rounded-2xl border border-zinc-800 p-4 sm:flex-row sm:items-center sm:justify-between"><div><p className="font-medium">{p.description || 'Documento fiscal'}</p><p className="text-xs text-zinc-500">{date(p.dueDate || p.createdAt)} · {money(Number(p.value || 0))}</p></div><a href={p.nfseUrl || p.nfsUrl || p.invoicePdf || p.invoiceUrl} target="_blank" rel="noreferrer" className="rounded-xl border border-zinc-700 px-4 py-2 text-sm hover:bg-zinc-900">Abrir documento</a></div>)}</div></div><div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6"><h3 className="font-semibold">Histórico de alterações</h3><div className="mt-4 space-y-3">{history.length === 0 ? <p className="text-sm text-zinc-500">Nenhuma alteração registrada.</p> : history.slice(0, 10).map(h => <div key={h.id} className="flex items-start gap-3 border-b border-zinc-900 pb-3"><Check className="mt-0.5 h-4 w-4 text-emerald-400" /><div><p className="text-sm">{h.description || h.action || 'Alteração de assinatura'}</p><p className="text-xs text-zinc-600">{date(h.timestamp)}</p></div></div>)}</div></div></section>
+          <section className="space-y-6"><div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6"><div className="flex items-center gap-3"><FileText className="h-6 w-6 text-[#D4AF37]" /><div><h2 className="text-2xl font-semibold">Notas fiscais e documentos</h2><p className="mt-1 text-sm text-zinc-500">Notas fiscais (NFS-e) das mensalidades e demais documentos das cobranças.</p></div></div><div className="mt-6 space-y-3">{(() => {
+              const docs = payments.filter((p) => p.nfse?.pdfUrl || p.nfseUrl || p.nfsUrl || p.invoicePdf || (p.nfse?.invoiceId && p.nfse?.status !== 'CANCELED'));
+              if (docs.length === 0) return <div className="rounded-2xl border border-dashed border-zinc-800 p-8 text-center text-sm text-zinc-500">Nenhuma nota fiscal emitida ainda. As notas aparecem aqui assim que forem autorizadas.</div>;
+              return docs.map((p) => {
+                const nfseUrl = p.nfse?.pdfUrl || p.nfseUrl || p.nfsUrl;
+                const st = String(p.nfse?.status || '');
+                const pendingNf = !nfseUrl && p.nfse?.invoiceId && st !== 'ERROR';
+                return (
+                  <div key={p.id} className="flex flex-col gap-3 rounded-2xl border border-zinc-800 p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p className="font-medium">
+                        {nfseUrl ? `NFS-e${p.nfse?.number ? ` nº ${p.nfse.number}` : ''}` : pendingNf ? 'NFS-e em emissão' : 'Documento da cobrança'}
+                      </p>
+                      <p className="text-xs text-zinc-500">{p.description || 'Mensalidade'} · {date(p.dueDate || p.createdAt)} · {money(Number(p.value || 0))}</p>
+                      {st === 'ERROR' && <p className="mt-1 text-xs text-red-400">Houve um problema na emissão desta nota. Nossa equipe já foi avisada.</p>}
+                    </div>
+                    <div className="flex gap-2">
+                      {nfseUrl && <a href={nfseUrl} target="_blank" rel="noreferrer" className="rounded-xl bg-[#D4AF37] px-4 py-2 text-sm font-semibold text-black hover:bg-[#c49f2c]">Baixar nota (PDF)</a>}
+                      {p.nfse?.xmlUrl && <a href={p.nfse.xmlUrl} target="_blank" rel="noreferrer" className="rounded-xl border border-zinc-700 px-4 py-2 text-sm hover:bg-zinc-900">XML</a>}
+                      {!nfseUrl && p.invoicePdf && <a href={p.invoicePdf} target="_blank" rel="noreferrer" className="rounded-xl border border-zinc-700 px-4 py-2 text-sm hover:bg-zinc-900">Abrir documento</a>}
+                    </div>
+                  </div>
+                );
+              });
+            })()}</div></div><div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6"><h3 className="font-semibold">Histórico de alterações</h3><div className="mt-4 space-y-3">{history.length === 0 ? <p className="text-sm text-zinc-500">Nenhuma alteração registrada.</p> : history.slice(0, 10).map(h => <div key={h.id} className="flex items-start gap-3 border-b border-zinc-900 pb-3"><Check className="mt-0.5 h-4 w-4 text-emerald-400" /><div><p className="text-sm">{h.description || h.action || 'Alteração de assinatura'}</p><p className="text-xs text-zinc-600">{date(h.timestamp)}</p></div></div>)}</div></div></section>
         )}
 
         <footer className="flex flex-col gap-3 rounded-2xl border border-zinc-800 bg-zinc-950/60 p-5 text-xs text-zinc-500 sm:flex-row sm:items-center sm:justify-between"><span>As alterações de assinatura são sincronizadas com o gateway antes de atualizar a conta.</span><button onClick={() => setShowCancelHint(v => !v)} className="text-zinc-400 hover:text-white">Precisa cancelar?</button></footer>

@@ -159,6 +159,10 @@ export default async function manualConfirmHandler(req: VercelRequest, res: Verc
       createdAt: nowTimestamp
     });
 
+    // NFS-e automática da mensalidade (se ligada no Painel Master).
+    const { autoIssueInvoice } = await import('../../billing/subscriptionInvoices.js');
+    await autoIssueInvoice(salonId, targetPaymentId);
+
     console.log(`[Manual Billing] Pagamento manual confirmado com sucesso para o salão ${salonData.name} (${salonId}). Próximo vencimento: ${nextDueDateStr}`);
 
     return res.status(200).json({

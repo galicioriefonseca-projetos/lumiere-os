@@ -4,6 +4,7 @@ import { getAdminDb } from '../../shared/firebaseAdmin.js';
 import { billingService } from '../../billing/BillingService.js';
 import { sendCompanySetupEmail } from '../../shared/email.js';
 import { env } from '../../config/env.js';
+import { handleInvoiceEvent } from '../../billing/subscriptionInvoices.js';
 import { handleCreditPurchaseEvent, handlePersonalPurchaseEvent, isCreditPurchaseReference, isPersonalPurchaseReference } from '../../lumi/creditPurchase.js';
 
 export default async function asaasWebhookHandler(req: VercelRequest, res: VercelResponse) {
@@ -71,6 +72,13 @@ export default async function asaasWebhookHandler(req: VercelRequest, res: Verce
       ''
     );
     const checkoutId = String(body.checkout?.id || '');
+
+    // Notas fiscais (NFS-e) das mensalidades.
+    if (String(event).startsWith('INVOICE_')) {
+      const outcome = await handleInvoiceEvent(String(event), body.invoice || {});
+      console.log(`[Asaas Webhook] NFS-e: ${event} -> ${outcome}`);
+      return res.status(200).json({ received: true, nfse: outcome });
+    }
 
     // Compras de créditos da Lumi IA são cobranças avulsas, fora do fluxo de assinatura.
     if (isCreditPurchaseReference(externalReference)) {

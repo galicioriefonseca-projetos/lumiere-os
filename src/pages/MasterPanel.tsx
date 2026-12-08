@@ -14,6 +14,7 @@ import { Link } from 'react-router-dom';
 import { APP_INFO } from '../config/appInfo';
 import DemoControlCard from '../components/admin/DemoControlCard';
 import MasterLumiCreditsTab from '../components/admin/MasterLumiCreditsTab';
+import MasterNfseCard from '../components/admin/MasterNfseCard';
 import { formatDateBR } from '@/lib/utils';
 import { DeviceCategory, resolvePresenceState } from '@/lib/devicePresence';
 import { DeviceCategoryIcon, PresenceSummaryInline } from '@/components/DevicePresenceIndicator';
@@ -1268,6 +1269,8 @@ export default function MasterPanel() {
            </CardContent>
         </Card>
         )}
+
+        {activeTab === 'asaas' && <MasterNfseCard salons={salons} />}
 
         {activeTab === 'asaas' && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
