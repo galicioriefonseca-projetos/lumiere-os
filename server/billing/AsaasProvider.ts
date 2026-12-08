@@ -115,6 +115,21 @@ export class AsaasProvider implements BillingProvider {
     return this.request(mode, apiKey, '/checkouts', 'POST', payload, silentOnError);
   }
 
+  /**
+   * Cobrança avulsa. billingType UNDEFINED deixa o cliente escolher Pix, boleto ou cartão na fatura do Asaas.
+   */
+  async createPayment(
+    mode: 'sandbox' | 'production',
+    apiKey: string,
+    data: { customer: string; value: number; dueDate: string; description: string; externalReference: string }
+  ): Promise<{ id: string; invoiceUrl?: string; status?: string; value?: number }> {
+    return this.request(mode, apiKey, '/payments', 'POST', { billingType: 'UNDEFINED', ...data });
+  }
+
+  async getPayment(mode: 'sandbox' | 'production', apiKey: string, id: string): Promise<any> {
+    return this.request(mode, apiKey, `/payments/${encodeURIComponent(id)}`);
+  }
+
   async getCheckout(mode: 'sandbox' | 'production', apiKey: string, id: string): Promise<any> {
     return this.request(mode, apiKey, `/checkouts/${encodeURIComponent(id)}`);
   }

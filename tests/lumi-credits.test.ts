@@ -75,3 +75,22 @@ describe("extractJson", () => {
     expect(() => extractJson("sem json aqui")).toThrow();
   });
 });
+
+describe("credit purchase reference", async () => {
+  const { buildPurchaseReference, parsePurchaseReference, isCreditPurchaseReference } = await import(
+    "../server/lumi/creditPurchase"
+  );
+
+  it("round-trips salon and purchase ids", () => {
+    const ref = buildPurchaseReference("salon_ABC-1", "p9XyZ");
+    expect(isCreditPurchaseReference(ref)).toBe(true);
+    expect(parsePurchaseReference(ref)).toEqual({ salonId: "salon_ABC-1", purchaseId: "p9XyZ" });
+  });
+
+  it("rejects other or malformed references", () => {
+    expect(isCreditPurchaseReference("salon_ABC")).toBe(false);
+    expect(parsePurchaseReference("manual-migration:salon_ABC")).toBeNull();
+    expect(parsePurchaseReference("lumicredits:salon/../x:p1")).toBeNull();
+    expect(parsePurchaseReference("lumicredits:salon_ABC")).toBeNull();
+  });
+});

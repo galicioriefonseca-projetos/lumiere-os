@@ -24,12 +24,14 @@ import {
   setMonthlyLimit,
   type MonthlyUsage,
 } from "../lumi/creditWallet.js";
+import { PurchaseError, createCreditPurchase, listPendingPurchases } from "../lumi/creditPurchase.js";
 import { LUMI_WALLET_ROLES, LumiAccessError, requirePlatformAdmin, resolveLumiCaller } from "../lumi/lumiAccess.js";
 
 /**
  * Carteira de créditos da Lumi IA.
  *  GET  /api/lumi/wallet                -> saldo, preços, consumo do mês, projeção, estimativa WhatsApp
  *  PUT  /api/lumi/wallet/limit          -> limite mensal de créditos do salão
+ *  POST /api/lumi/purchase              -> gera a fatura do Asaas para um pacote (dono/admin)
  *  GET  /api/lumi/admin/config          -> regras comerciais (Master)
  *  PUT  /api/lumi/admin/config          -> salva regras; recusa preço abaixo do custo (Master)
  *  GET  /api/lumi/admin/wallet/:salonId -> carteira de um salão (Master)
@@ -82,12 +84,13 @@ router.get("/wallet", adminLimiter, async (req: Request, res: Response) => {
   try {
     const caller = await resolveLumiCaller(req, LUMI_WALLET_ROLES, req.query.salonId);
     const month = monthKey();
-    const [wallet, ledger, config, current, previous] = await Promise.all([
+    const [wallet, ledger, config, current, previous, pendingPurchases] = await Promise.all([
       getWallet(caller.salonId),
       listLedger(caller.salonId, 30),
       getLumiCreditConfig(),
       getMonthlyUsage(caller.salonId, month),
       getMonthlyUsage(caller.salonId, previousMonth(month)),
+      listPendingPurchases(caller.salonId).catch(() => []),
     ]);
     const { day, daysInMonth } = monthProgress(month);
     const projectedCredits = day > 0 ? Math.round((current.totalCredits / day) * daysInMonth) : current.totalCredits;
@@ -99,6 +102,7 @@ router.get("/wallet", adminLimiter, async (req: Request, res: Response) => {
       ledger,
       enabled: config.enabled && isClaudeConfigured(),
       packs: config.packs.filter((p) => p.active),
+      pendingPurchases,
       /** Valor de referência de 1 crédito (pacote mais vantajoso), para estimativas em R$. */
       creditValueBrl: Number(avgCreditBrl.toFixed(4)),
       actions: LUMI_FEATURES.map((f) => ({
@@ -119,6 +123,20 @@ router.get("/wallet", adminLimiter, async (req: Request, res: Response) => {
       },
     });
   } catch (err) {
+    return handleError(res, err);
+  }
+});
+
+const purchaseSchema = z.object({ packId: z.string().regex(/^[a-z0-9_-]{2,40}$/) });
+
+router.post("/purchase", adminLimiter, async (req: Request, res: Response) => {
+  try {
+    const caller = await resolveLumiCaller(req, new Set(["owner", "admin"]), req.body?.salonId);
+    const { packId } = purchaseSchema.parse(req.body);
+    const result = await createCreditPurchase(caller.salonId, caller.salonData, caller.uid, packId);
+    return res.json(result);
+  } catch (err) {
+    if (err instanceof PurchaseError) return res.status(err.status).json({ error: err.message });
     return handleError(res, err);
   }
 });

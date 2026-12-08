@@ -4,6 +4,7 @@ import { getAdminDb } from '../../shared/firebaseAdmin.js';
 import { billingService } from '../../billing/BillingService.js';
 import { sendCompanySetupEmail } from '../../shared/email.js';
 import { env } from '../../config/env.js';
+import { handleCreditPurchaseEvent, isCreditPurchaseReference } from '../../lumi/creditPurchase.js';
 
 export default async function asaasWebhookHandler(req: VercelRequest, res: VercelResponse) {
   if (req.method && req.method !== 'POST') {
@@ -70,6 +71,13 @@ export default async function asaasWebhookHandler(req: VercelRequest, res: Verce
       ''
     );
     const checkoutId = String(body.checkout?.id || '');
+
+    // Compras de créditos da Lumi IA são cobranças avulsas, fora do fluxo de assinatura.
+    if (isCreditPurchaseReference(externalReference)) {
+      const outcome = await handleCreditPurchaseEvent(String(event), body.payment || {});
+      console.log(`[Asaas Webhook] Créditos Lumi: ${event} -> ${outcome}`);
+      return res.status(200).json({ received: true, lumiCredits: outcome });
+    }
 
     // Checkout de migração usa externalReference=manual-migration:{salonId}.
     if (customerId && externalReference.startsWith('manual-migration:')) {

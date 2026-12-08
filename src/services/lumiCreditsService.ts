@@ -66,6 +66,7 @@ export interface LumiWalletResponse {
   ledger: LumiLedgerEntry[];
   enabled: boolean;
   packs: LumiCreditPack[];
+  pendingPurchases: Array<{ id: string; credits: number; priceBrl: number; invoiceUrl: string; createdAt: number }>;
   creditValueBrl: number;
   actions: LumiActionPrice[];
   usage: {
@@ -126,6 +127,13 @@ export function describeLedgerEntry(e: LumiLedgerEntry): string {
 
 export function getLumiWallet() {
   return authedFetch<LumiWalletResponse>('/api/lumi/wallet');
+}
+
+export function purchaseLumiCredits(packId: string) {
+  return authedFetch<{ purchaseId: string; invoiceUrl: string; reused: boolean }>('/api/lumi/purchase', {
+    method: 'POST',
+    body: JSON.stringify({ packId }),
+  });
 }
 
 export function setLumiMonthlyLimit(monthlyLimitCredits: number) {

@@ -14,6 +14,7 @@ import {
 import {
   describeLedgerEntry,
   getLumiWallet,
+  purchaseLumiCredits,
   setLumiMonthlyLimit,
   type LumiWalletResponse,
 } from '@/services/lumiCreditsService';
@@ -37,6 +38,29 @@ export function LumiCreditsPanel() {
   const [simWhatsApp, setSimWhatsApp] = useState('');
   const [limitInput, setLimitInput] = useState('');
   const [savingLimit, setSavingLimit] = useState(false);
+  const [buyingPack, setBuyingPack] = useState<string | null>(null);
+
+  const buyPack = async (packId: string) => {
+    // Abre a aba antes do await para o navegador não bloquear como pop-up.
+    const tab = window.open('', '_blank');
+    setBuyingPack(packId);
+    try {
+      const { invoiceUrl, reused } = await purchaseLumiCredits(packId);
+      if (tab) tab.location.href = invoiceUrl;
+      else window.location.href = invoiceUrl;
+      toast.success(
+        reused
+          ? 'Abrimos a fatura que você já tinha gerado para este pacote.'
+          : 'Fatura gerada. Pague por Pix, boleto ou cartão; os créditos entram assim que o pagamento for confirmado.'
+      );
+      await load();
+    } catch (err) {
+      tab?.close();
+      toast.error(err instanceof Error ? err.message : 'Não foi possível gerar a fatura.');
+    } finally {
+      setBuyingPack(null);
+    }
+  };
 
   const load = async () => {
     setLoading(true);
@@ -312,18 +336,37 @@ export function LumiCreditsPanel() {
               <p className="text-xs text-zinc-500">créditos · {money(p.priceBrl / p.credits)} cada</p>
               <p className="mt-3 text-sm font-semibold text-[#D4AF37]">{money(p.priceBrl)}</p>
               <button
-                disabled
-                className="mt-3 w-full cursor-not-allowed rounded-xl border border-zinc-800 px-3 py-2 text-xs text-zinc-500"
-                title="A compra online será liberada em breve"
+                onClick={() => void buyPack(p.id)}
+                disabled={buyingPack !== null}
+                className="mt-3 w-full rounded-xl bg-[#D4AF37] px-3 py-2 text-xs font-bold text-black transition hover:bg-[#c49f2c] disabled:opacity-50"
               >
-                Em breve
+                {buyingPack === p.id ? 'Gerando fatura...' : 'Comprar'}
               </button>
             </div>
           ))}
         </div>
+        {data.pendingPurchases.length > 0 && (
+          <div className="mt-4 space-y-2">
+            <p className="text-xs font-semibold text-zinc-400">Aguardando pagamento</p>
+            {data.pendingPurchases.map((p) => (
+              <div
+                key={p.id}
+                className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs"
+              >
+                <span>
+                  {p.credits} créditos · {money(p.priceBrl)} · {dateTime(p.createdAt)}
+                </span>
+                <a href={p.invoiceUrl} target="_blank" rel="noreferrer" className="shrink-0 text-[#D4AF37] underline">
+                  Abrir fatura
+                </a>
+              </div>
+            ))}
+          </div>
+        )}
         <p className="mt-3 text-[11px] text-zinc-600">
-          A compra por Pix ou cartão entra em breve e será lançada automaticamente como despesa no Financeiro.
-          Enquanto isso, fale com o suporte para recarregar.
+          Pagamento por Pix, boleto ou cartão. Os créditos entram assim que o pagamento é confirmado (Pix e cartão em
+          instantes; boleto em até 3 dias úteis), e a compra é lançada como despesa no Financeiro na categoria
+          "Tecnologia — Lumi IA".
         </p>
       </div>
 
