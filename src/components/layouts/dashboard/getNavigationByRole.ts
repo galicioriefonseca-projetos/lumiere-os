@@ -42,12 +42,10 @@ export const getNavigationByRole = (role: string | undefined, salonData?: any, u
   const cfg = SEGMENTS[segment] || SEGMENTS.beauty;
   const lex = cfg.lexicon;
 
-  const salonNameCandidate = String(salonData?.name || '').toLowerCase();
   // Conta de agência: segmento/tipo do salão, módulo de portal habilitado ou admin da plataforma
   const isAgencyAccount = 
     role === 'platform_admin' ||
     salonData?.enabledModules?.clientPortal === true ||
-    salonNameCandidate.includes('essenza') ||
     segment === 'agency' || 
     salonData?.segment === 'agency' || 
     salonData?.businessType === 'agency';
