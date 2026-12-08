@@ -1,5 +1,40 @@
 import { BookUser, Calendar as CalendarIcon, HelpCircle, Mail, Sparkles } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { useAuth } from '@/contexts/AuthContext';
+import { getWhatsAppSettings } from '@/services/appointmentsService';
+
+const WHATSAPP_STATUS_ROLES = new Set(['owner', 'admin', 'manager']);
+
+/**
+ * Mostra "WhatsApp conectado" somente quando a integração oficial está realmente
+ * ativa no salão (ativada + token legível no servidor). Antes o selo era fixo e
+ * aparecia para todos os salões, mesmo sem nenhuma integração.
+ */
+function useWhatsAppConnected(): boolean {
+  const { userData } = useAuth();
+  const salonId = userData?.salonId;
+  const role = String(userData?.role || '');
+  const [connected, setConnected] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setConnected(false);
+    if (!salonId || !WHATSAPP_STATUS_ROLES.has(role)) return;
+    getWhatsAppSettings(salonId)
+      .then((s) => {
+        if (!cancelled) setConnected(Boolean(s.enabled && s.hasAccessToken && !s.tokenUnreadable));
+      })
+      .catch(() => {
+        if (!cancelled) setConnected(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [salonId, role]);
+
+  return connected;
+}
 
 interface DashboardQuickActionsProps {
   onOpenGuide: () => void;
@@ -16,13 +51,17 @@ export function DashboardQuickActions({
   onOpenGoogleCalendar,
   onOpenGoogleContacts,
 }: DashboardQuickActionsProps) {
+  const whatsappConnected = useWhatsAppConnected();
+
   return (
     <div className="flex items-center gap-1.5 sm:gap-2">
-      {/* WhatsApp Integration Status badge */}
+      {/* WhatsApp Integration Status badge — só aparece com a integração oficial ativa */}
+      {whatsappConnected && (
       <div className="hidden lg:flex items-center gap-1.5 px-3 py-1 bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 font-sans text-[11px] font-bold rounded-xl h-8.5 shrink-0 select-none">
         <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
         WhatsApp Conectado
       </div>
+      )}
 
       {/* Google Calendar Quick Access Button */}
       {onOpenGoogleCalendar && (
