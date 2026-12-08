@@ -134,11 +134,15 @@ export function LumiAiMarketingPanel({
         messageTemplate: res.template,
         config: { ...drawerCampaign.config, customTemplateEnabled: true },
       });
-      toast.success(
-        res.isAiGenerated
-          ? 'Texto criado pela Lumi IA (Gemini).'
-          : 'Sugestão otimizada aplicada ao template.'
-      );
+      if (res.notice) {
+        toast.warning(res.notice);
+      } else {
+        toast.success(
+          res.isAiGenerated
+            ? `Texto criado pela Lumi IA${typeof res.creditsCharged === 'number' ? ` (${res.creditsCharged} crédito(s))` : ''}.`
+            : 'Sugestão otimizada aplicada ao template.'
+        );
+      }
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Erro ao gerar texto com a Lumi IA.');
     } finally {

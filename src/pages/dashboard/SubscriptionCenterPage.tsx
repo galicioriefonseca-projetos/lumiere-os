@@ -5,6 +5,7 @@ import { auth, db } from '@/lib/firebase';
 import { OperationType, reportFirestoreListenerError } from '@/lib/firestoreError';
 import { collection, onSnapshot, query } from 'firebase/firestore';
 import { usePlans } from '../../hooks/usePlans';
+import { LumiCreditsPanel } from '@/components/billing/LumiCreditsPanel';
 import { planCatalog } from '../../config/planPricing';
 import { isRealProviderSubscription } from '../../lib/billing';
 import { toast } from 'sonner';
@@ -42,7 +43,7 @@ function parseDateToTimestamp(val: any): number {
 }
 
 type BillingCycle = 'MONTHLY' | 'SEMIANNUALLY' | 'YEARLY';
-type Tab = 'overview' | 'plan' | 'payment' | 'charges' | 'documents';
+type Tab = 'overview' | 'plan' | 'payment' | 'charges' | 'documents' | 'lumi';
 
 const CYCLE_META: Record<BillingCycle, { label: string; short: string; discount: number }> = {
   MONTHLY: { label: 'Mensal', short: 'por mês', discount: 0 },
@@ -403,6 +404,7 @@ export default function SubscriptionCenterPage() {
     { id: 'payment', label: 'Pagamento', icon: <CreditCard className="h-4 w-4" /> },
     { id: 'charges', label: 'Cobranças', icon: <WalletCards className="h-4 w-4" /> },
     { id: 'documents', label: 'Documentos', icon: <FileText className="h-4 w-4" /> },
+    ...(canManage ? [{ id: 'lumi' as Tab, label: 'Créditos Lumi IA', icon: <Sparkles className="h-4 w-4" /> }] : []),
   ];
 
   if (!salonData || plansLoading) return <div className="min-h-screen flex items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-[#D4AF37]" /></div>;
@@ -1118,6 +1120,8 @@ export default function SubscriptionCenterPage() {
             </div>
           </section>
         )}
+
+        {tab === 'lumi' && canManage && <LumiCreditsPanel />}
 
         {tab === 'documents' && (
           <section className="space-y-6"><div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6"><div className="flex items-center gap-3"><FileText className="h-6 w-6 text-[#D4AF37]" /><div><h2 className="text-2xl font-semibold">Notas e documentos</h2><p className="mt-1 text-sm text-zinc-500">Acesse documentos associados às cobranças já emitidas.</p></div></div><div className="mt-6 space-y-3">{payments.filter(p => p.invoiceUrl || p.nfseUrl || p.nfsUrl || p.invoicePdf).length === 0 ? <div className="rounded-2xl border border-dashed border-zinc-800 p-8 text-center text-sm text-zinc-500">Nenhuma nota fiscal ou documento disponível ainda.</div> : payments.filter(p => p.invoiceUrl || p.nfseUrl || p.nfsUrl || p.invoicePdf).map(p => <div key={p.id} className="flex flex-col gap-3 rounded-2xl border border-zinc-800 p-4 sm:flex-row sm:items-center sm:justify-between"><div><p className="font-medium">{p.description || 'Documento fiscal'}</p><p className="text-xs text-zinc-500">{date(p.dueDate || p.createdAt)} · {money(Number(p.value || 0))}</p></div><a href={p.nfseUrl || p.nfsUrl || p.invoicePdf || p.invoiceUrl} target="_blank" rel="noreferrer" className="rounded-xl border border-zinc-700 px-4 py-2 text-sm hover:bg-zinc-900">Abrir documento</a></div>)}</div></div><div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6"><h3 className="font-semibold">Histórico de alterações</h3><div className="mt-4 space-y-3">{history.length === 0 ? <p className="text-sm text-zinc-500">Nenhuma alteração registrada.</p> : history.slice(0, 10).map(h => <div key={h.id} className="flex items-start gap-3 border-b border-zinc-900 pb-3"><Check className="mt-0.5 h-4 w-4 text-emerald-400" /><div><p className="text-sm">{h.description || h.action || 'Alteração de assinatura'}</p><p className="text-xs text-zinc-600">{date(h.timestamp)}</p></div></div>)}</div></div></section>

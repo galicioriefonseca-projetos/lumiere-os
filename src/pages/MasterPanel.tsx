@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input';
 import { Link } from 'react-router-dom';
 import { APP_INFO } from '../config/appInfo';
 import DemoControlCard from '../components/admin/DemoControlCard';
+import MasterLumiCreditsTab from '../components/admin/MasterLumiCreditsTab';
 import { formatDateBR } from '@/lib/utils';
 import { DeviceCategory, resolvePresenceState } from '@/lib/devicePresence';
 import { DeviceCategoryIcon, PresenceSummaryInline } from '@/components/DevicePresenceIndicator';
@@ -46,7 +47,7 @@ export default function MasterPanel() {
   });
   const [submittingPaymentSetup, setSubmittingPaymentSetup] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<'salons' | 'presence' | 'bugs' | 'asaas' | 'demo'>('salons');
+  const [activeTab, setActiveTab] = useState<'salons' | 'presence' | 'bugs' | 'asaas' | 'demo' | 'lumi'>('salons');
   const [platformUsers, setPlatformUsers] = useState<User[]>([]);
   const [presenceTick, setPresenceTick] = useState(() => Date.now());
   const [presenceFilter, setPresenceFilter] = useState<'all' | 'online' | DeviceCategory>('all');
@@ -822,7 +823,19 @@ export default function MasterPanel() {
           >
             Integração Asaas
           </button>
+          <button
+            onClick={() => setActiveTab('lumi')}
+            className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-all relative whitespace-nowrap ${
+              activeTab === 'lumi'
+                ? 'border-destructive text-destructive font-semibold'
+                : 'border-transparent text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            Créditos Lumi IA
+          </button>
         </div>
+
+        {activeTab === 'lumi' && <MasterLumiCreditsTab salons={salons} />}
 
         {activeTab === 'demo' && (
           <DemoControlCard salonId={salons.find((salon) => /lumiere\s*beauty/i.test(salon.name || ''))?.id} />

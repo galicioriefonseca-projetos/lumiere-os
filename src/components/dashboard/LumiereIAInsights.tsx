@@ -56,6 +56,10 @@ interface LumiereDailyInsightData {
   isAiGenerated: boolean;
   engine: string;
   generatedAt: string;
+  /** Aviso do servidor (ex.: sem créditos, IA indisponível). */
+  notice?: string;
+  creditsCharged?: number;
+  creditsBalance?: number;
 }
 
 interface LumiereIAInsightsProps {
@@ -309,10 +313,35 @@ export function LumiereIAInsights({
             className="rounded-lg border-[#E5E2DC] bg-white hover:bg-[#FAF9F7] text-[#171717] text-xs h-10 px-3.5 font-medium gap-1.5"
           >
             <RefreshCw className={cn('w-3.5 h-3.5 text-[#8A6D36]', refreshing && 'animate-spin')} />
-            {refreshing ? 'Atualizando...' : 'Atualizar'}
+            {refreshing ? 'Analisando...' : insights.isAiGenerated ? 'Nova análise com IA' : 'Analisar com IA'}
           </Button>
         </div>
       </div>
+
+      {(
+        <div
+          className={cn(
+            'rounded-lg border px-3.5 py-2.5 text-xs leading-relaxed',
+            insights.notice
+              ? 'border-amber-200 bg-amber-50 text-amber-900'
+              : 'border-[#E5E2DC] bg-[#FAF9F7] text-[#6B6B6B]'
+          )}
+        >
+          {insights.notice
+            ? insights.notice
+            : insights.isAiGenerated
+              ? `Análise gerada pela Lumi IA${
+                  typeof insights.creditsCharged === 'number'
+                    ? ` · ${insights.creditsCharged} crédito(s) usado(s)`
+                    : ''
+                }${
+                  typeof insights.creditsBalance === 'number'
+                    ? ` · saldo: ${insights.creditsBalance}`
+                    : ''
+                }.`
+              : 'Análise básica gratuita. "Analisar com IA" usa créditos da carteira da Lumi.'}
+        </div>
+      )}
 
       {/* Executive Summary & Strategic Tip */}
       <div className="rounded-lg border border-[#E5E2DC] bg-[#FAF9F7] p-4 space-y-3">

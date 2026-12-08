@@ -177,7 +177,7 @@ export function PrivacyPolicyPage() {
                   'Vercel: hospedagem do sistema.',
                   'Asaas: emissão e processamento de cobranças.',
                   'Meta (WhatsApp Business Platform): envio e recebimento de mensagens, quando o estabelecimento conecta seu número.',
-                  'Provedores de inteligência artificial (atualmente Google Gemini): processamento das solicitações feitas ao assistente Lumi.',
+                  'Provedores de inteligência artificial (atualmente Anthropic, modelos Claude): processamento das solicitações feitas ao assistente Lumi.',
                   'Resend: envio de e-mails transacionais.',
                   'Sentry: registro de erros técnicos.',
                   'Autoridades públicas, quando exigido por lei ou ordem judicial.',

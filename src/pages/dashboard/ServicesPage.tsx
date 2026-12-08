@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useAuth } from "../../contexts/AuthContext";
-import { db } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
 import { OperationType, reportFirestoreListenerError } from "@/lib/firestoreError";
 import {
   collection,
@@ -696,15 +696,21 @@ export default function ServicesPage() {
           return;
         }
         try {
+          const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+          if (!idToken) throw new Error("Sessão expirada. Faça login novamente.");
           const res = await fetch("/api/parse-catalog-pdf", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${idToken}` },
             body: JSON.stringify({
               pdfBase64: result,
               salonName: salonData?.name || "Lumiere Salon",
             }),
           });
-          const data = (await res.json()) as { items?: PdfParsedItem[]; error?: string };
+          const data = (await res.json().catch(() => ({}))) as {
+            items?: PdfParsedItem[];
+            error?: string;
+            creditsCharged?: number;
+          };
           if (!res.ok) throw new Error(data?.error || "Erro ao processar PDF.");
 
           if (data.items && Array.isArray(data.items)) {
@@ -714,7 +720,11 @@ export default function ServicesPage() {
               selectedMap[idx] = true;
             });
             setSelectedPdfKeys(selectedMap);
-            toast.success(`Identificados ${data.items.length} itens do catálogo em PDF.`);
+            toast.success(
+              `Identificados ${data.items.length} itens do catálogo em PDF${
+                typeof data.creditsCharged === "number" ? ` (${data.creditsCharged} crédito(s) da Lumi)` : ""
+              }.`
+            );
           } else {
             toast.error("Formato inválido de catálogo.");
           }
