@@ -209,44 +209,54 @@ export default function SubscriptionCenterPage() {
     void load();
   }, [hasRealSubscription, salonData?.id, salonData?.billing?.subscriptionId]);
 
-  const isEssenza = /essenza/i.test(String(salonData?.name || ''));
-  
-  // No Essenza, a data de vencimento é sempre dia 02 de cada mês
-  const resolveEssenzaDueDate = () => {
+  const billingInfo = (salonData?.billing || {}) as Record<string, any>;
+  // Cortesia por cupom (ex.: ANGULARGF): não há mensalidade a pagar até o fim da cortesia.
+  const isCourtesy =
+    String(billingInfo.provider || (salonData as any)?.billingProvider || '').toLowerCase() === 'coupon';
+  const courtesyCode = String(billingInfo.couponCode || (salonData as any)?.couponUsed || '');
+  // Dia fixo de vencimento vem do cadastro de cobrança do salão (nada de regra por nome de salão).
+  const fixedDueDay = Number(billingInfo.fixedDueDay || 0);
+  const hasFixedDueDay = !isCourtesy && fixedDueDay >= 1 && fixedDueDay <= 28;
+  const dueDayLabel = String(fixedDueDay).padStart(2, '0');
+
+  const isPaidStatus = (st: unknown) =>
+    ['PAID', 'CONFIRMED', 'RECEIVED', 'PAGO', 'RECEIVED_IN_CASH'].includes(String(st || '').toUpperCase());
+  const monthOf = (p: any) => String(p?.dueDate || '').slice(0, 7);
+
+  const resolveFixedDueDate = () => {
     const today = new Date();
-    const candidate = new Date(today);
-    candidate.setHours(0, 0, 0, 0);
-    candidate.setDate(2);
-
+    const candidate = new Date(today.getFullYear(), today.getMonth(), fixedDueDay || 1);
     const currentMonthPrefix = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
-    const hasCurrentMonthPaid = payments.some(p => {
-      const pDate = String(p.dueDate || '');
-      const isCurrentMonth = pDate.startsWith(currentMonthPrefix);
-      const isPaid = ['PAID', 'CONFIRMED', 'RECEIVED', 'PAGO'].includes(String(p.status || '').toUpperCase());
-      return isCurrentMonth && isPaid;
-    });
-
-    // Se já passou do dia 2 e a cobrança deste mês já foi quitada, a próxima é dia 02 do mês subsequente
-    if (today.getDate() > 2 && hasCurrentMonthPaid) {
-      candidate.setMonth(candidate.getMonth() + 1);
-    }
-    const year = candidate.getFullYear();
-    const month = String(candidate.getMonth() + 1).padStart(2, '0');
-    return `${year}-${month}-02`;
+    const hasCurrentMonthPaid = payments.some((p) => monthOf(p) === currentMonthPrefix && isPaidStatus(p.status));
+    if (today.getDate() > (fixedDueDay || 1) && hasCurrentMonthPaid) candidate.setMonth(candidate.getMonth() + 1);
+    return `${candidate.getFullYear()}-${String(candidate.getMonth() + 1).padStart(2, '0')}-${dueDayLabel}`;
   };
 
-  const nextDueDate = isEssenza
-    ? resolveEssenzaDueDate()
-    : (realSub?.nextDueDate || salonData?.billing?.nextDueDate || resolveEssenzaDueDate());
+  const nextDueDate = isCourtesy
+    ? String(billingInfo.nextDueDate || '')
+    : hasFixedDueDay
+      ? resolveFixedDueDate()
+      : (realSub?.nextDueDate || billingInfo.nextDueDate || '');
   const status = String(realSub?.status || salonData?.billing?.status || salonData?.subscriptionStatus || '').toUpperCase();
-  const statusLabel = status === 'ACTIVE' ? 'Ativa' : status === 'OVERDUE' ? 'Em atraso' : status === 'PENDING_PAYMENT' || status === 'PENDING' ? 'Pagamento pendente' : status === 'CANCELLED' ? 'Cancelada' : 'Em configuração';
-  const pendingPayment = payments.find(p => ['PENDING', 'OVERDUE'].includes(String(p.status || '').toUpperCase()));
+  const statusLabel = isCourtesy
+    ? 'Cortesia ativa'
+    : status === 'ACTIVE' ? 'Ativa' : status === 'OVERDUE' ? 'Em atraso' : status === 'PENDING_PAYMENT' || status === 'PENDING' ? 'Pagamento pendente' : status === 'CANCELLED' ? 'Cancelada' : 'Em configuração';
+  // Cobrança pendente só conta se o mês dela ainda não foi pago por outro meio (ex.: Pix manual)
+  // e se o salão não está em cortesia.
+  const paidMonths = new Set(payments.filter((p) => isPaidStatus(p.status)).map(monthOf).filter(Boolean));
+  const pendingPayment = isCourtesy
+    ? undefined
+    : payments.find(
+        (p) => ['PENDING', 'OVERDUE'].includes(String(p.status || '').toUpperCase()) && !paidMonths.has(monthOf(p))
+      );
+  const isSupersededPending = (p: any) =>
+    ['PENDING', 'OVERDUE'].includes(String(p.status || '').toUpperCase()) && (isCourtesy || paidMonths.has(monthOf(p)));
 
   const availablePlans = useMemo(() => plans.filter((p: any) => p.active !== false && !p.legacy && !p.customPricing && Number(p.price || 0) > 0), [plans]);
 
   const chosenPlanId = selectedPlanForCheckout || currentPlanId;
   const chosenPlanObj = plans.find((p: any) => p.id === chosenPlanId) || currentPlan || planCatalog.plans.find((p: any) => p.id === chosenPlanId);
-  const chosenPlanMonthlyBase = Number((chosenPlanObj as any)?.price ?? (chosenPlanObj as any)?.monthlyPrice ?? (isEssenza ? 397 : 0));
+  const chosenPlanMonthlyBase = Number((chosenPlanObj as any)?.price ?? (chosenPlanObj as any)?.monthlyPrice ?? 0);
   const chosenPlanMonthlyEq = cycleMonthlyEquivalent(chosenPlanMonthlyBase, cycle);
   const chosenPlanCycleTotal = cyclePrice(chosenPlanMonthlyBase, cycle);
 
@@ -427,7 +437,7 @@ export default function SubscriptionCenterPage() {
           <div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-2xl border border-zinc-800 bg-black/30 p-4">
               <p className="text-xs text-zinc-500">Plano atual</p>
-              <p className="mt-1 text-lg font-semibold">{(currentPlan as any)?.name || (isEssenza ? 'Gestão' : currentPlanId)}</p>
+              <p className="mt-1 text-lg font-semibold">{(currentPlan as any)?.name || currentPlanId}</p>
             </div>
             <div className="rounded-2xl border border-zinc-800 bg-black/30 p-4">
               <p className="text-xs text-zinc-500">Valor atual</p>
@@ -444,7 +454,8 @@ export default function SubscriptionCenterPage() {
           </div>
         </header>
 
-        {/* Alerta de Vencimento e Prevenção de Bloqueios */}
+        {/* Alerta de Vencimento e Prevenção de Bloqueios (não se aplica a cortesia) */}
+        {!isCourtesy && (
         <div className="rounded-2xl border border-amber-500/30 bg-gradient-to-r from-amber-500/15 via-amber-500/5 to-transparent p-4 sm:p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-xl shadow-amber-500/5">
           <div className="flex items-start gap-3.5">
             <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0 mt-0.5">
@@ -456,15 +467,15 @@ export default function SubscriptionCenterPage() {
                   Aviso Financeiro • Prevenção de Bloqueio
                 </span>
                 <span className="text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/35 px-2 py-0.5 rounded-full font-mono font-medium">
-                  {isEssenza ? 'Vencimento Fixo: Todo dia 02' : `Vencimento: ${date(nextDueDate)}`}
+                  {hasFixedDueDay ? `Vencimento Fixo: Todo dia ${dueDayLabel}` : `Vencimento: ${date(nextDueDate)}`}
                 </span>
               </div>
               <p className="text-sm font-semibold text-white">
                 O pagamento da mensalidade deve ser efetuado para evitar bloqueios preventivos.
               </p>
               <p className="text-xs text-zinc-300 leading-relaxed font-light">
-                {isEssenza 
-                  ? 'A mensalidade do Essenza Studio di Bellezza vence sempre no dia 02 de cada mês. Efetue o pagamento da assinatura pontualmente para manter os agendamentos, checklists e recursos liberados.' 
+                {hasFixedDueDay
+                  ? `A mensalidade vence sempre no dia ${dueDayLabel} de cada mês. Efetue o pagamento pontualmente para manter agendamentos, checklists e recursos liberados.`
                   : 'Efetue o pagamento da assinatura até a data estipulada para evitar bloqueios de agendamentos e interrupções no acesso da sua equipe.'}
               </p>
             </div>
@@ -483,6 +494,7 @@ export default function SubscriptionCenterPage() {
             </button>
           </div>
         </div>
+        )}
 
         <nav className="flex gap-2 overflow-x-auto rounded-2xl border border-zinc-800 bg-zinc-950 p-2">
           {tabs.map(t => <button key={t.id} onClick={() => setTab(t.id)} className={`flex shrink-0 items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition ${tab === t.id ? 'bg-[#D4AF37] text-black' : 'text-zinc-400 hover:bg-zinc-900 hover:text-white'}`}>{t.icon}{t.label}</button>)}
@@ -495,7 +507,7 @@ export default function SubscriptionCenterPage() {
                 <div className="flex items-start justify-between gap-4">
                   <div>
                     <p className="text-xs uppercase font-mono tracking-wider text-[#D4AF37]">Assinatura Ativa</p>
-                    <h2 className="mt-1 text-2xl font-semibold text-white">{(currentPlan as any)?.name || (isEssenza ? 'Gestão' : 'Plano Atual')}</h2>
+                    <h2 className="mt-1 text-2xl font-semibold text-white">{(currentPlan as any)?.name || 'Plano Atual'}</h2>
                   </div>
                   <ShieldCheck className="h-7 w-7 text-emerald-400" />
                 </div>
@@ -505,13 +517,17 @@ export default function SubscriptionCenterPage() {
                     <p className="text-xs text-zinc-500">Data de Vencimento</p>
                     <p className="mt-1 font-semibold text-white text-base flex items-center gap-2">
                       <Clock className="w-4 h-4 text-[#D4AF37]" />
-                      {date(nextDueDate)}
+                      {isCourtesy ? `Cortesia até ${date(nextDueDate)}` : date(nextDueDate)}
                     </p>
-                    {isEssenza && (
-                      <span className="text-[10px] text-amber-400 font-mono mt-1 block">
-                        • Fixo todo dia 02 de cada mês
+                    {isCourtesy ? (
+                      <span className="text-[10px] text-emerald-400 font-mono mt-1 block">
+                        • Sem mensalidade{courtesyCode ? ` (cupom ${courtesyCode})` : ''}
                       </span>
-                    )}
+                    ) : hasFixedDueDay ? (
+                      <span className="text-[10px] text-amber-400 font-mono mt-1 block">
+                        • Fixo todo dia {dueDayLabel} de cada mês
+                      </span>
+                    ) : null}
                   </div>
                   <div className="rounded-2xl border border-zinc-800/80 bg-black/40 p-4">
                     <p className="text-xs text-zinc-500">Forma de Pagamento</p>
@@ -591,7 +607,11 @@ export default function SubscriptionCenterPage() {
                     <div className="flex gap-3">
                       <CalendarDays className="h-5 w-5 text-[#D4AF37] shrink-0 mt-0.5" />
                       <span className="text-xs leading-relaxed">
-                        {isEssenza ? 'Mensalidade com vencimento fixo todo dia 02.' : 'Ciclo mensal sincronizado com histórico e comprovantes.'}
+                        {isCourtesy
+                          ? `Assinatura em cortesia${courtesyCode ? ` (cupom ${courtesyCode})` : ''}: nenhuma mensalidade a pagar até o fim do período.`
+                          : hasFixedDueDay
+                            ? `Mensalidade com vencimento fixo todo dia ${dueDayLabel}.`
+                            : 'Ciclo mensal sincronizado com histórico e comprovantes.'}
                       </span>
                     </div>
                     <div className="flex gap-3">
@@ -611,8 +631,8 @@ export default function SubscriptionCenterPage() {
               </div>
             </div>
 
-            {/* CUPOM DE DESCONTO / CÓDIGO PROMOCIONAL */}
-            <div className="rounded-3xl border border-[#D4AF37]/30 bg-gradient-to-r from-[#D4AF37]/10 via-zinc-950 to-zinc-950 p-6 shadow-xl">
+            {/* CUPOM DE DESCONTO / CÓDIGO PROMOCIONAL (oculto quando já há cortesia ativa) */}
+            <div className={`rounded-3xl border border-[#D4AF37]/30 bg-gradient-to-r from-[#D4AF37]/10 via-zinc-950 to-zinc-950 p-6 shadow-xl ${isCourtesy ? 'hidden' : ''}`}>
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="flex items-start gap-3.5">
                   <div className="h-11 w-11 rounded-2xl bg-[#D4AF37]/15 border border-[#D4AF37]/30 flex items-center justify-center text-[#D4AF37] shrink-0">
@@ -710,9 +730,12 @@ export default function SubscriptionCenterPage() {
                             : 0;
                         const rawMethod = p.billingType || p.method || p.paymentMethod || 'CREDIT_CARD';
                         const methodLabel = formatBillingMethod(rawMethod);
-                        const statusInfo = formatPaymentStatus(p.status);
+                        const superseded = isSupersededPending(p);
+                        const statusInfo = superseded
+                          ? { label: isCourtesy ? 'Dispensada (cortesia)' : 'Já paga por outro meio', className: 'bg-zinc-800 text-zinc-400' }
+                          : formatPaymentStatus(p.status);
                         const rawDate = p.dueDate || p.createdAt || p.reportedAt || p.date;
-                        const isPending = ['PENDING', 'PENDENTE', 'PENDING_PAYMENT', 'OVERDUE'].includes(String(p.status || '').toUpperCase());
+                        const isPending = !superseded && ['PENDING', 'PENDENTE', 'PENDING_PAYMENT', 'OVERDUE'].includes(String(p.status || '').toUpperCase());
 
                         return (
                           <tr key={p.id} className="hover:bg-zinc-900/30 transition-colors">
@@ -872,7 +895,7 @@ export default function SubscriptionCenterPage() {
                     <span className="text-xs text-zinc-400">Pagamento seguro processado via Cartão de Crédito no Asaas</span>
                   </div>
                   <h3 className="text-2xl font-bold text-white">
-                    {(chosenPlanObj as any)?.name || (isEssenza ? 'Gestão' : 'Plano Selecionado')} · {CYCLE_META[cycle]?.label}
+                    {(chosenPlanObj as any)?.name || 'Plano Selecionado'} · {CYCLE_META[cycle]?.label}
                   </h3>
                   <p className="text-sm text-zinc-400">
                     Total deste ciclo: <strong className="text-white font-semibold">{money(chosenPlanCycleTotal)}</strong> ({money(chosenPlanMonthlyEq)} / mês). Vencimentos no dia 02 de cada mês.
@@ -938,7 +961,7 @@ export default function SubscriptionCenterPage() {
 
               <div className="mt-6 rounded-2xl border border-zinc-800 bg-black/20 p-5">
                 <p className="text-xs text-zinc-500">Plano e periodicidade</p>
-                <p className="mt-1 text-lg font-semibold">{(chosenPlanObj as any)?.name || (isEssenza ? 'Gestão' : 'Plano')} · {CYCLE_META[cycle]?.label}</p>
+                <p className="mt-1 text-lg font-semibold">{(chosenPlanObj as any)?.name || 'Plano'} · {CYCLE_META[cycle]?.label}</p>
                 <p className="mt-1 text-sm text-zinc-400">
                   Total do ciclo: <strong className="text-white">{money(chosenPlanCycleTotal)}</strong> ({money(chosenPlanMonthlyEq)} / mês)
                 </p>
@@ -1000,7 +1023,8 @@ export default function SubscriptionCenterPage() {
 
         {tab === 'charges' && (
           <section className="space-y-6">
-            {/* Aviso de Prevenção de Bloqueio dentro da aba Cobranças */}
+            {/* Aviso de Prevenção de Bloqueio dentro da aba Cobranças (não se aplica a cortesia) */}
+            {!isCourtesy && (
             <div className="rounded-2xl border border-amber-500/30 bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent p-4 sm:p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-lg shadow-amber-500/5">
               <div className="flex items-start gap-3.5">
                 <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0 mt-0.5">
@@ -1012,15 +1036,15 @@ export default function SubscriptionCenterPage() {
                       Aviso de Vencimento
                     </span>
                     <span className="text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/35 px-2 py-0.5 rounded-full font-mono">
-                      {isEssenza ? 'Vencimento: Todo dia 02' : `Próximo: ${date(nextDueDate)}`}
+                      {hasFixedDueDay ? `Vencimento: Todo dia ${dueDayLabel}` : `Próximo: ${date(nextDueDate)}`}
                     </span>
                   </div>
                   <p className="text-sm font-semibold text-white">
                     Mantenha a mensalidade em dia para evitar o bloqueio preventivo do sistema.
                   </p>
                   <p className="text-xs text-zinc-300 leading-relaxed font-light">
-                    {isEssenza
-                      ? 'A assinatura do Essenza vence sempre no dia 02 de cada mês. O pagamento pontual evita suspensões de agenda e bloqueios de acesso.'
+                    {hasFixedDueDay
+                      ? `A assinatura vence sempre no dia ${dueDayLabel} de cada mês. O pagamento pontual evita suspensões de agenda e bloqueios de acesso.`
                       : 'O pagamento da assinatura deve ser efetuado até a data de vencimento para evitar bloqueios de agendamentos e interrupções operacionais.'}
                   </p>
                 </div>
@@ -1039,6 +1063,7 @@ export default function SubscriptionCenterPage() {
                 </button>
               </div>
             </div>
+            )}
 
             <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 shadow-2xl">
               <div className="flex items-center justify-between gap-4">
@@ -1076,9 +1101,12 @@ export default function SubscriptionCenterPage() {
                             : 0;
                         const rawMethod = p.billingType || p.method || p.paymentMethod || 'CREDIT_CARD';
                         const methodLabel = formatBillingMethod(rawMethod);
-                        const statusInfo = formatPaymentStatus(p.status);
+                        const superseded = isSupersededPending(p);
+                        const statusInfo = superseded
+                          ? { label: isCourtesy ? 'Dispensada (cortesia)' : 'Já paga por outro meio', className: 'bg-zinc-800 text-zinc-400' }
+                          : formatPaymentStatus(p.status);
                         const rawDate = p.dueDate || p.createdAt || p.reportedAt || p.date;
-                        const isPending = ['PENDING', 'PENDENTE', 'PENDING_PAYMENT', 'OVERDUE'].includes(String(p.status || '').toUpperCase());
+                        const isPending = !superseded && ['PENDING', 'PENDENTE', 'PENDING_PAYMENT', 'OVERDUE'].includes(String(p.status || '').toUpperCase());
 
                         return (
                           <tr key={p.id} className="hover:bg-zinc-900/30 transition-colors">
