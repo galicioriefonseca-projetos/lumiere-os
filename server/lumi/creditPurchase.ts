@@ -3,6 +3,7 @@ import { asaasProvider } from "../billing/AsaasProvider.js";
 import { getAsaasSettings } from "../billing/asaasConfig.js";
 import { billingService } from "../billing/BillingService.js";
 import { getLumiCreditConfig } from "./creditConfig.js";
+import { isClaudeConfigured } from "./claudeClient.js";
 import { addCredits, getWallet } from "./creditWallet.js";
 
 /**
@@ -60,6 +61,10 @@ export async function createCreditPurchase(
   packId: string
 ): Promise<{ purchaseId: string; invoiceUrl: string; reused: boolean }> {
   const config = await getLumiCreditConfig();
+  // Não vende créditos enquanto a IA não puder ser entregue.
+  if (!config.enabled || !isClaudeConfigured()) {
+    throw new PurchaseError(503, "A venda de créditos abre assim que a Lumi IA estiver ativa. Por enquanto, use as análises básicas gratuitas.");
+  }
   const pack = config.packs.find((p) => p.id === packId && p.active);
   if (!pack) throw new PurchaseError(400, "Pacote indisponível.");
 
