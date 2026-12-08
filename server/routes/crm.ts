@@ -8,6 +8,7 @@ import { formatBrazilPhoneE164 } from "../services/crmWebhookSync.js";
 import { decryptSecret, sendCloudText } from "../whatsapp/cloudApi.js";
 import { extractJson } from "../lumi/claudeClient.js";
 import { lumiErrorResponse, runLumi } from "../lumi/runLumi.js";
+import { recordWhatsAppSend } from "../lumi/creditWallet.js";
 
 const router = Router();
 
@@ -167,6 +168,7 @@ router.post("/messages/send", adminLimiter, async (req: Request, res: Response) 
           updatedAt: now,
         })
         .catch(() => null);
+      await recordWhatsAppSend(salonId, "service");
     }
 
     // Compute SLA firstResponseMs if this is the first response after lastInboundAt
@@ -244,7 +246,8 @@ const aiAssistSchema = z.object({
     .array(
       z.object({
         direction: z.enum(["inbound", "outbound", "system"]),
-        body: z.string(),
+        // Mensagens longas são cortadas para caber no teto de entrada da Lumi.
+        body: z.string().transform((v) => v.slice(0, 1000)),
       })
     )
     .max(20),
@@ -327,7 +330,6 @@ Responda estritamente no JSON estruturado solicitado.`;
       salonId,
       uid,
       feature: "crm_assist",
-      maxTokens: 700,
       system: `Você é ${agentName}, copiloto comercial de um salão de beleza no LumièreOS. Escreva em português do Brasil. Nunca invente serviços ou preços fora do catálogo fornecido. Responda SOMENTE com JSON válido.`,
       messages: [
         {
@@ -375,7 +377,7 @@ Formato do JSON:
       return res.status(502).json({ error: "A Lumi respondeu em formato inesperado. Tente novamente." });
     }
     const code = (err as { code?: string })?.code;
-    if (code === "LUMI_NO_CREDITS" || code === "LUMI_UNAVAILABLE") {
+    if (code === "LUMI_NO_CREDITS" || code === "LUMI_UNAVAILABLE" || code === "LUMI_MONTHLY_LIMIT" || code === "LUMI_INPUT_TOO_LARGE") {
       const { status, body } = lumiErrorResponse(err);
       return res.status(status).json(body);
     }

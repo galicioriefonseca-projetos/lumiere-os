@@ -5,7 +5,7 @@ import { getAdminDb } from "../shared/firebaseAdmin.js";
 import { extractJson } from "../lumi/claudeClient.js";
 import { LUMI_USAGE_ROLES, LumiAccessError, resolveLumiCaller } from "../lumi/lumiAccess.js";
 import { lumiErrorResponse, runLumi } from "../lumi/runLumi.js";
-import { InsufficientCreditsError } from "../lumi/creditWallet.js";
+import { InsufficientCreditsError, MonthlyLimitError } from "../lumi/creditWallet.js";
 
 /**
  * Rotas da Lumi IA (motor: Claude).
@@ -19,6 +19,9 @@ const router = Router();
 function noticeFor(err: unknown): string | undefined {
   if (err instanceof InsufficientCreditsError) {
     return "Sem créditos da Lumi: mostrando a análise básica gratuita. Recarregue a carteira para usar a IA.";
+  }
+  if (err instanceof MonthlyLimitError) {
+    return "Limite mensal de créditos da Lumi atingido: mostrando a análise básica gratuita.";
   }
   const status = (err as { status?: number })?.status;
   if (status === 503 || status === 504 || status === 502) {
@@ -226,8 +229,20 @@ const reportDiagnosisSchema = z.object({
 // Importação de catálogo em PDF
 // =====================================================
 
+/** Claude cobra cada página de PDF como texto + imagem; estimativa conservadora. */
+const TOKENS_PER_PDF_PAGE = 3_500;
+const MAX_CATALOG_PDF_PAGES = 25;
+
+/** Conta páginas pelo marcador /Type /Page; sem marcador legível, estima pelo tamanho. */
+function estimatePdfPages(base64: string): number {
+  const buf = Buffer.from(base64, "base64");
+  const matches = buf.toString("latin1").match(/\/Type\s*\/Page(?!s)/g);
+  if (matches && matches.length > 0) return matches.length;
+  return Math.max(1, Math.ceil(buf.length / 150_000));
+}
+
 const catalogRequestSchema = z.object({
-  pdfBase64: z.string().min(100).max(8_000_000),
+  pdfBase64: z.string().min(100).max(6_000_000),
   salonName: z.string().max(140).optional(),
 });
 
@@ -250,15 +265,19 @@ router.post("/parse-catalog-pdf", aiLimiter, async (req: Request, res: Response)
       return res.status(400).json({ error: "Envie um PDF válido de até cerca de 5 MB." });
     }
     const data = parsed.data.pdfBase64.split(",").pop() || "";
-    const approxBytes = Math.floor((data.length * 3) / 4);
+    const pages = estimatePdfPages(data);
+    if (pages > MAX_CATALOG_PDF_PAGES) {
+      return res.status(413).json({
+        error: `O PDF tem cerca de ${pages} páginas. Envie no máximo ${MAX_CATALOG_PDF_PAGES} páginas por vez (divida o arquivo).`,
+      });
+    }
     const salonName = parsed.data.salonName || String(caller.salonData.name || "Salão");
 
     const result = await runLumi({
       salonId: caller.salonId,
       uid: caller.uid,
       feature: "catalog_pdf",
-      maxTokens: 8000,
-      estimatedInputTokens: Math.min(100_000, Math.max(5_000, Math.ceil(approxBytes / 3))),
+      estimatedInputTokens: Math.max(5_000, pages * TOKENS_PER_PDF_PAGE),
       system: `${LUMI_VOICE}
 Sua tarefa é extrair itens de catálogos e tabelas de preço. Responda SOMENTE com JSON válido.`,
       messages: [
@@ -468,7 +487,6 @@ router.post("/lumiere-insights/daily", aiLimiter, async (req: Request, res: Resp
         salonId,
         uid: caller.uid,
         feature: "daily_insights",
-        maxTokens: 1200,
         system: `${LUMI_VOICE}
 Gere o resumo executivo do dia do salão. Responda SOMENTE com JSON válido.`,
         messages: [
@@ -509,7 +527,7 @@ Responda com este JSON (até 4 pendências e 3 alertas):
       return res.json(payload);
     } catch (err) {
       const notice = noticeFor(err) || "A Lumi não conseguiu gerar a análise agora: mostrando a versão básica.";
-      if (!(err instanceof InsufficientCreditsError)) console.error("[Lumi daily]", err);
+      if (!(err instanceof InsufficientCreditsError) && !(err instanceof MonthlyLimitError)) console.error("[Lumi daily]", err);
       return res.json(heuristicPayload(notice));
     }
   } catch (err) {
@@ -541,7 +559,6 @@ router.post("/campaign-copy", aiLimiter, async (req: Request, res: Response) => 
       salonId: caller.salonId,
       uid: caller.uid,
       feature: "campaign_copy",
-      maxTokens: 300,
       temperature: 0.8,
       system: LUMI_VOICE,
       messages: [
@@ -614,7 +631,6 @@ router.post("/report-diagnosis", aiLimiter, async (req: Request, res: Response) 
       salonId: caller.salonId,
       uid: caller.uid,
       feature: "report_diagnosis",
-      maxTokens: 400,
       system: LUMI_VOICE,
       messages: [
         {

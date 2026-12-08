@@ -2,6 +2,7 @@ import { auth } from '@/lib/firebase';
 
 export interface LumiWallet {
   balance: number;
+  monthlyLimitCredits: number;
   totalPurchased: number;
   totalGranted: number;
   totalConsumed: number;
@@ -25,14 +26,72 @@ export interface LumiCreditPack {
   active: boolean;
 }
 
+export type LumiFeature = 'daily_insights' | 'campaign_copy' | 'report_diagnosis' | 'catalog_pdf' | 'crm_assist';
+
 export interface LumiCreditConfig {
   enabled: boolean;
   usdToBrl: number;
-  markup: number;
-  creditValueBrl: number;
-  minCreditsPerCall: number;
+  minMargin: number;
+  actionPrices: Record<LumiFeature, number>;
   modelPrices: Record<string, { inputPerMTok: number; outputPerMTok: number }>;
   packs: LumiCreditPack[];
+  whatsappRates: { utilityTemplateUsd: number; serviceUsd: number; serviceFreePerMonth: number };
+}
+
+export interface LumiActionPrice {
+  feature: LumiFeature;
+  label: string;
+  credits: number;
+}
+
+export interface LumiMonthlyUsage {
+  month: string;
+  totalCredits: number;
+  lumi: Record<string, { count: number; credits: number }>;
+  whatsapp: { template: number; service: number };
+}
+
+export interface WhatsAppCostEstimate {
+  templates: number;
+  serviceMessages: number;
+  freeServiceMessages: number;
+  estimatedBrl: number;
+  perTemplateBrl: number;
+  perServiceBrl: number;
+}
+
+export interface LumiWalletResponse {
+  salonId: string;
+  wallet: LumiWallet;
+  ledger: LumiLedgerEntry[];
+  enabled: boolean;
+  packs: LumiCreditPack[];
+  creditValueBrl: number;
+  actions: LumiActionPrice[];
+  usage: {
+    current: LumiMonthlyUsage;
+    previous: LumiMonthlyUsage;
+    day: number;
+    daysInMonth: number;
+    projectedCredits: number;
+  };
+  whatsapp: { current: WhatsAppCostEstimate; previous: WhatsAppCostEstimate };
+}
+
+export interface LumiAdminView {
+  config: LumiCreditConfig;
+  model: string;
+  claudeConfigured: boolean;
+  cheapestCreditBrl: number;
+  problems: string[];
+  actions: Array<{
+    feature: LumiFeature;
+    label: string;
+    credits: number;
+    worstCaseCostBrl: number;
+    minRevenueBrl: number;
+    margin: number | null;
+  }>;
 }
 
 async function authedFetch<T>(url: string, init: RequestInit = {}): Promise<T> {
@@ -43,7 +102,10 @@ async function authedFetch<T>(url: string, init: RequestInit = {}): Promise<T> {
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...(init.headers || {}) },
   });
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new Error(data?.error || 'Falha na comunicação com o servidor.');
+  if (!res.ok) {
+    const problems = (data as { problems?: string[] })?.problems;
+    throw new Error(problems?.length ? problems.join(' ') : data?.error || 'Falha na comunicação com o servidor.');
+  }
   return data;
 }
 
@@ -52,7 +114,7 @@ export const LUMI_FEATURE_LABELS: Record<string, string> = {
   campaign_copy: 'Texto de campanha',
   report_diagnosis: 'Diagnóstico de relatório',
   catalog_pdf: 'Importação de catálogo PDF',
-  crm_assist: 'Copiloto do CRM',
+  crm_assist: 'Sugestão de resposta no CRM',
 };
 
 export function describeLedgerEntry(e: LumiLedgerEntry): string {
@@ -63,21 +125,22 @@ export function describeLedgerEntry(e: LumiLedgerEntry): string {
 }
 
 export function getLumiWallet() {
-  return authedFetch<{
-    salonId: string;
-    wallet: LumiWallet;
-    ledger: LumiLedgerEntry[];
-    enabled: boolean;
-    packs: LumiCreditPack[];
-  }>('/api/lumi/wallet');
+  return authedFetch<LumiWalletResponse>('/api/lumi/wallet');
+}
+
+export function setLumiMonthlyLimit(monthlyLimitCredits: number) {
+  return authedFetch<{ monthlyLimitCredits: number }>('/api/lumi/wallet/limit', {
+    method: 'PUT',
+    body: JSON.stringify({ monthlyLimitCredits }),
+  });
 }
 
 export function getLumiAdminConfig() {
-  return authedFetch<{ config: LumiCreditConfig; claudeConfigured: boolean }>('/api/lumi/admin/config');
+  return authedFetch<LumiAdminView>('/api/lumi/admin/config');
 }
 
 export function saveLumiAdminConfig(config: LumiCreditConfig) {
-  return authedFetch<{ config: LumiCreditConfig }>('/api/lumi/admin/config', {
+  return authedFetch<LumiAdminView>('/api/lumi/admin/config', {
     method: 'PUT',
     body: JSON.stringify({ config }),
   });

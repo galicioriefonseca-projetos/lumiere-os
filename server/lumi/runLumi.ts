@@ -1,18 +1,25 @@
 import { env } from "../config/env.js";
 import { callClaude, ClaudeApiError, isClaudeConfigured, type ClaudeMessage, type ClaudeResult } from "./claudeClient.js";
-import { costUsd, creditsForCost, getLumiCreditConfig } from "./creditConfig.js";
-import { reserveCredits, settleReservation } from "./creditWallet.js";
+import {
+  ACTION_LIMITS,
+  cheapestCreditBrl,
+  costUsd,
+  getLumiCreditConfig,
+  worstCaseCostBrl,
+  type LumiFeature,
+} from "./creditConfig.js";
+import { commitReservation, releaseReservation, reserveCredits } from "./creditWallet.js";
 
-export type LumiFeature =
-  | "daily_insights"
-  | "campaign_copy"
-  | "report_diagnosis"
-  | "catalog_pdf"
-  | "crm_assist";
+export type { LumiFeature } from "./creditConfig.js";
 
 export class LumiUnavailableError extends Error {
   status = 503;
   code = "LUMI_UNAVAILABLE";
+}
+
+export class LumiInputTooLargeError extends Error {
+  status = 413;
+  code = "LUMI_INPUT_TOO_LARGE";
 }
 
 export interface RunLumiInput {
@@ -21,9 +28,8 @@ export interface RunLumiInput {
   feature: LumiFeature;
   system?: string;
   messages: ClaudeMessage[];
-  maxTokens: number;
   temperature?: number;
-  /** Tokens de entrada estimados (ex.: páginas de PDF). Se omitido, estima pelo texto. */
+  /** Tokens de entrada estimados (ex.: PDF). Se omitido, estima pelo texto. */
   estimatedInputTokens?: number;
 }
 
@@ -43,45 +49,56 @@ function estimateInputTokens(input: RunLumiInput): number {
   return Math.ceil(chars / 3) + 50;
 }
 
+/** Preço da ação para o modelo atual, ou erro se a configuração não cobrir o custo. */
+export async function priceForAction(feature: LumiFeature) {
+  const config = await getLumiCreditConfig();
+  const model = env.anthropic.model;
+  const credits = config.actionPrices[feature];
+  const covered = credits * cheapestCreditBrl(config) >= worstCaseCostBrl(config, model, feature) * config.minMargin;
+  return { config, model, credits, covered };
+}
+
 /**
- * Executa uma chamada da Lumi cobrando da carteira do salão:
- * 1) reserva o máximo possível (entrada estimada + max_tokens de saída);
- * 2) chama o Claude;
- * 3) cobra o uso real e devolve o restante. Em erro, devolve tudo.
+ * Executa uma ação da Lumi cobrando PREÇO FIXO da carteira do salão:
+ * 1) recusa entrada maior que o teto da ação;
+ * 2) reserva o preço; 3) chama o Claude (saída limitada ao teto);
+ * 4) sucesso = confirma (extrato + consumo do mês); falha = devolve.
  */
 export async function runLumi(input: RunLumiInput): Promise<RunLumiResult> {
-  const config = await getLumiCreditConfig();
+  const { config, model, credits, covered } = await priceForAction(input.feature);
   if (!config.enabled) throw new LumiUnavailableError("A Lumi IA está desativada no momento.");
   if (!isClaudeConfigured()) throw new LumiUnavailableError("A Lumi IA ainda não foi configurada no servidor.");
+  if (!covered) {
+    console.error("[Lumi] Preço da ação abaixo do custo para o modelo atual", input.feature, model);
+    throw new LumiUnavailableError("Esta função da Lumi está em manutenção. Tente mais tarde.");
+  }
 
-  const model = env.anthropic.model;
-  const maxCostUsd = costUsd(config, model, {
-    inputTokens: estimateInputTokens(input),
-    outputTokens: input.maxTokens,
-  });
-  const reserved = creditsForCost(config, maxCostUsd);
-  await reserveCredits(input.salonId, reserved);
+  const limits = ACTION_LIMITS[input.feature];
+  if (estimateInputTokens(input) > limits.maxInputTokens) {
+    throw new LumiInputTooLargeError("O conteúdo enviado é grande demais para esta função da Lumi.");
+  }
+
+  await reserveCredits(input.salonId, credits);
 
   let result: ClaudeResult;
   try {
     result = await callClaude({
       system: input.system,
       messages: input.messages,
-      maxTokens: input.maxTokens,
+      maxTokens: limits.maxOutputTokens,
       temperature: input.temperature,
       model,
     });
   } catch (err) {
-    await settleReservation(input.salonId, reserved, 0, { feature: input.feature, uid: input.uid }).catch((e) =>
-      console.error("[Lumi] falha ao devolver reserva", input.salonId, reserved, e)
+    await releaseReservation(input.salonId, credits).catch((e) =>
+      console.error("[Lumi] falha ao devolver reserva", input.salonId, credits, e)
     );
     if (err instanceof ClaudeApiError) throw err;
     throw new ClaudeApiError("A Lumi não conseguiu responder agora.", 500);
   }
 
   const realUsd = costUsd(config, result.model, result.usage);
-  const charged = creditsForCost(config, realUsd);
-  const balanceAfter = await settleReservation(input.salonId, reserved, charged, {
+  const balanceAfter = await commitReservation(input.salonId, credits, {
     feature: input.feature,
     uid: input.uid,
     model: result.model,
@@ -90,7 +107,7 @@ export async function runLumi(input: RunLumiInput): Promise<RunLumiResult> {
     costUsd: Number(realUsd.toFixed(6)),
   });
 
-  return { ...result, creditsCharged: Math.min(charged, reserved), balanceAfter };
+  return { ...result, creditsCharged: credits, balanceAfter };
 }
 
 /** Converte erros da Lumi em resposta HTTP padronizada. */

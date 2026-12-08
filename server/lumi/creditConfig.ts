@@ -2,18 +2,46 @@ import { z } from "zod";
 import { getAdminDb } from "../shared/firebaseAdmin.js";
 
 /**
- * Configuração comercial dos créditos da Lumi IA.
- * Fica em settings/lumiAi (editável pelo painel Master). Os valores padrão abaixo
- * são SUGESTÕES de partida, não preços decididos.
+ * Regras comerciais dos créditos da Lumi IA (settings/lumiAi, editável no Master).
  *
- * Princípio: a plataforma não banca o uso. Cada chamada debita da carteira do
- * salão um valor >= custo real (tokens x preço do modelo x câmbio x markup).
+ * Modelo: PREÇO FIXO POR AÇÃO. O dono do salão sabe antes quanto cada ação custa.
+ * Cada ação tem um teto de entrada e de saída (ACTION_LIMITS), então o custo real
+ * no pior caso é conhecido. A configuração só é aceita se:
+ *   preço da ação (créditos) x preço do crédito no pacote mais barato
+ *     >= custo real no pior caso x margem mínima
+ * Ou seja: a plataforma não banca nenhuma ação.
+ *
+ * Os valores padrão são SUGESTÕES de partida, não preços decididos.
  */
 
+export const LUMI_FEATURES = [
+  "daily_insights",
+  "campaign_copy",
+  "report_diagnosis",
+  "catalog_pdf",
+  "crm_assist",
+] as const;
+export type LumiFeature = (typeof LUMI_FEATURES)[number];
+
+export const LUMI_FEATURE_LABELS: Record<LumiFeature, string> = {
+  daily_insights: "Análise diária do painel",
+  campaign_copy: "Texto de campanha",
+  report_diagnosis: "Diagnóstico de relatório",
+  catalog_pdf: "Importação de catálogo em PDF",
+  crm_assist: "Sugestão de resposta no CRM",
+};
+
+/** Tetos por ação (tokens). O servidor recusa entradas maiores e limita a saída. */
+export const ACTION_LIMITS: Record<LumiFeature, { maxInputTokens: number; maxOutputTokens: number }> = {
+  daily_insights: { maxInputTokens: 3_000, maxOutputTokens: 1_200 },
+  campaign_copy: { maxInputTokens: 2_000, maxOutputTokens: 300 },
+  report_diagnosis: { maxInputTokens: 2_000, maxOutputTokens: 400 },
+  catalog_pdf: { maxInputTokens: 100_000, maxOutputTokens: 8_000 },
+  crm_assist: { maxInputTokens: 15_000, maxOutputTokens: 700 },
+};
+
 export const modelPriceSchema = z.object({
-  /** USD por milhão de tokens de entrada */
   inputPerMTok: z.number().nonnegative(),
-  /** USD por milhão de tokens de saída */
   outputPerMTok: z.number().nonnegative(),
 });
 
@@ -24,19 +52,31 @@ export const creditPackSchema = z.object({
   active: z.boolean().default(true),
 });
 
+const actionPricesSchema = z.object({
+  daily_insights: z.number().int().min(1).max(10_000),
+  campaign_copy: z.number().int().min(1).max(10_000),
+  report_diagnosis: z.number().int().min(1).max(10_000),
+  catalog_pdf: z.number().int().min(1).max(10_000),
+  crm_assist: z.number().int().min(1).max(10_000),
+});
+
 export const lumiCreditConfigSchema = z.object({
   enabled: z.boolean(),
-  /** Câmbio conservador (para cima) usado para converter o custo em USD para BRL. */
+  /** Câmbio conservador (para cima) para converter custos em USD. */
   usdToBrl: z.number().positive().max(50),
-  /** Multiplicador sobre o custo real; >= 1 garante que nenhuma chamada sai no prejuízo. */
-  markup: z.number().min(1).max(100),
-  /** Valor de referência de 1 crédito em BRL (base do cálculo de consumo). */
-  creditValueBrl: z.number().positive().max(100),
-  /** Créditos mínimos debitados por chamada. */
-  minCreditsPerCall: z.number().int().min(1).max(1000),
-  /** Preços por modelo (USD por milhão de tokens), conferidos na página oficial da Anthropic. */
+  /** Margem mínima exigida sobre o custo real no pior caso (ex.: 3 = 3x). */
+  minMargin: z.number().min(1).max(100),
+  /** Créditos cobrados por ação. */
+  actionPrices: actionPricesSchema,
+  /** USD por milhão de tokens, conferidos na página oficial da Anthropic. */
   modelPrices: z.record(z.string(), modelPriceSchema),
-  packs: z.array(creditPackSchema).max(10),
+  packs: z.array(creditPackSchema).min(1).max(10),
+  /** Tarifas da Meta (USD por mensagem entregue), só para ESTIMATIVA do custo do WhatsApp do salão. */
+  whatsappRates: z.object({
+    utilityTemplateUsd: z.number().min(0).max(5),
+    serviceUsd: z.number().min(0).max(5),
+    serviceFreePerMonth: z.number().int().min(0).max(1_000_000),
+  }),
 });
 
 export type LumiCreditConfig = z.infer<typeof lumiCreditConfigSchema>;
@@ -45,9 +85,14 @@ export type CreditPack = z.infer<typeof creditPackSchema>;
 export const DEFAULT_LUMI_CREDIT_CONFIG: LumiCreditConfig = {
   enabled: true,
   usdToBrl: 6.5,
-  markup: 4,
-  creditValueBrl: 0.05,
-  minCreditsPerCall: 1,
+  minMargin: 3,
+  actionPrices: {
+    daily_insights: 2,
+    campaign_copy: 1,
+    report_diagnosis: 2,
+    catalog_pdf: 5,
+    crm_assist: 1,
+  },
   modelPrices: {
     // Fonte: platform.claude.com/docs/en/about-claude/pricing (consultado em 08/12/2026)
     "claude-haiku-5-5": { inputPerMTok: 0.1, outputPerMTok: 0.5 },
@@ -58,6 +103,12 @@ export const DEFAULT_LUMI_CREDIT_CONFIG: LumiCreditConfig = {
     { id: "p300", credits: 300, priceBrl: 49.9, active: true },
     { id: "p1000", credits: 1000, priceBrl: 129.9, active: true },
   ],
+  whatsappRates: {
+    // Referência pública para o Brasil (utilidade, faixa até 250 mil/mês). Conferir a tabela oficial da Meta.
+    utilityTemplateUsd: 0.0068,
+    serviceUsd: 0.0068,
+    serviceFreePerMonth: 1000,
+  },
 };
 
 const CONFIG_DOC = "settings/lumiAi";
@@ -70,7 +121,13 @@ export async function getLumiCreditConfig(): Promise<LumiCreditConfig> {
   try {
     const snap = await getAdminDb().doc(CONFIG_DOC).get();
     if (snap.exists) {
-      const parsed = lumiCreditConfigSchema.safeParse({ ...DEFAULT_LUMI_CREDIT_CONFIG, ...stripMeta(snap.data() || {}) });
+      const data = snap.data() || {};
+      const parsed = lumiCreditConfigSchema.safeParse({
+        ...DEFAULT_LUMI_CREDIT_CONFIG,
+        ...data,
+        actionPrices: { ...DEFAULT_LUMI_CREDIT_CONFIG.actionPrices, ...(data.actionPrices || {}) },
+        whatsappRates: { ...DEFAULT_LUMI_CREDIT_CONFIG.whatsappRates, ...(data.whatsappRates || {}) },
+      });
       if (parsed.success) value = parsed.data;
       else console.warn("[Lumi] settings/lumiAi inválido; usando padrão.", parsed.error.issues[0]);
     }
@@ -81,11 +138,26 @@ export async function getLumiCreditConfig(): Promise<LumiCreditConfig> {
   return value;
 }
 
-export async function saveLumiCreditConfig(input: unknown, updatedBy: string): Promise<LumiCreditConfig> {
+export class LumiPricingError extends Error {
+  status = 400;
+  problems: string[];
+  constructor(problems: string[]) {
+    super(`Preços abaixo do custo: ${problems.join(" ")}`);
+    this.problems = problems;
+  }
+}
+
+export async function saveLumiCreditConfig(
+  input: unknown,
+  updatedBy: string,
+  model: string
+): Promise<LumiCreditConfig> {
   const parsed = lumiCreditConfigSchema.parse(input);
+  const problems = pricingProblems(parsed, model);
+  if (problems.length > 0) throw new LumiPricingError(problems);
   await getAdminDb()
     .doc(CONFIG_DOC)
-    .set({ ...parsed, updatedAt: Date.now(), updatedBy }, { merge: false });
+    .set({ ...parsed, updatedAt: Date.now(), updatedBy });
   cached = { value: parsed, at: Date.now() };
   return parsed;
 }
@@ -105,17 +177,35 @@ export function costUsd(
   usage: { inputTokens: number; outputTokens: number; cacheCreationInputTokens?: number; cacheReadInputTokens?: number }
 ): number {
   const price = priceForModel(config, model);
-  // Cache (se usado) é cobrado como entrada cheia: conservador.
-  const inputTokens = usage.inputTokens + (usage.cacheCreationInputTokens || 0) * 1.25 + (usage.cacheReadInputTokens || 0);
+  const inputTokens =
+    usage.inputTokens + (usage.cacheCreationInputTokens || 0) * 1.25 + (usage.cacheReadInputTokens || 0);
   return (inputTokens * price.inputPerMTok + usage.outputTokens * price.outputPerMTok) / 1_000_000;
 }
 
-export function creditsForCost(config: LumiCreditConfig, usd: number): number {
-  const brlWithMarkup = usd * config.usdToBrl * config.markup;
-  return Math.max(config.minCreditsPerCall, Math.ceil(brlWithMarkup / config.creditValueBrl));
+/** Custo real máximo de uma ação, em BRL. */
+export function worstCaseCostBrl(config: LumiCreditConfig, model: string, feature: LumiFeature): number {
+  const lim = ACTION_LIMITS[feature];
+  return costUsd(config, model, { inputTokens: lim.maxInputTokens, outputTokens: lim.maxOutputTokens }) * config.usdToBrl;
 }
 
-function stripMeta(data: Record<string, unknown>) {
-  const { updatedAt: _u, updatedBy: _b, ...rest } = data;
-  return rest;
+/** Menor valor pelo qual um crédito é vendido (pacote ativo mais barato por crédito). */
+export function cheapestCreditBrl(config: LumiCreditConfig): number {
+  const active = config.packs.filter((p) => p.active);
+  const list = active.length > 0 ? active : config.packs;
+  return Math.min(...list.map((p) => p.priceBrl / p.credits));
+}
+
+/** Lista de ações cujo preço não cobre o custo real x margem mínima. */
+export function pricingProblems(config: LumiCreditConfig, model: string): string[] {
+  const perCredit = cheapestCreditBrl(config);
+  const problems: string[] = [];
+  for (const f of LUMI_FEATURES) {
+    const revenue = config.actionPrices[f] * perCredit;
+    const needed = worstCaseCostBrl(config, model, f) * config.minMargin;
+    if (revenue < needed) {
+      const minCredits = Math.ceil(needed / perCredit);
+      problems.push(`${LUMI_FEATURE_LABELS[f]} precisa custar pelo menos ${minCredits} crédito(s).`);
+    }
+  }
+  return problems;
 }

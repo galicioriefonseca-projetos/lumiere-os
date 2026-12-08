@@ -23,6 +23,7 @@ import {
   verifyMetaSignature,
   type MetaStatusEvent,
 } from "../whatsapp/cloudApi.js";
+import { recordWhatsAppSend } from "../lumi/creditWallet.js";
 
 const router = Router();
 
@@ -635,6 +636,7 @@ router.post("/send-whatsapp-confirmation", adminLimiter, async (req: Request, re
             updatedAt: now,
           })
           .catch((e) => console.error("[WhatsApp] Falha ao registrar mensagem enviada", e));
+        await recordWhatsAppSend(salonId, templateName ? "template" : "service");
       } else {
         cloudApiError =
           result.errorCode === 131047 && !templateName

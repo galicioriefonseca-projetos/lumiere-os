@@ -11,7 +11,9 @@ import {
   getLumiAdminWallet,
   grantLumiCredits,
   saveLumiAdminConfig,
+  type LumiAdminView,
   type LumiCreditConfig,
+  type LumiFeature,
   type LumiLedgerEntry,
 } from '@/services/lumiCreditsService';
 
@@ -27,7 +29,7 @@ const num = (v: string) => {
 /** Painel Master: regras comerciais dos créditos da Lumi e recarga manual por salão. */
 export default function MasterLumiCreditsTab({ salons }: Props) {
   const [config, setConfig] = useState<LumiCreditConfig | null>(null);
-  const [claudeConfigured, setClaudeConfigured] = useState(false);
+  const [view, setView] = useState<LumiAdminView | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -47,7 +49,7 @@ export default function MasterLumiCreditsTab({ salons }: Props) {
     getLumiAdminConfig()
       .then((d) => {
         setConfig(d.config);
-        setClaudeConfigured(d.claudeConfigured);
+        setView(d);
       })
       .catch((e) => toast.error(e instanceof Error ? e.message : 'Erro ao carregar configuração.'))
       .finally(() => setLoading(false));
@@ -73,6 +75,7 @@ export default function MasterLumiCreditsTab({ salons }: Props) {
     try {
       const d = await saveLumiAdminConfig(config);
       setConfig(d.config);
+      setView(d);
       toast.success('Configuração da Lumi salva.');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Erro ao salvar.');
@@ -101,7 +104,7 @@ export default function MasterLumiCreditsTab({ salons }: Props) {
     }
   };
 
-  if (loading || !config) {
+  if (loading || !config || !view) {
     return (
       <div className="flex justify-center p-10">
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
@@ -109,8 +112,8 @@ export default function MasterLumiCreditsTab({ salons }: Props) {
     );
   }
 
-  // Custo real máximo de 1 crédito e preço de venda por crédito em cada pacote, para conferir a margem.
-  const costCeilingPerCredit = config.creditValueBrl / config.markup;
+  const brl = (v: number, digits = 4) =>
+    v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: digits });
 
   return (
     <div className="space-y-6">
@@ -120,7 +123,8 @@ export default function MasterLumiCreditsTab({ salons }: Props) {
             <h3 className="font-semibold">Regras dos créditos</h3>
             <p className="text-xs text-muted-foreground">
               Motor: Claude ·{' '}
-              {claudeConfigured ? (
+              {view.model} ·{' '}
+              {view.claudeConfigured ? (
                 <span className="text-emerald-600 font-medium">ANTHROPIC_API_KEY configurada</span>
               ) : (
                 <span className="text-destructive font-medium">ANTHROPIC_API_KEY ausente na Vercel</span>
@@ -137,7 +141,7 @@ export default function MasterLumiCreditsTab({ salons }: Props) {
           </label>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <div className="space-y-1.5">
             <Label>Câmbio USD→BRL (use folga)</Label>
             <Input
@@ -147,36 +151,105 @@ export default function MasterLumiCreditsTab({ salons }: Props) {
             />
           </div>
           <div className="space-y-1.5">
-            <Label>Markup sobre o custo (x)</Label>
+            <Label>Margem mínima (x)</Label>
             <Input
               inputMode="decimal"
-              value={String(config.markup)}
-              onChange={(e) => setConfig({ ...config, markup: num(e.target.value) })}
+              value={String(config.minMargin)}
+              onChange={(e) => setConfig({ ...config, minMargin: num(e.target.value) })}
             />
           </div>
           <div className="space-y-1.5">
-            <Label>Valor de 1 crédito (R$)</Label>
+            <Label>WhatsApp modelo (US$/msg)</Label>
             <Input
               inputMode="decimal"
-              value={String(config.creditValueBrl)}
-              onChange={(e) => setConfig({ ...config, creditValueBrl: num(e.target.value) })}
+              value={String(config.whatsappRates.utilityTemplateUsd)}
+              onChange={(e) =>
+                setConfig({ ...config, whatsappRates: { ...config.whatsappRates, utilityTemplateUsd: num(e.target.value) } })
+              }
             />
           </div>
           <div className="space-y-1.5">
-            <Label>Mínimo por uso (créditos)</Label>
+            <Label>WhatsApp resposta (US$/msg)</Label>
+            <Input
+              inputMode="decimal"
+              value={String(config.whatsappRates.serviceUsd)}
+              onChange={(e) =>
+                setConfig({ ...config, whatsappRates: { ...config.whatsappRates, serviceUsd: num(e.target.value) } })
+              }
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label>Respostas grátis/mês (Meta)</Label>
             <Input
               inputMode="numeric"
-              value={String(config.minCreditsPerCall)}
-              onChange={(e) => setConfig({ ...config, minCreditsPerCall: Math.trunc(num(e.target.value)) })}
+              value={String(config.whatsappRates.serviceFreePerMonth)}
+              onChange={(e) =>
+                setConfig({
+                  ...config,
+                  whatsappRates: { ...config.whatsappRates, serviceFreePerMonth: Math.trunc(num(e.target.value)) },
+                })
+              }
             />
           </div>
         </div>
 
-        <p className="text-xs text-muted-foreground">
-          Custo real máximo por crédito consumido: ~
-          {costCeilingPerCredit.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 4 })}{' '}
-          (o servidor sempre arredonda para cima). Confira os preços por modelo na página oficial da Anthropic.
-        </p>
+        <div className="space-y-2">
+          <Label>Preço fixo por ação (créditos)</Label>
+          <div className="overflow-x-auto rounded-lg border">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/50 text-xs text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2 text-left font-medium">Ação</th>
+                  <th className="px-3 py-2 text-left font-medium">Créditos</th>
+                  <th className="px-3 py-2 text-right font-medium">Custo máx. real</th>
+                  <th className="px-3 py-2 text-right font-medium">Receita mín.</th>
+                  <th className="px-3 py-2 text-right font-medium">Margem</th>
+                </tr>
+              </thead>
+              <tbody>
+                {view.actions.map((a) => (
+                  <tr key={a.feature} className="border-t">
+                    <td className="px-3 py-2">{a.label}</td>
+                    <td className="px-3 py-2">
+                      <Input
+                        className="h-8 w-20"
+                        inputMode="numeric"
+                        value={String(config.actionPrices[a.feature as LumiFeature])}
+                        onChange={(e) =>
+                          setConfig({
+                            ...config,
+                            actionPrices: { ...config.actionPrices, [a.feature]: Math.trunc(num(e.target.value)) },
+                          })
+                        }
+                      />
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums">{brl(a.worstCaseCostBrl)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{brl(a.minRevenueBrl)}</td>
+                    <td
+                      className={`px-3 py-2 text-right tabular-nums font-medium ${
+                        a.margin !== null && a.margin < config.minMargin ? 'text-destructive' : 'text-emerald-600'
+                      }`}
+                    >
+                      {a.margin !== null ? `${a.margin}x` : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Custo máx. = pior caso da ação no modelo atual. Receita mín. = créditos × preço do crédito no pacote mais
+            barato ({brl(view.cheapestCreditBrl)}). A tabela é recalculada ao salvar; o servidor recusa preços abaixo da
+            margem mínima.
+          </p>
+          {view.problems.length > 0 && (
+            <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">
+              {view.problems.map((p) => (
+                <p key={p}>{p}</p>
+              ))}
+            </div>
+          )}
+        </div>
 
         <div className="space-y-2">
           <div className="flex items-center justify-between">
@@ -212,11 +285,7 @@ export default function MasterLumiCreditsTab({ salons }: Props) {
                 </div>
                 <p className="hidden text-xs text-muted-foreground sm:block pb-2.5">
                   R$ {perCredit.toFixed(3)}/crédito ·{' '}
-                  {perCredit > costCeilingPerCredit ? (
-                    <span className="text-emerald-600">acima do custo</span>
-                  ) : (
-                    <span className="text-destructive">abaixo do custo!</span>
-                  )}
+                  {p.active ? 'ativo' : 'inativo'}
                 </p>
                 <label className="flex items-center gap-1 pb-2.5 text-xs">
                   <input type="checkbox" checked={p.active} onChange={(e) => update({ active: e.target.checked })} /> ativo

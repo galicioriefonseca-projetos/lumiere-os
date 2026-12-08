@@ -1,50 +1,67 @@
 import { describe, expect, it } from "vitest";
 import {
+  ACTION_LIMITS,
   DEFAULT_LUMI_CREDIT_CONFIG,
+  LUMI_FEATURES,
+  cheapestCreditBrl,
   costUsd,
-  creditsForCost,
   lumiCreditConfigSchema,
   priceForModel,
+  pricingProblems,
+  worstCaseCostBrl,
 } from "../server/lumi/creditConfig";
 import { extractJson } from "../server/lumi/claudeClient";
+import { monthKey } from "../server/lumi/creditWallet";
 
 const cfg = DEFAULT_LUMI_CREDIT_CONFIG;
+const HAIKU = "claude-haiku-5-5";
 
-describe("Lumi credits pricing", () => {
+describe("Lumi credits pricing (preço fixo por ação)", () => {
   it("default config is valid", () => {
     expect(lumiCreditConfigSchema.safeParse(cfg).success).toBe(true);
   });
 
   it("computes token cost from model prices", () => {
     // Haiku 5.5: $0.10 in / $0.50 out per MTok
-    const usd = costUsd(cfg, "claude-haiku-5-5", { inputTokens: 1_000_000, outputTokens: 1_000_000 });
-    expect(usd).toBeCloseTo(0.6, 6);
+    expect(costUsd(cfg, HAIKU, { inputTokens: 1_000_000, outputTokens: 1_000_000 })).toBeCloseTo(0.6, 6);
   });
 
   it("unknown model is priced as the most expensive configured model", () => {
     expect(priceForModel(cfg, "modelo-desconhecido")).toEqual(cfg.modelPrices["claude-sonnet-5-5"]);
   });
 
-  it("charges at least the minimum per call", () => {
-    expect(creditsForCost(cfg, 0)).toBe(cfg.minCreditsPerCall);
-    expect(creditsForCost(cfg, 0.000001)).toBe(cfg.minCreditsPerCall);
-  });
-
-  it("always rounds up and never charges below real cost x markup", () => {
-    for (const usd of [0.0007, 0.004, 0.013, 0.2, 1.37]) {
-      const credits = creditsForCost(cfg, usd);
-      const chargedBrl = credits * cfg.creditValueBrl;
-      expect(chargedBrl).toBeGreaterThanOrEqual(usd * cfg.usdToBrl * cfg.markup - 1e-9);
+  it("every action has limits and a price", () => {
+    for (const f of LUMI_FEATURES) {
+      expect(ACTION_LIMITS[f].maxOutputTokens).toBeGreaterThan(0);
+      expect(cfg.actionPrices[f]).toBeGreaterThan(0);
     }
   });
 
-  it("rejects markup below 1 (would sell below cost)", () => {
-    expect(lumiCreditConfigSchema.safeParse({ ...cfg, markup: 0.5 }).success).toBe(false);
+  it("default prices cover worst-case cost x margin on Haiku", () => {
+    expect(pricingProblems(cfg, HAIKU)).toEqual([]);
+    const perCredit = cheapestCreditBrl(cfg);
+    for (const f of LUMI_FEATURES) {
+      expect(cfg.actionPrices[f] * perCredit).toBeGreaterThanOrEqual(worstCaseCostBrl(cfg, HAIKU, f) * cfg.minMargin);
+    }
   });
 
-  it("default packs sell each credit above its maximum real cost", () => {
-    const ceiling = cfg.creditValueBrl / cfg.markup;
-    for (const p of cfg.packs) expect(p.priceBrl / p.credits).toBeGreaterThan(ceiling);
+  it("flags prices that would sell below cost (e.g. on a pricier model)", () => {
+    expect(pricingProblems(cfg, "claude-sonnet-5-5").length).toBeGreaterThan(0);
+  });
+
+  it("cheapest credit uses the best-value active pack", () => {
+    expect(cheapestCreditBrl(cfg)).toBeCloseTo(129.9 / 1000, 6);
+  });
+
+  it("rejects margin below 1", () => {
+    expect(lumiCreditConfigSchema.safeParse({ ...cfg, minMargin: 0.5 }).success).toBe(false);
+  });
+});
+
+describe("monthKey", () => {
+  it("uses São Paulo time zone", () => {
+    // 01/01/2027 01:00 UTC = 31/12/2026 22:00 em São Paulo
+    expect(monthKey(new Date("2027-01-01T01:00:00Z"))).toBe("2026-12");
   });
 });
 

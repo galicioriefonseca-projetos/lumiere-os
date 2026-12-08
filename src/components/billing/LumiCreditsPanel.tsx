@@ -1,35 +1,50 @@
-import React, { useEffect, useState } from 'react';
-import { Loader2, Sparkles, ArrowDownLeft, ArrowUpRight, RefreshCw } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { toast } from 'sonner';
+import {
+  Loader2,
+  Sparkles,
+  ArrowDownLeft,
+  ArrowUpRight,
+  RefreshCw,
+  Calculator,
+  BarChart3,
+  MessageCircle,
+  ShieldCheck,
+} from 'lucide-react';
 import {
   describeLedgerEntry,
   getLumiWallet,
-  type LumiCreditPack,
-  type LumiLedgerEntry,
-  type LumiWallet,
+  setLumiMonthlyLimit,
+  type LumiWalletResponse,
 } from '@/services/lumiCreditsService';
 
 const money = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const dateTime = (ts: number) =>
   ts ? new Date(ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+const monthLabel = (ym: string) => {
+  const [y, m] = ym.split('-').map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+};
 
-/** Carteira de créditos da Lumi IA do salão (saldo, pacotes e extrato). */
+const card = 'rounded-3xl border border-zinc-800 bg-zinc-950 p-6';
+
+/** Carteira da Lumi IA do salão: saldo, preços por ação, simulador, consumo do mês, limite e custo do WhatsApp. */
 export function LumiCreditsPanel() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [wallet, setWallet] = useState<LumiWallet | null>(null);
-  const [ledger, setLedger] = useState<LumiLedgerEntry[]>([]);
-  const [packs, setPacks] = useState<LumiCreditPack[]>([]);
-  const [enabled, setEnabled] = useState(false);
+  const [data, setData] = useState<LumiWalletResponse | null>(null);
+  const [sim, setSim] = useState<Record<string, string>>({});
+  const [simWhatsApp, setSimWhatsApp] = useState('');
+  const [limitInput, setLimitInput] = useState('');
+  const [savingLimit, setSavingLimit] = useState(false);
 
   const load = async () => {
     setLoading(true);
     setError(null);
     try {
-      const data = await getLumiWallet();
-      setWallet(data.wallet);
-      setLedger(data.ledger);
-      setPacks(data.packs);
-      setEnabled(data.enabled);
+      const d = await getLumiWallet();
+      setData(d);
+      setLimitInput(d.wallet.monthlyLimitCredits ? String(d.wallet.monthlyLimitCredits) : '');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Não foi possível carregar a carteira.');
     } finally {
@@ -41,17 +56,42 @@ export function LumiCreditsPanel() {
     void load();
   }, []);
 
-  if (loading) {
+  const simulation = useMemo(() => {
+    if (!data) return { credits: 0, brl: 0, whatsappBrl: 0 };
+    const credits = data.actions.reduce((sum, a) => sum + a.credits * Math.max(0, Math.trunc(Number(sim[a.feature] || 0))), 0);
+    const wa = Math.max(0, Math.trunc(Number(simWhatsApp || 0)));
+    return {
+      credits,
+      brl: credits * data.creditValueBrl,
+      whatsappBrl: wa * data.whatsapp.current.perTemplateBrl,
+    };
+  }, [data, sim, simWhatsApp]);
+
+  const saveLimit = async () => {
+    const value = Math.max(0, Math.trunc(Number(limitInput || 0)));
+    setSavingLimit(true);
+    try {
+      await setLumiMonthlyLimit(value);
+      toast.success(value ? `Limite mensal definido em ${value} créditos.` : 'Limite mensal removido.');
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Não foi possível salvar o limite.');
+    } finally {
+      setSavingLimit(false);
+    }
+  };
+
+  if (loading && !data) {
     return (
-      <div className="flex items-center justify-center rounded-3xl border border-zinc-800 bg-zinc-950 p-10">
+      <div className={`flex items-center justify-center ${card} p-10`}>
         <Loader2 className="h-6 w-6 animate-spin text-[#D4AF37]" />
       </div>
     );
   }
 
-  if (error) {
+  if (error || !data) {
     return (
-      <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6 text-sm text-zinc-400">
+      <div className={`${card} text-sm text-zinc-400`}>
         {error}{' '}
         <button onClick={() => void load()} className="underline text-[#D4AF37]">
           Tentar de novo
@@ -60,88 +100,241 @@ export function LumiCreditsPanel() {
     );
   }
 
-  const balance = wallet?.balance ?? 0;
+  const { wallet, usage, whatsapp } = data;
+  const limit = wallet.monthlyLimitCredits;
+  const used = usage.current.totalCredits;
+  const limitPct = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
+  const projectedBrl = usage.projectedCredits * data.creditValueBrl;
+  const featureRows = data.actions.map((a) => ({
+    ...a,
+    count: usage.current.lumi[a.feature]?.count || 0,
+    spent: usage.current.lumi[a.feature]?.credits || 0,
+    prevSpent: usage.previous.lumi[a.feature]?.credits || 0,
+  }));
+  const maxSpent = Math.max(1, ...featureRows.map((r) => r.spent));
 
   return (
     <section className="space-y-6">
-      <div className="grid gap-6 lg:grid-cols-[1fr_1.2fr]">
-        <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6">
+      {/* Saldo + limite */}
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className={card}>
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-xs font-mono uppercase tracking-wider text-[#D4AF37]">Carteira da Lumi IA</p>
-              <p className="mt-2 text-4xl font-semibold tabular-nums">{balance.toLocaleString('pt-BR')}</p>
+              <p className="mt-2 text-4xl font-semibold tabular-nums">{wallet.balance.toLocaleString('pt-BR')}</p>
               <p className="text-sm text-zinc-500">créditos disponíveis</p>
             </div>
             <button
               onClick={() => void load()}
               className="rounded-xl border border-zinc-800 p-2 text-zinc-400 hover:bg-zinc-900"
-              aria-label="Atualizar saldo"
+              aria-label="Atualizar"
             >
-              <RefreshCw className="h-4 w-4" />
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
           </div>
-          {!enabled && (
+          <p className="mt-3 text-xs text-zinc-500">
+            1 crédito ≈ {money(data.creditValueBrl)} no pacote mais vantajoso.
+          </p>
+          {!data.enabled && (
             <p className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
               A Lumi IA está temporariamente indisponível. Seus créditos ficam guardados.
             </p>
           )}
-          {balance === 0 && enabled && (
-            <p className="mt-4 rounded-xl border border-zinc-800 bg-black/30 p-3 text-xs text-zinc-400">
-              Sem créditos, a Lumi mostra as análises básicas gratuitas. Com créditos, ela gera análises,
-              textos e sugestões com IA.
-            </p>
-          )}
-          <div className="mt-5 grid grid-cols-2 gap-3 text-xs">
-            <div className="rounded-xl border border-zinc-800 p-3">
-              <p className="text-zinc-500">Total usado</p>
-              <p className="mt-1 text-base font-semibold tabular-nums">{wallet?.totalConsumed ?? 0}</p>
-            </div>
-            <div className="rounded-xl border border-zinc-800 p-3">
-              <p className="text-zinc-500">Total recebido</p>
-              <p className="mt-1 text-base font-semibold tabular-nums">
-                {(wallet?.totalPurchased ?? 0) + (wallet?.totalGranted ?? 0)}
-              </p>
-            </div>
-          </div>
         </div>
 
-        <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6">
+        <div className={card}>
+          <p className="text-xs font-mono uppercase tracking-wider text-[#D4AF37]">{monthLabel(usage.current.month)}</p>
+          <p className="mt-2 text-3xl font-semibold tabular-nums">{used}</p>
+          <p className="text-sm text-zinc-500">créditos usados até o dia {usage.day}</p>
+          <p className="mt-3 text-xs text-zinc-400">
+            Projeção para o mês: <strong className="text-white">{usage.projectedCredits} créditos</strong> (≈{' '}
+            {money(projectedBrl)}). Mês anterior: {usage.previous.totalCredits}.
+          </p>
+        </div>
+
+        <div className={card}>
           <div className="flex items-center gap-2">
-            <Sparkles className="h-5 w-5 text-[#D4AF37]" />
-            <h3 className="font-semibold">Pacotes de créditos</h3>
+            <ShieldCheck className="h-5 w-5 text-[#D4AF37]" />
+            <h3 className="font-semibold">Limite mensal</h3>
           </div>
-          <p className="mt-1 text-sm text-zinc-500">
-            Cada uso da IA desconta créditos conforme o tamanho da tarefa. As análises básicas continuam
-            gratuitas.
+          <p className="mt-1 text-xs text-zinc-500">
+            Ao atingir o limite, a Lumi volta para as análises básicas gratuitas até o mês virar. Deixe vazio para não
+            limitar.
           </p>
-          <div className="mt-4 grid gap-3 sm:grid-cols-3">
-            {packs.map((p) => (
-              <div key={p.id} className="rounded-2xl border border-zinc-800 bg-black/30 p-4">
-                <p className="text-2xl font-semibold tabular-nums">{p.credits.toLocaleString('pt-BR')}</p>
-                <p className="text-xs text-zinc-500">créditos</p>
-                <p className="mt-3 text-sm font-semibold text-[#D4AF37]">{money(p.priceBrl)}</p>
-                <button
-                  disabled
-                  className="mt-3 w-full cursor-not-allowed rounded-xl border border-zinc-800 px-3 py-2 text-xs text-zinc-500"
-                  title="A compra online será liberada em breve"
-                >
-                  Em breve
-                </button>
+          {limit > 0 && (
+            <div className="mt-3">
+              <div className="h-2 overflow-hidden rounded-full bg-zinc-800">
+                <div
+                  className={`h-full ${limitPct >= 100 ? 'bg-red-500' : limitPct >= 80 ? 'bg-amber-400' : 'bg-emerald-500'}`}
+                  style={{ width: `${limitPct}%` }}
+                />
               </div>
-            ))}
-            {packs.length === 0 && <p className="text-sm text-zinc-500">Nenhum pacote disponível no momento.</p>}
+              <p className={`mt-1 text-xs ${limitPct >= 80 ? 'text-amber-300' : 'text-zinc-500'}`}>
+                {used} de {limit} créditos ({limitPct}%){limitPct >= 80 && limitPct < 100 ? ' · perto do limite' : ''}
+                {limitPct >= 100 ? ' · limite atingido' : ''}
+              </p>
+            </div>
+          )}
+          <div className="mt-3 flex gap-2">
+            <input
+              inputMode="numeric"
+              value={limitInput}
+              onChange={(e) => setLimitInput(e.target.value.replace(/\D/g, ''))}
+              placeholder="Sem limite"
+              className="w-full rounded-xl border border-zinc-800 bg-black/30 px-3 py-2 text-sm outline-none focus:border-[#D4AF37]"
+            />
+            <button
+              onClick={() => void saveLimit()}
+              disabled={savingLimit}
+              className="shrink-0 rounded-xl bg-[#D4AF37] px-4 py-2 text-xs font-bold text-black disabled:opacity-50"
+            >
+              {savingLimit ? '...' : 'Salvar'}
+            </button>
           </div>
-          <p className="mt-3 text-[11px] text-zinc-600">
-            Compra por Pix ou cartão em breve. Enquanto isso, fale com o suporte para recarregar.
-          </p>
         </div>
       </div>
 
-      <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6">
+      {/* Consumo por função */}
+      <div className={card}>
+        <div className="flex items-center gap-2">
+          <BarChart3 className="h-5 w-5 text-[#D4AF37]" />
+          <h3 className="font-semibold">Onde os créditos foram usados este mês</h3>
+        </div>
+        <div className="mt-4 space-y-3">
+          {featureRows.map((r) => (
+            <div key={r.feature}>
+              <div className="flex items-baseline justify-between gap-3 text-sm">
+                <span className="truncate">{r.label}</span>
+                <span className="shrink-0 tabular-nums text-zinc-400">
+                  {r.count} uso(s) · <strong className="text-white">{r.spent} créditos</strong> ≈{' '}
+                  {money(r.spent * data.creditValueBrl)}
+                </span>
+              </div>
+              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-zinc-900">
+                <div className="h-full bg-[#D4AF37]" style={{ width: `${(r.spent / maxSpent) * 100}%` }} />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Tabela de preços + simulador */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <div className={card}>
+          <div className="flex items-center gap-2">
+            <Calculator className="h-5 w-5 text-[#D4AF37]" />
+            <h3 className="font-semibold">Quanto vai custar? Simule</h3>
+          </div>
+          <p className="mt-1 text-xs text-zinc-500">Preço fixo por ação: você sabe antes quanto cada uso custa.</p>
+          <div className="mt-4 space-y-2">
+            {data.actions.map((a) => (
+              <div key={a.feature} className="grid grid-cols-[1fr_auto_5rem] items-center gap-3 text-sm">
+                <span className="truncate">{a.label}</span>
+                <span className="text-xs text-zinc-500 tabular-nums">{a.credits} créd.</span>
+                <input
+                  inputMode="numeric"
+                  value={sim[a.feature] || ''}
+                  onChange={(e) => setSim({ ...sim, [a.feature]: e.target.value.replace(/\D/g, '') })}
+                  placeholder="qtd."
+                  className="rounded-lg border border-zinc-800 bg-black/30 px-2 py-1.5 text-right text-sm outline-none focus:border-[#D4AF37]"
+                />
+              </div>
+            ))}
+            <div className="grid grid-cols-[1fr_auto_5rem] items-center gap-3 border-t border-zinc-900 pt-2 text-sm">
+              <span className="truncate">Confirmações por WhatsApp (modelo)</span>
+              <span className="text-xs text-zinc-500 tabular-nums">Meta</span>
+              <input
+                inputMode="numeric"
+                value={simWhatsApp}
+                onChange={(e) => setSimWhatsApp(e.target.value.replace(/\D/g, ''))}
+                placeholder="qtd."
+                className="rounded-lg border border-zinc-800 bg-black/30 px-2 py-1.5 text-right text-sm outline-none focus:border-[#D4AF37]"
+              />
+            </div>
+          </div>
+          <div className="mt-4 rounded-2xl border border-zinc-800 bg-black/30 p-4 text-sm">
+            <p>
+              Lumi IA: <strong className="tabular-nums">{simulation.credits} créditos</strong> ≈{' '}
+              <strong>{money(simulation.brl)}</strong>
+            </p>
+            <p className="mt-1">
+              WhatsApp (cobrado pela Meta): ≈ <strong>{money(simulation.whatsappBrl)}</strong>
+            </p>
+            {simulation.credits > wallet.balance && (
+              <p className="mt-2 text-xs text-amber-300">
+                Faltam {simulation.credits - wallet.balance} créditos no seu saldo para essa simulação.
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className={card}>
+          <div className="flex items-center gap-2">
+            <MessageCircle className="h-5 w-5 text-[#D4AF37]" />
+            <h3 className="font-semibold">WhatsApp oficial (estimativa)</h3>
+          </div>
+          <p className="mt-1 text-xs text-zinc-500">
+            Não usa créditos da Lumi. A Meta cobra direto da conta do salão, por mensagem entregue. Valores estimados
+            com a tabela pública da Meta; o valor exato aparece na fatura da Meta.
+          </p>
+          <div className="mt-4 space-y-2 text-sm">
+            <div className="flex justify-between gap-3">
+              <span className="text-zinc-400">Modelos enviados (ex.: confirmações)</span>
+              <span className="tabular-nums">
+                {whatsapp.current.templates} × {money(whatsapp.current.perTemplateBrl)}
+              </span>
+            </div>
+            <div className="flex justify-between gap-3">
+              <span className="text-zinc-400">Respostas na conversa</span>
+              <span className="tabular-nums">
+                {whatsapp.current.serviceMessages} ({whatsapp.current.freeServiceMessages} grátis/mês)
+              </span>
+            </div>
+            <div className="flex justify-between gap-3 border-t border-zinc-900 pt-2 font-semibold">
+              <span>Estimativa do mês</span>
+              <span className="tabular-nums">{money(whatsapp.current.estimatedBrl)}</span>
+            </div>
+            <p className="text-xs text-zinc-600">Mês anterior: {money(whatsapp.previous.estimatedBrl)}</p>
+          </div>
+        </div>
+      </div>
+
+      {/* Pacotes */}
+      <div className={card}>
+        <div className="flex items-center gap-2">
+          <Sparkles className="h-5 w-5 text-[#D4AF37]" />
+          <h3 className="font-semibold">Pacotes de créditos</h3>
+        </div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          {data.packs.map((p) => (
+            <div key={p.id} className="rounded-2xl border border-zinc-800 bg-black/30 p-4">
+              <p className="text-2xl font-semibold tabular-nums">{p.credits.toLocaleString('pt-BR')}</p>
+              <p className="text-xs text-zinc-500">créditos · {money(p.priceBrl / p.credits)} cada</p>
+              <p className="mt-3 text-sm font-semibold text-[#D4AF37]">{money(p.priceBrl)}</p>
+              <button
+                disabled
+                className="mt-3 w-full cursor-not-allowed rounded-xl border border-zinc-800 px-3 py-2 text-xs text-zinc-500"
+                title="A compra online será liberada em breve"
+              >
+                Em breve
+              </button>
+            </div>
+          ))}
+        </div>
+        <p className="mt-3 text-[11px] text-zinc-600">
+          A compra por Pix ou cartão entra em breve e será lançada automaticamente como despesa no Financeiro.
+          Enquanto isso, fale com o suporte para recarregar.
+        </p>
+      </div>
+
+      {/* Extrato */}
+      <div className={card}>
         <h3 className="font-semibold">Extrato</h3>
         <div className="mt-4 divide-y divide-zinc-900">
-          {ledger.length === 0 && <p className="py-6 text-center text-sm text-zinc-500">Nenhuma movimentação ainda.</p>}
-          {ledger.map((e) => {
+          {data.ledger.length === 0 && (
+            <p className="py-6 text-center text-sm text-zinc-500">Nenhuma movimentação ainda.</p>
+          )}
+          {data.ledger.map((e) => {
             const incoming = e.credits > 0;
             return (
               <div key={e.id} className="flex items-center justify-between gap-3 py-3">
