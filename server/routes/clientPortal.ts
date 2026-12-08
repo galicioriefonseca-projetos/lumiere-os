@@ -1371,11 +1371,16 @@ clientPortalRoutes.post("/reports", async (req, res) => {
       const existingReportSnap = await adminDb.collection(`salons/${salonId}/reports`)
         .where("clientId", "==", cleanClientId)
         .where("periodKey", "==", periodKey)
-        .limit(1)
+        .limit(5)
         .get();
+      // Um relatório por tipo por mês: o LocalScore de outubro não pode sobrescrever o de desempenho de outubro.
+      const wantedType = reportType || (gmbMetrics ? "google_meu_negocio" : "general");
+      const sameType = existingReportSnap.docs.find(
+        (d: any) => (d.data()?.reportType || (d.data()?.gmbMetrics ? "google_meu_negocio" : "general")) === wantedType
+      );
 
-      if (!existingReportSnap.empty) {
-        reportRef = existingReportSnap.docs[0].ref;
+      if (sameType) {
+        reportRef = sameType.ref;
       }
     }
 
@@ -1442,8 +1447,17 @@ clientPortalRoutes.post("/reports", async (req, res) => {
         targetKeyword: String(gmbMetrics.targetKeyword || "").trim(),
         topKeywords: Array.isArray(gmbMetrics.topKeywords) ? gmbMetrics.topKeywords : [],
         rating: gmbMetrics.rating ? Number(gmbMetrics.rating) : undefined,
-        reviewsCount: gmbMetrics.reviewsCount ? Number(gmbMetrics.reviewsCount) : undefined
+        reviewsCount: gmbMetrics.reviewsCount ? Number(gmbMetrics.reviewsCount) : undefined,
+        newReviews: gmbMetrics.newReviews != null ? Number(gmbMetrics.newReviews) : undefined
       } : null,
+      workDone: req.body?.workDone && typeof req.body.workDone === "object" ? {
+        posts: Number(req.body.workDone.posts || 0),
+        photos: Number(req.body.workDone.photos || 0),
+        reviewsAnswered: Number(req.body.workDone.reviewsAnswered || 0),
+        profileUpdates: Number(req.body.workDone.profileUpdates || 0),
+        notes: String(req.body.workDone.notes || "").slice(0, 1000)
+      } : undefined,
+      nextSteps: typeof req.body?.nextSteps === "string" ? req.body.nextSteps.slice(0, 1500) : undefined,
       externalUrl: externalUrl || "",
       fileUrl: fileUrl || "",
       status: status === "draft" ? "draft" : "published",

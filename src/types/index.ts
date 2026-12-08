@@ -730,6 +730,12 @@ export interface ClientReport {
   summary: string;
   reportType?: 'general' | 'google_meu_negocio' | 'meta_ads' | 'seo' | 'local_score';
   localScoreMetrics?: LocalScoreMetrics | null;
+  /** Mês do relatório (YYYY-MM). */
+  periodKey?: string;
+  /** Trabalho realizado pela agência no período. */
+  workDone?: { posts?: number; photos?: number; reviewsAnswered?: number; profileUpdates?: number; notes?: string };
+  /** Próximos passos combinados com o cliente. */
+  nextSteps?: string;
   metrics: {
     leads?: number;
     reach?: number;
@@ -773,6 +779,7 @@ export interface ClientReport {
     topKeywords?: Array<{ keyword: string; count?: number } | string>; // Consultas de busca
     rating?: number; // Avaliação média (ex: 4.9)
     reviewsCount?: number; // Total de avaliações
+    newReviews?: number; // Avaliações novas no período
   };
   startDate?: string; // YYYY-MM-DD
   endDate?: string;   // YYYY-MM-DD
