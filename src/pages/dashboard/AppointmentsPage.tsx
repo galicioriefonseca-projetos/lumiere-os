@@ -47,6 +47,16 @@ import { subscribeClientNotices } from '@/services/clientsService';
 import { ClientActiveNoticesBanner } from '@/components/clients/ClientActiveNoticesBanner';
 import { OperationType, reportFirestoreListenerError } from '@/lib/firestoreError';
 
+
+/** Nome para listas: alguns cadastros (ex.: clientes da agência) não têm "name". */
+function clientDisplayName(c: Client): string {
+  const extra = c as Client & { fullName?: string; companyName?: string; phone?: string };
+  return (
+    String(c.name || extra.fullName || extra.companyName || '').trim() ||
+    (extra.phone ? `Sem nome · ${extra.phone}` : 'Cliente sem nome')
+  );
+}
+
 export default function AppointmentsPage() {
   const { salonData, userData, currentUser } = useAuth();
   const { 
@@ -237,6 +247,7 @@ export default function AppointmentsPage() {
           arr.push({ id: d.id, ...item } as Client);
         }
       });
+      arr.sort((a, b) => clientDisplayName(a).localeCompare(clientDisplayName(b), 'pt-BR'));
       setClients(arr);
     }, (error) => {
       reportFirestoreListenerError(error, OperationType.LIST, `salons/${salonData.id}/clients`);
@@ -968,13 +979,13 @@ export default function AppointmentsPage() {
                       <div className="space-y-1.5">
                         <Label className="text-[#171717]">{clientTerm}</Label>
                         <Select value={comandaFormData.clientId} onValueChange={(v) => setComandaFormData(p => ({ ...p, clientId: v }))}>
-                          <SelectTrigger className="bg-[#FAF9F7] border-[#E5E2DC]">
+                          <SelectTrigger className="w-full bg-[#FAF9F7] border-[#E5E2DC]">
                             <SelectValue placeholder={`Escolha um(a) ${clientTerm.toLowerCase()} cadastrado(a)`} />
                           </SelectTrigger>
                           <SelectContent className="bg-white border-[#E5E2DC] text-[#171717]">
                             <SelectItem value="consumidor-final">-- Consumidor Final (Sem Cadastro) --</SelectItem>
                             {clients.map(c => (
-                              <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
+                              <SelectItem key={c.id} value={c.id}>{clientDisplayName(c)}</SelectItem>
                             ))}
                           </SelectContent>
                         </Select>
@@ -990,7 +1001,7 @@ export default function AppointmentsPage() {
                       <div className="space-y-1.5">
                         <Label className="text-[#171717]">Profissional Inicial</Label>
                         <Select required value={comandaFormData.professionalId} onValueChange={(v) => setComandaFormData(p => ({ ...p, professionalId: v }))}>
-                          <SelectTrigger className="bg-[#FAF9F7] border-[#E5E2DC]">
+                          <SelectTrigger className="w-full bg-[#FAF9F7] border-[#E5E2DC]">
                             <SelectValue placeholder="Selecione quem fará o primeiro atendimento" />
                           </SelectTrigger>
                           <SelectContent className="bg-white border-[#E5E2DC] text-[#171717]">
@@ -1004,7 +1015,7 @@ export default function AppointmentsPage() {
                       <div className="space-y-1.5">
                         <Label className="text-[#171717]">Serviço de Entrada</Label>
                         <Select required value={comandaFormData.serviceId} onValueChange={(v) => setComandaFormData(p => ({ ...p, serviceId: v }))}>
-                          <SelectTrigger className="bg-[#FAF9F7] border-[#E5E2DC]">
+                          <SelectTrigger className="w-full bg-[#FAF9F7] border-[#E5E2DC]">
                             <SelectValue placeholder="Qual o procedimento inicial?" />
                           </SelectTrigger>
                           <SelectContent className="bg-white border-[#E5E2DC] text-[#171717]">
@@ -1377,9 +1388,9 @@ export default function AppointmentsPage() {
                         <div className="space-y-1.5">
                           <Label className="text-[#171717]">Cliente</Label>
                           <Select required value={formData.clientId} onValueChange={(v) => setFormData(p => ({ ...p, clientId: v }))}>
-                            <SelectTrigger className="bg-[#FAF9F7] border-[#E5E2DC]"><SelectValue placeholder="Selecione um cliente" /></SelectTrigger>
+                            <SelectTrigger className="w-full bg-[#FAF9F7] border-[#E5E2DC]"><SelectValue placeholder="Selecione um cliente" /></SelectTrigger>
                             <SelectContent className="bg-white border-[#E5E2DC] text-[#171717]">
-                              {clients.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+                              {clients.map(c => <SelectItem key={c.id} value={c.id}>{clientDisplayName(c)}</SelectItem>)}
                             </SelectContent>
                           </Select>
                         </div>
@@ -1392,7 +1403,7 @@ export default function AppointmentsPage() {
                         <div className="space-y-1.5">
                           <Label className="text-[#171717]">Serviço</Label>
                           <Select required value={formData.serviceId} onValueChange={(v) => setFormData(p => ({ ...p, serviceId: v }))}>
-                            <SelectTrigger className="bg-[#FAF9F7] border-[#E5E2DC]"><SelectValue placeholder="Selecione o serviço" /></SelectTrigger>
+                            <SelectTrigger className="w-full bg-[#FAF9F7] border-[#E5E2DC]"><SelectValue placeholder="Selecione o serviço" /></SelectTrigger>
                             <SelectContent className="bg-white border-[#E5E2DC] text-[#171717]">
                               {services.map(s => <SelectItem key={s.id} value={s.id}>{s.name} ({formatBRL(s.price)})</SelectItem>)}
                             </SelectContent>
@@ -1404,7 +1415,7 @@ export default function AppointmentsPage() {
                     <div className="space-y-1.5">
                       <Label className="text-[#171717]">Profissional</Label>
                       <Select required value={formData.professionalId} onValueChange={(v) => setFormData(p => ({ ...p, professionalId: v }))}>
-                        <SelectTrigger className="bg-[#FAF9F7] border-[#E5E2DC]"><SelectValue placeholder="Escolha o profissional" /></SelectTrigger>
+                        <SelectTrigger className="w-full bg-[#FAF9F7] border-[#E5E2DC]"><SelectValue placeholder="Escolha o profissional" /></SelectTrigger>
                         <SelectContent className="bg-white border-[#E5E2DC] text-[#171717]">
                           {professionals.map(p => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
                         </SelectContent>
@@ -1420,7 +1431,7 @@ export default function AppointmentsPage() {
                           value={formData.resourceId || 'none'}
                           onValueChange={(v) => setFormData(p => ({ ...p, resourceId: v === 'none' ? '' : v }))}
                         >
-                          <SelectTrigger className="bg-[#FAF9F7] border-[#E5E2DC]">
+                          <SelectTrigger className="w-full bg-[#FAF9F7] border-[#E5E2DC]">
                             <SelectValue placeholder="Nenhum recurso vinculado" />
                           </SelectTrigger>
                           <SelectContent className="bg-white border-[#E5E2DC] text-[#171717]">
@@ -1466,7 +1477,7 @@ export default function AppointmentsPage() {
                           value={String(formData.blockDuration)}
                           onValueChange={(v) => setFormData(p => ({ ...p, blockDuration: Number(v) }))}
                         >
-                          <SelectTrigger className="bg-[#FAF9F7] border-[#E5E2DC]"><SelectValue /></SelectTrigger>
+                          <SelectTrigger className="w-full bg-[#FAF9F7] border-[#E5E2DC]"><SelectValue /></SelectTrigger>
                           <SelectContent className="bg-white border-[#E5E2DC] text-[#171717]">
                             <SelectItem value="30">30 minutos</SelectItem>
                             <SelectItem value="60">1 hora</SelectItem>
@@ -1483,7 +1494,7 @@ export default function AppointmentsPage() {
                       <div className="space-y-1.5">
                         <Label className="text-[#171717]">Status</Label>
                         <Select value={formData.status} onValueChange={(v: AppointmentStatus) => setFormData(p => ({ ...p, status: v }))}>
-                          <SelectTrigger className="bg-[#FAF9F7] border-[#E5E2DC]"><SelectValue /></SelectTrigger>
+                          <SelectTrigger className="w-full bg-[#FAF9F7] border-[#E5E2DC]"><SelectValue /></SelectTrigger>
                           <SelectContent className="bg-white border-[#E5E2DC] text-[#171717]">
                             <SelectItem value="scheduled">Agendado</SelectItem>
                             <SelectItem value="confirmed">Confirmado</SelectItem>
