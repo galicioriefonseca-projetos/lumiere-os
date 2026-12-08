@@ -156,7 +156,10 @@ async function syncAuthenticatedGoogleUser(user: AuthUser): Promise<AuthUser> {
     }
   } else {
     const currentRole = existingData?.role;
-    if (isPlatformAdminExplicit && currentRole !== 'platform_admin') {
+    // Conta híbrida (admin da plataforma + dono/gestor de salão, ex.: conta da agência):
+    // mantém o papel do salão. O acesso ao Painel Master vem de platformAdmins/{uid}.
+    const isHybridAdmin = Boolean(existingData?.salonId) && Boolean(currentRole) && currentRole !== 'platform_admin';
+    if (isPlatformAdminExplicit && currentRole !== 'platform_admin' && !isHybridAdmin) {
       try {
         await updateDoc(doc(db, 'users', user.uid), {
           role: 'platform_admin',
