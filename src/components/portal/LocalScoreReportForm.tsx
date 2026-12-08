@@ -56,7 +56,15 @@ export default function LocalScoreReportForm({ clientId, metrics, onChange, onPa
         body: JSON.stringify({ pdfBase64, fileName: file.name, clientId, reportType: 'local_score' }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || 'Não foi possível ler o PDF.');
+      if (!res.ok) {
+        const busy = res.status === 503 || res.status === 504;
+        throw new Error(
+          data.error ||
+            (busy
+              ? 'A leitura demorou demais (IA sobrecarregada). Tente de novo em 1 ou 2 minutos.'
+              : `Não foi possível ler o PDF (erro ${res.status}).`)
+        );
+      }
       const parsed = data.parsedData as LocalScoreMetrics;
       onChange(parsed);
       onParsed(parsed);
