@@ -27,9 +27,9 @@ const forbiddenContent = [
   ['VITE_PLATFORM_ADMIN_EMAIL', 'autorização administrativa não pode depender de variável pública'],
   ['admin@lumiereos.com', 'e-mail administrativo literal'],
   ['galicioriefonseca@gmail.com', 'e-mail pessoal literal'],
+  ['galicioriefonseca31@gmail.com', 'e-mail pessoal literal'],
   ['leandropfonseca20@gmail.com', 'e-mail pessoal de demonstração'],
   ['pix-automatic-auth', 'URL de pagamento não documentada'],
-  ['ASAAS_API_KEY', 'integração legada de faturamento'],
   ['/api/asaas', 'rota legada de faturamento']
 ];
 

@@ -25,7 +25,6 @@ export function isDemoEmail(email?: string | null): boolean {
   return (
     normalized === CANONICAL_DEMO_EMAIL ||
     normalized === "demo@example.com" ||
-    normalized === "leandropfonseca20@gmail.com" ||
     /^demo\.[a-z0-9]+@demo\.lumiereos\.com\.br$/i.test(normalized)
   );
 }
