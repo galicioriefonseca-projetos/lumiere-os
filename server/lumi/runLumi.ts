@@ -9,6 +9,7 @@ import {
   type LumiFeature,
 } from "./creditConfig.js";
 import { commitReservation, releaseReservation, reserveCredits } from "./creditWallet.js";
+import { commitUserCredits, releaseUserCredits, reserveUserCredits, type UserReservation } from "./userWallet.js";
 
 export type { LumiFeature } from "./creditConfig.js";
 
@@ -23,8 +24,11 @@ export class LumiInputTooLargeError extends Error {
 }
 
 export interface RunLumiInput {
+  /** Carteira do salão que paga. Ignorado quando `personal` é true. */
   salonId: string;
   uid: string;
+  /** true = cobra da carteira pessoal do usuário (bonificação do salão atual primeiro, depois compra própria). */
+  personal?: boolean;
   feature: LumiFeature;
   system?: string;
   messages: ClaudeMessage[];
@@ -78,7 +82,9 @@ export async function runLumi(input: RunLumiInput): Promise<RunLumiResult> {
     throw new LumiInputTooLargeError("O conteúdo enviado é grande demais para esta função da Lumi.");
   }
 
-  await reserveCredits(input.salonId, credits);
+  let userReservation: UserReservation | null = null;
+  if (input.personal) userReservation = await reserveUserCredits(input.uid, credits);
+  else await reserveCredits(input.salonId, credits);
 
   let result: ClaudeResult;
   try {
@@ -90,22 +96,25 @@ export async function runLumi(input: RunLumiInput): Promise<RunLumiResult> {
       model,
     });
   } catch (err) {
-    await releaseReservation(input.salonId, credits).catch((e) =>
-      console.error("[Lumi] falha ao devolver reserva", input.salonId, credits, e)
-    );
+    const release = userReservation
+      ? releaseUserCredits(userReservation)
+      : releaseReservation(input.salonId, credits);
+    await release.catch((e) => console.error("[Lumi] falha ao devolver reserva", input.salonId, input.uid, credits, e));
     if (err instanceof ClaudeApiError) throw err;
     throw new ClaudeApiError("A Lumi não conseguiu responder agora.", 500);
   }
 
   const realUsd = costUsd(config, result.model, result.usage);
-  const balanceAfter = await commitReservation(input.salonId, credits, {
+  const usageEntry = {
     feature: input.feature,
-    uid: input.uid,
     model: result.model,
     inputTokens: result.usage.inputTokens,
     outputTokens: result.usage.outputTokens,
     costUsd: Number(realUsd.toFixed(6)),
-  });
+  };
+  const balanceAfter = userReservation
+    ? await commitUserCredits(userReservation, usageEntry)
+    : await commitReservation(input.salonId, credits, { ...usageEntry, uid: input.uid });
 
   return { ...result, creditsCharged: credits, balanceAfter };
 }

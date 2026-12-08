@@ -4,7 +4,7 @@ import { getAdminDb } from '../../shared/firebaseAdmin.js';
 import { billingService } from '../../billing/BillingService.js';
 import { sendCompanySetupEmail } from '../../shared/email.js';
 import { env } from '../../config/env.js';
-import { handleCreditPurchaseEvent, isCreditPurchaseReference } from '../../lumi/creditPurchase.js';
+import { handleCreditPurchaseEvent, handlePersonalPurchaseEvent, isCreditPurchaseReference, isPersonalPurchaseReference } from '../../lumi/creditPurchase.js';
 
 export default async function asaasWebhookHandler(req: VercelRequest, res: VercelResponse) {
   if (req.method && req.method !== 'POST') {
@@ -76,6 +76,11 @@ export default async function asaasWebhookHandler(req: VercelRequest, res: Verce
     if (isCreditPurchaseReference(externalReference)) {
       const outcome = await handleCreditPurchaseEvent(String(event), body.payment || {});
       console.log(`[Asaas Webhook] Créditos Lumi: ${event} -> ${outcome}`);
+      return res.status(200).json({ received: true, lumiCredits: outcome });
+    }
+    if (isPersonalPurchaseReference(externalReference)) {
+      const outcome = await handlePersonalPurchaseEvent(String(event), body.payment || {});
+      console.log(`[Asaas Webhook] Créditos Lumi (pessoal): ${event} -> ${outcome}`);
       return res.status(200).json({ received: true, lumiCredits: outcome });
     }
 

@@ -94,3 +94,22 @@ describe("credit purchase reference", async () => {
     expect(parsePurchaseReference("lumicredits:salon_ABC")).toBeNull();
   });
 });
+
+describe("personal purchase helpers", async () => {
+  const { buildPersonalReference, parsePersonalReference, isValidCpf, isCreditPurchaseReference } = await import(
+    "../server/lumi/creditPurchase"
+  );
+
+  it("round-trips user purchase reference and does not collide with salon refs", () => {
+    const ref = buildPersonalReference("uid_123", "pX");
+    expect(parsePersonalReference(ref)).toEqual({ uid: "uid_123", purchaseId: "pX" });
+    expect(isCreditPurchaseReference(ref)).toBe(false);
+  });
+
+  it("validates CPF check digits", () => {
+    expect(isValidCpf("529.982.247-25")).toBe(true);
+    expect(isValidCpf("529.982.247-24")).toBe(false);
+    expect(isValidCpf("111.111.111-11")).toBe(false);
+    expect(isValidCpf("123")).toBe(false);
+  });
+});

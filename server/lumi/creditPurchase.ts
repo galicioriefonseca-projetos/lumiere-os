@@ -5,6 +5,7 @@ import { billingService } from "../billing/BillingService.js";
 import { getLumiCreditConfig } from "./creditConfig.js";
 import { isClaudeConfigured } from "./claudeClient.js";
 import { addCredits, getWallet } from "./creditWallet.js";
+import { addPurchasedUserCredits, removePurchasedUserCredits } from "./userWallet.js";
 
 /**
  * Compra de pacotes de créditos da Lumi via Asaas (Pix, boleto ou cartão).
@@ -271,5 +272,146 @@ export async function handleCreditPurchaseEvent(event: string, payment: AsaasPay
     return "cancelled";
   }
 
+  return "ignored:event";
+}
+
+// ===========================================================================
+// Compra pessoal (profissional paga com o próprio CPF; créditos ficam com a pessoa)
+// ===========================================================================
+
+const PRO_REF_PREFIX = "lumipro:";
+
+export function buildPersonalReference(uid: string, purchaseId: string) {
+  return `${PRO_REF_PREFIX}${uid}:${purchaseId}`;
+}
+
+export function parsePersonalReference(ref: string): { uid: string; purchaseId: string } | null {
+  if (!ref.startsWith(PRO_REF_PREFIX)) return null;
+  const [uid, purchaseId] = ref.slice(PRO_REF_PREFIX.length).split(":");
+  if (!uid || !purchaseId || !SAFE_ID.test(uid) || !SAFE_ID.test(purchaseId)) return null;
+  return { uid, purchaseId };
+}
+
+export function isPersonalPurchaseReference(ref: string) {
+  return ref.startsWith(PRO_REF_PREFIX);
+}
+
+/** Valida CPF (dígitos verificadores). */
+export function isValidCpf(raw: string): boolean {
+  const cpf = raw.replace(/\D/g, "");
+  if (cpf.length !== 11 || /^(\d)\1{10}$/.test(cpf)) return false;
+  const calc = (len: number) => {
+    let sum = 0;
+    for (let i = 0; i < len; i++) sum += Number(cpf[i]) * (len + 1 - i);
+    const rest = (sum * 10) % 11;
+    return rest === 10 ? 0 : rest;
+  };
+  return calc(9) === Number(cpf[9]) && calc(10) === Number(cpf[10]);
+}
+
+export async function createPersonalPurchase(
+  uid: string,
+  packId: string,
+  cpfInput?: string
+): Promise<{ purchaseId: string; invoiceUrl: string; reused: boolean }> {
+  const config = await getLumiCreditConfig();
+  if (!config.enabled || !isClaudeConfigured()) {
+    throw new PurchaseError(503, "A venda de créditos abre assim que a Lumi IA estiver ativa.");
+  }
+  const pack = config.packs.find((p) => p.id === packId && p.active);
+  if (!pack) throw new PurchaseError(400, "Pacote indisponível.");
+
+  const db = getAdminDb();
+  const userRef = db.doc(`users/${uid}`);
+  const user = (await userRef.get()).data() || {};
+  const purchases = db.collection(`users/${uid}/lumiPurchases`);
+
+  const recent = await purchases.where("status", "==", "pending").limit(20).get();
+  const reusable = recent.docs.find((d) => {
+    const p = d.data();
+    return p.packId === pack.id && p.invoiceUrl && Date.now() - Number(p.createdAt || 0) < 60 * 60 * 1000;
+  });
+  if (reusable) return { purchaseId: reusable.id, invoiceUrl: String(reusable.data().invoiceUrl), reused: true };
+
+  const settings = await getAsaasSettings(db);
+  if (!settings.apiKey) throw new PurchaseError(503, "O pagamento online ainda não está configurado.");
+
+  const billing = (user.lumiBilling || {}) as { cpf?: string; asaasCustomerId?: string };
+  let customerId = billing.asaasCustomerId || "";
+  if (!customerId) {
+    const cpf = String(cpfInput || billing.cpf || "").replace(/\D/g, "");
+    if (!isValidCpf(cpf)) throw new PurchaseError(400, "Informe um CPF válido para emitir a cobrança no seu nome.");
+    const name = String(user.fullName || user.name || "").trim();
+    const email = String(user.email || "").trim();
+    if (!name || !email) throw new PurchaseError(400, "Complete seu nome e e-mail no perfil antes de comprar.");
+    const customer = await asaasProvider.createCustomer(settings.mode, settings.apiKey, {
+      name,
+      email,
+      cpfCnpj: cpf,
+      externalReference: `user:${uid}`,
+    });
+    customerId = customer.id;
+    await userRef.set({ lumiBilling: { asaasCustomerId: customerId, cpfLast4: cpf.slice(-4) } }, { merge: true });
+  }
+
+  const ref = purchases.doc();
+  const payment = await asaasProvider.createPayment(settings.mode, settings.apiKey, {
+    customer: customerId,
+    value: pack.priceBrl,
+    dueDate: todayYmd(1),
+    description: `LumièreOS — ${pack.credits} créditos da Lumi IA (pessoal)`,
+    externalReference: buildPersonalReference(uid, ref.id),
+  });
+  if (!payment?.id || !payment.invoiceUrl) {
+    throw new PurchaseError(502, "O sistema de pagamento não retornou a fatura. Tente novamente.");
+  }
+  await ref.set({
+    packId: pack.id,
+    credits: pack.credits,
+    priceBrl: pack.priceBrl,
+    status: "pending",
+    asaasPaymentId: payment.id,
+    invoiceUrl: payment.invoiceUrl,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  });
+  return { purchaseId: ref.id, invoiceUrl: payment.invoiceUrl, reused: false };
+}
+
+export async function handlePersonalPurchaseEvent(event: string, payment: AsaasPaymentPayload): Promise<string> {
+  const parsed = parsePersonalReference(String(payment?.externalReference || ""));
+  const paymentId = String(payment?.id || "");
+  if (!parsed || !paymentId) return "ignored:invalid-reference";
+  const db = getAdminDb();
+  const purchaseRef = db.doc(`users/${parsed.uid}/lumiPurchases/${parsed.purchaseId}`);
+  const snap = await purchaseRef.get();
+  if (!snap.exists) return "ignored:purchase-not-found";
+  const purchase = snap.data() || {};
+  if (purchase.asaasPaymentId && purchase.asaasPaymentId !== paymentId) return "ignored:payment-mismatch";
+  const credits = Number(purchase.credits || 0);
+  const now = Date.now();
+
+  if (PAID_EVENTS.has(event)) {
+    if (Number(payment.value || 0) + 0.01 < Number(purchase.priceBrl || 0)) return "ignored:value-mismatch";
+    const r = await addPurchasedUserCredits(parsed.uid, credits, {
+      paymentId,
+      note: `Compra de ${credits} créditos`,
+    });
+    if (purchase.status !== "paid") await purchaseRef.set({ status: "paid", paidAt: now, updatedAt: now }, { merge: true });
+    return r.duplicated ? "duplicate" : "credited";
+  }
+  if (REVERSAL_EVENTS.has(event)) {
+    if (purchase.status !== "paid") {
+      await purchaseRef.set({ status: "cancelled", updatedAt: now }, { merge: true });
+      return "cancelled-before-payment";
+    }
+    const removed = await removePurchasedUserCredits(parsed.uid, credits, paymentId);
+    await purchaseRef.set({ status: "refunded", refundedAt: now, creditsRemoved: removed, updatedAt: now }, { merge: true });
+    return "refunded";
+  }
+  if (CANCEL_EVENTS.has(event) && purchase.status === "pending") {
+    await purchaseRef.set({ status: event === "PAYMENT_OVERDUE" ? "expired" : "cancelled", updatedAt: now }, { merge: true });
+    return "cancelled";
+  }
   return "ignored:event";
 }

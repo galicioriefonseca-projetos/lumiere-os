@@ -11,7 +11,7 @@ export interface LumiWallet {
 
 export interface LumiLedgerEntry {
   id: string;
-  type: 'usage' | 'grant' | 'purchase' | 'adjustment';
+  type: 'usage' | 'grant' | 'purchase' | 'adjustment' | 'bonus_out' | 'bonus_return';
   credits: number;
   balanceAfter: number;
   feature?: string;
@@ -116,12 +116,16 @@ export const LUMI_FEATURE_LABELS: Record<string, string> = {
   report_diagnosis: 'Diagnóstico de relatório',
   catalog_pdf: 'Importação de catálogo PDF',
   crm_assist: 'Sugestão de resposta no CRM',
+  pro_caption: 'Legenda para Instagram',
+  pro_followup: 'Mensagem de retorno ao cliente',
 };
 
 export function describeLedgerEntry(e: LumiLedgerEntry): string {
   if (e.type === 'usage') return LUMI_FEATURE_LABELS[e.feature || ''] || 'Uso da Lumi IA';
   if (e.type === 'purchase') return e.note || 'Compra de créditos';
   if (e.type === 'grant') return e.note || 'Créditos concedidos';
+  if (e.type === 'bonus_out') return e.note || 'Bonificação para a equipe';
+  if (e.type === 'bonus_return') return e.note || 'Bonificação devolvida';
   return e.note || 'Ajuste de créditos';
 }
 
@@ -165,4 +169,90 @@ export function grantLumiCredits(salonId: string, credits: number, note: string)
     method: 'POST',
     body: JSON.stringify({ salonId, credits, note }),
   });
+}
+
+// ===========================================================================
+// Carteira pessoal (profissional) e bonificação da equipe
+// ===========================================================================
+
+export interface LumiPersonalWallet {
+  purchased: number;
+  bonus: number;
+  salonName: string;
+  total: number;
+  ledger: Array<{ id: string; type: string; credits: number; note?: string; feature?: string; createdAt: number }>;
+  enabled: boolean;
+  packs: LumiCreditPack[];
+  pendingPurchases: Array<{ id: string; credits: number; priceBrl: number; invoiceUrl: string; createdAt: number }>;
+  hasBillingProfile: boolean;
+  actions: Array<{ feature: string; label: string; credits: number }>;
+}
+
+export function getMyLumiWallet() {
+  return authedFetch<LumiPersonalWallet>('/api/lumi/me/wallet');
+}
+
+export function purchaseMyLumiCredits(packId: string, cpf?: string) {
+  return authedFetch<{ purchaseId: string; invoiceUrl: string; reused: boolean }>('/api/lumi/me/purchase', {
+    method: 'POST',
+    body: JSON.stringify({ packId, ...(cpf ? { cpf } : {}) }),
+  });
+}
+
+export function generateProCaption(input: {
+  service: string;
+  details?: string;
+  tone: 'descontraido' | 'elegante' | 'tecnico';
+  city?: string;
+  withHashtags: boolean;
+}) {
+  return authedFetch<{ text: string; creditsCharged: number; creditsBalance: number }>('/api/lumi/me/caption', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export function generateProFollowup(input: {
+  clientFirstName: string;
+  service: string;
+  goal: 'retorno' | 'agradecimento' | 'avaliacao' | 'manutencao';
+  daysSince?: number;
+  notes?: string;
+}) {
+  return authedFetch<{ text: string; creditsCharged: number; creditsBalance: number }>('/api/lumi/me/followup', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export interface LumiTeamMember {
+  professionalId: string;
+  name: string;
+  hasAccount: boolean;
+  bonusBalance: number;
+}
+
+export function getLumiTeam() {
+  return authedFetch<{ salonBalance: number; professionals: LumiTeamMember[] }>('/api/lumi/team');
+}
+
+export function grantLumiBonus(professionalId: string, credits: number, reason: string) {
+  return authedFetch<{ salonBalance: number; userBonus: number }>('/api/lumi/team/bonus', {
+    method: 'POST',
+    body: JSON.stringify({ professionalId, credits, reason }),
+  });
+}
+
+/** Devolve ao salão a bonificação não usada. Chamar ANTES de inativar/excluir a ficha. */
+export async function reclaimLumiBonus(professionalId: string): Promise<number> {
+  try {
+    const r = await authedFetch<{ returned: number }>('/api/lumi/team/reclaim', {
+      method: 'POST',
+      body: JSON.stringify({ professionalId }),
+    });
+    return r.returned;
+  } catch (err) {
+    console.warn('[Lumi] Não foi possível devolver a bonificação agora; será devolvida automaticamente depois.', err);
+    return 0;
+  }
 }

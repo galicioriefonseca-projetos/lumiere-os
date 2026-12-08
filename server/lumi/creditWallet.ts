@@ -13,7 +13,7 @@ import { getAdminDb } from "../shared/firebaseAdmin.js";
  * confirma (extrato + consumo do mês); se falhar, devolve. Saldo nunca negativo.
  */
 
-export type LedgerType = "usage" | "grant" | "purchase" | "adjustment";
+export type LedgerType = "usage" | "grant" | "purchase" | "adjustment" | "bonus_out" | "bonus_return";
 
 export interface LedgerEntry {
   type: LedgerType;
@@ -200,7 +200,7 @@ export async function recordWhatsAppSend(salonId: string, kind: "template" | "se
 export async function addCredits(
   salonId: string,
   credits: number,
-  type: Exclude<LedgerType, "usage">,
+  type: Exclude<LedgerType, "usage" | "bonus_out" | "bonus_return">,
   meta: { uid?: string; note?: string; reference?: string; idempotencyKey?: string }
 ): Promise<{ balance: number; duplicated: boolean }> {
   if (!Number.isInteger(credits) || credits === 0) throw new Error("Quantidade de créditos inválida.");

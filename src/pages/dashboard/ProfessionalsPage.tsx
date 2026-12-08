@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useAlerts } from '../../hooks/useAlerts';
 import { db, auth } from '@/lib/firebase';
+import { reclaimLumiBonus } from '@/services/lumiCreditsService';
 import {
   collection,
   query,
@@ -827,6 +828,11 @@ export default function ProfessionalsPage() {
   const toggleStatus = async (prof: EnrichedProfessional) => {
     if (!salonData) return;
     try {
+      if (prof.isActive) {
+        // Desligamento: créditos Lumi bonificados e não usados voltam para o salão.
+        const returned = await reclaimLumiBonus(prof.id);
+        if (returned > 0) toast.info(`${returned} crédito(s) Lumi bonificado(s) voltaram para o salão.`);
+      }
       const profRef = doc(db, `salons/${salonData.id}/professionals`, prof.id);
       await updateDoc(profRef, {
         isActive: !prof.isActive,
@@ -900,6 +906,8 @@ export default function ProfessionalsPage() {
   const handleDeleteConfirm = async () => {
     if (!salonData || !deletingProf) return;
     try {
+      const returned = await reclaimLumiBonus(deletingProf.id);
+      if (returned > 0) toast.info(`${returned} crédito(s) Lumi bonificado(s) voltaram para o salão.`);
       const profRef = doc(db, `salons/${salonData.id}/professionals`, deletingProf.id);
       await deleteDoc(profRef);
       toast.success(`Profissional ${deletingProf.name} excluído definitivamente.`);
