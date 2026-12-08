@@ -281,7 +281,11 @@ export async function saveWhatsAppSettings(payload: {
   webhookVerifyToken?: string;
   confirmationTemplateName?: string;
   confirmationTemplateLanguage?: string;
-}): Promise<{ success: boolean; webhookVerifyToken: string }> {
+}): Promise<{
+  success: boolean;
+  webhookVerifyToken: string;
+  wabaSubscription?: { ok: boolean; error?: string };
+}> {
   const headers = await getAuthHeaders();
   const res = await fetch('/api/appointments/whatsapp-settings', {
     method: 'POST',

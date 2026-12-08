@@ -263,3 +263,33 @@ export function shouldAdvanceStatus(current: unknown, next: NormalizedStatus["st
   if (cur === STATUS_RANK.failed) return false;
   return STATUS_RANK[next] > cur;
 }
+
+// ---------------------------------------------------------------------------
+// Inscrição do app na conta do WhatsApp (WABA)
+// ---------------------------------------------------------------------------
+
+/**
+ * A Meta só envia webhooks (mensagens recebidas, status) de uma WABA para apps inscritos nela.
+ * POST /{waba-id}/subscribed_apps inscreve o app dono do token. É idempotente.
+ */
+export async function subscribeAppToWaba(
+  wabaId: string,
+  accessToken: string
+): Promise<{ ok: boolean; error?: string }> {
+  if (!/^\d{5,30}$/.test(wabaId)) return { ok: false, error: "WABA ID inválido." };
+  try {
+    const response = await fetch(
+      `https://graph.facebook.com/${getGraphApiVersion()}/${encodeURIComponent(wabaId)}/subscribed_apps`,
+      { method: "POST", headers: { Authorization: `Bearer ${accessToken}` } }
+    );
+    const json = (await response.json().catch(() => ({}))) as {
+      success?: boolean;
+      error?: { message?: string; code?: number };
+    };
+    if (response.ok && json.success !== false) return { ok: true };
+    const code = typeof json.error?.code === "number" ? json.error.code : undefined;
+    return { ok: false, error: friendlyWhatsAppError(code, json.error?.message || `HTTP ${response.status}`) };
+  } catch (err: unknown) {
+    return { ok: false, error: err instanceof Error ? err.message : "Erro de rede com a Graph API." };
+  }
+}
