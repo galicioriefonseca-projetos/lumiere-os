@@ -157,7 +157,19 @@ export const WhatsAppSettingsDialog: React.FC<WhatsAppSettingsDialogProps> = ({
       }
       setAccessToken('');
       setWebhookSecret('');
-      toast.success('Configurações e Webhook de confirmação salvos!');
+      if (res.wabaSubscription && !res.wabaSubscription.ok) {
+        toast.warning(
+          `Configurações salvas, mas a Meta recusou a inscrição do app na conta do WhatsApp: ${
+            res.wabaSubscription.error || 'erro desconhecido'
+          }. Confira o token (permissões whatsapp_business_management e whatsapp_business_messaging).`
+        );
+      } else {
+        toast.success(
+          res.wabaSubscription?.ok
+            ? 'Configurações salvas e conta do WhatsApp conectada ao LumièreOS!'
+            : 'Configurações e Webhook de confirmação salvos!'
+        );
+      }
       onOpenChange(false);
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Erro ao salvar.');

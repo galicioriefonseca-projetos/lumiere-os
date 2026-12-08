@@ -19,6 +19,7 @@ import {
   sendCloudMessage,
   sendCloudTemplate,
   shouldAdvanceStatus,
+  subscribeAppToWaba,
   verifyMetaSignature,
   type MetaStatusEvent,
 } from "../whatsapp/cloudApi.js";
@@ -447,9 +448,30 @@ router.post("/whatsapp-settings", adminLimiter, async (req: Request, res: Respon
 
     await syncWebhookRoutingIndexes(adminDb, salonId, verifyTokenToSave, phoneNumberId);
 
+    // Inscreve o app na WABA para a Meta passar a enviar mensagens recebidas e status de entrega.
+    let wabaSubscription: { ok: boolean; error?: string } | undefined;
+    if (enabled && wabaId && plainToken) {
+      wabaSubscription = await subscribeAppToWaba(wabaId, plainToken);
+      await adminDb
+        .doc(`salons/${salonId}/integrations/whatsapp`)
+        .set(
+          {
+            wabaSubscribed: wabaSubscription.ok,
+            wabaSubscriptionError: wabaSubscription.ok ? null : wabaSubscription.error || null,
+            wabaSubscriptionCheckedAt: Date.now(),
+          },
+          { merge: true }
+        )
+        .catch(() => null);
+      if (!wabaSubscription.ok) {
+        console.warn("[WhatsApp Settings] Falha ao inscrever app na WABA:", wabaSubscription.error);
+      }
+    }
+
     return res.json({
       success: true,
       enabled,
+      ...(wabaSubscription ? { wabaSubscription } : {}),
       hasAccessToken: Boolean(finalToken),
       hasWebhookSecret: Boolean(finalWebhookSecret),
       webhookVerifyToken: verifyTokenToSave,
