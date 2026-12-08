@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react';
+import { GmbPerformanceFields } from '@/components/portal/GmbPerformanceFields';
+import { buildGmbMetrics, buildWorkDone, emptyReportForm, findPreviousReport, reportToForm, type ReportFormState } from '@/components/portal/reportForm';
 import { useAuth } from '../../contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -242,36 +244,7 @@ export default function ClientPortalManagementPage() {
   });
 
   // Report Form State (com clientId obrigatório)
-  const [reportForm, setReportForm] = useState({
-    title: '',
-    clientId: '',
-    clientName: '',
-    clientEmail: '',
-    period: 'Outubro / 2026',
-    periodInput: '2026-10',
-    summary: '',
-    reportType: 'google_meu_negocio' as 'google_meu_negocio' | 'general' | 'meta_ads' | 'local_score',
-    leads: 0,
-    reach: 0,
-    conversions: 0,
-    investment: 0,
-    revenue: 0,
-    roas: 0,
-    // Métricas GMB / Google Maps
-    directionRequests: 0,
-    calls: 0,
-    websiteClicks: 0,
-    chatClicks: 0,
-    mapsImpressions: 0,
-    searchImpressions: 0,
-    rankingPosition: 1,
-    targetKeyword: '',
-    topKeywordsStr: '',
-    rating: 5.0,
-    reviewsCount: 0,
-    externalUrl: '',
-    status: 'published'
-  });
+  const [reportForm, setReportForm] = useState<ReportFormState>(() => emptyReportForm());
 
   // Dados do relatório LocalScore (lidos do PDF e revisados pela agência)
   const [localScoreMetrics, setLocalScoreMetrics] = useState<LocalScoreMetrics | null>(null);
@@ -578,9 +551,7 @@ export default function ClientPortalManagementPage() {
       setActionLoading(true);
       const idToken = await currentUser.getIdToken();
 
-      const keywordsArray = reportForm.topKeywordsStr
-        ? reportForm.topKeywordsStr.split(/[\n,]+/).map(k => k.trim()).filter(Boolean)
-        : [];
+      const isGmbReport = reportForm.reportType === 'google_meu_negocio';
 
       const payload = {
         title: reportForm.title,
@@ -599,19 +570,9 @@ export default function ClientPortalManagementPage() {
           roas: Number(reportForm.roas || 0)
         },
         localScoreMetrics: isLocalScore ? localScoreMetrics : undefined,
-        gmbMetrics: isLocalScore ? undefined : {
-          directionRequests: Number(reportForm.directionRequests || 0),
-          calls: Number(reportForm.calls || 0),
-          websiteClicks: Number(reportForm.websiteClicks || 0),
-          chatClicks: Number(reportForm.chatClicks || 0),
-          mapsImpressions: Number(reportForm.mapsImpressions || 0),
-          searchImpressions: Number(reportForm.searchImpressions || 0),
-          rankingPosition: reportForm.rankingPosition ? Number(reportForm.rankingPosition) : 1,
-          targetKeyword: reportForm.targetKeyword.trim(),
-          topKeywords: keywordsArray,
-          rating: reportForm.rating ? Number(reportForm.rating) : 5.0,
-          reviewsCount: Number(reportForm.reviewsCount || 0)
-        },
+        gmbMetrics: isGmbReport ? buildGmbMetrics(reportForm) : undefined,
+        workDone: isGmbReport ? buildWorkDone(reportForm) : undefined,
+        nextSteps: isGmbReport ? reportForm.nextSteps.trim() : undefined,
         externalUrl: reportForm.externalUrl,
         status: reportForm.status
       };
@@ -1810,35 +1771,7 @@ export default function ClientPortalManagementPage() {
                     onClick={() => {
                       setEditingReport(null);
                       setLocalScoreMetrics(null);
-                      setReportForm({
-                        title: `Desempenho Google Meu Negócio - ${selectedCompanyObj?.name || ''}`,
-                        clientId: selectedAgencyCompanyId,
-                        clientName: selectedCompanyObj?.name || '',
-                        clientEmail: selectedCompanyObj?.email || '',
-                        period: 'Outubro / 2026',
-                        periodInput: '2026-10',
-                        summary: '',
-                        reportType: 'google_meu_negocio',
-                        leads: 0,
-                        reach: 0,
-                        conversions: 0,
-                        investment: 0,
-                        revenue: 0,
-                        roas: 0,
-                        directionRequests: 0,
-                        calls: 0,
-                        websiteClicks: 0,
-                        chatClicks: 0,
-                        mapsImpressions: 0,
-                        searchImpressions: 0,
-                        rankingPosition: 1,
-                        targetKeyword: '',
-                        topKeywordsStr: '',
-                        rating: 5.0,
-                        reviewsCount: 0,
-                        externalUrl: '',
-                        status: 'published'
-                      });
+                      setReportForm(emptyReportForm({ title: `Desempenho Google Meu Negócio - ${selectedCompanyObj?.name || ''}`, clientId: selectedAgencyCompanyId, clientName: selectedCompanyObj?.name || '', clientEmail: selectedCompanyObj?.email || '' }));
                       setIsReportModalOpen(true);
                     }}
                     className="bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 text-white font-bold text-xs h-9 px-3.5 rounded-xl gap-1.5 shadow-md"
@@ -1878,35 +1811,7 @@ export default function ClientPortalManagementPage() {
                       onClick={() => {
                         setEditingReport(null);
                         setLocalScoreMetrics(null);
-                        setReportForm({
-                          title: `Desempenho Google Meu Negócio - ${selectedCompanyObj?.name || ''}`,
-                          clientId: selectedAgencyCompanyId,
-                          clientName: selectedCompanyObj?.name || '',
-                          clientEmail: selectedCompanyObj?.email || '',
-                          period: 'Outubro / 2026',
-                          periodInput: '2026-10',
-                          summary: '',
-                          reportType: 'google_meu_negocio',
-                          leads: 0,
-                          reach: 0,
-                          conversions: 0,
-                          investment: 0,
-                          revenue: 0,
-                          roas: 0,
-                          directionRequests: 0,
-                          calls: 0,
-                          websiteClicks: 0,
-                          chatClicks: 0,
-                          mapsImpressions: 0,
-                          searchImpressions: 0,
-                          rankingPosition: 1,
-                          targetKeyword: '',
-                          topKeywordsStr: '',
-                          rating: 5.0,
-                          reviewsCount: 0,
-                          externalUrl: '',
-                          status: 'published'
-                        });
+                        setReportForm(emptyReportForm({ title: `Desempenho Google Meu Negócio - ${selectedCompanyObj?.name || ''}`, clientId: selectedAgencyCompanyId, clientName: selectedCompanyObj?.name || '', clientEmail: selectedCompanyObj?.email || '' }));
                         setIsReportModalOpen(true);
                       }}
                       className="bg-[#DFC498] text-[#04140F] font-bold text-xs h-9 rounded-xl"
@@ -1928,7 +1833,9 @@ export default function ClientPortalManagementPage() {
                         {rep.gmbMetrics && (
                           <Badge className="bg-emerald-500/10 text-emerald-400 border-emerald-500/20 text-[10px] flex items-center gap-1 font-bold">
                             <MapPin className="w-3 h-3 text-emerald-400" />
-                            Google Maps #{rep.gmbMetrics.rankingPosition || 1}
+                            {rep.gmbMetrics.totalInteractions ??
+                              (Number(rep.gmbMetrics.calls || 0) + Number(rep.gmbMetrics.directionRequests || 0) + Number(rep.gmbMetrics.websiteClicks || 0) + Number(rep.gmbMetrics.chatClicks || 0) + Number(rep.gmbMetrics.bookings || 0))}{' '}
+                            interações
                           </Badge>
                         )}
                       </div>
@@ -1968,12 +1875,7 @@ export default function ClientPortalManagementPage() {
                           </div>
                         </div>
 
-                        {rep.gmbMetrics.targetKeyword && (
-                          <div className="text-[11px] text-[#8FAEA2] bg-white/5 px-2.5 py-1 rounded-lg flex items-center justify-between">
-                            <span>Palavra-Chave Top:</span>
-                            <strong className="text-[#DFC498] font-mono">{rep.gmbMetrics.targetKeyword}</strong>
-                          </div>
-                        )}
+
                       </div>
                     ) : (
                       <div className="grid grid-cols-3 gap-2 bg-black/30 p-2.5 rounded-xl border border-white/5 text-center text-xs">
@@ -2009,43 +1911,10 @@ export default function ClientPortalManagementPage() {
                       <div className="flex items-center gap-1.5">
                         <Button
                           onClick={() => {
-                            const keywordsStr = rep.gmbMetrics?.topKeywords
-                              ? (Array.isArray(rep.gmbMetrics.topKeywords) 
-                                  ? rep.gmbMetrics.topKeywords.map((k: any) => typeof k === 'string' ? k : k.keyword).join(', ')
-                                  : '')
-                              : '';
 
                             setEditingReport(rep);
                             setLocalScoreMetrics((rep as any).localScoreMetrics || null);
-                            setReportForm({
-                              title: rep.title,
-                              clientId: rep.clientId || '',
-                              clientName: rep.clientName,
-                              clientEmail: rep.clientEmail || '',
-                              period: rep.period,
-                              periodInput: '2026-10',
-                              summary: rep.summary,
-                              reportType: (rep.reportType as any) || (rep.gmbMetrics ? 'google_meu_negocio' : 'general'),
-                              leads: rep.metrics?.leads || 0,
-                              reach: rep.metrics?.reach || 0,
-                              conversions: rep.metrics?.conversions || 0,
-                              investment: rep.metrics?.investment || 0,
-                              revenue: rep.metrics?.revenue || 0,
-                              roas: rep.metrics?.roas || 0,
-                              directionRequests: rep.gmbMetrics?.directionRequests || 0,
-                              calls: rep.gmbMetrics?.calls || 0,
-                              websiteClicks: rep.gmbMetrics?.websiteClicks || 0,
-                              chatClicks: rep.gmbMetrics?.chatClicks || 0,
-                              mapsImpressions: rep.gmbMetrics?.mapsImpressions || 0,
-                              searchImpressions: rep.gmbMetrics?.searchImpressions || 0,
-                              rankingPosition: rep.gmbMetrics?.rankingPosition || 1,
-                              targetKeyword: rep.gmbMetrics?.targetKeyword || '',
-                              topKeywordsStr: keywordsStr,
-                              rating: rep.gmbMetrics?.rating || 5.0,
-                              reviewsCount: rep.gmbMetrics?.reviewsCount || 0,
-                              externalUrl: rep.externalUrl || '',
-                              status: rep.status
-                            });
+                            setReportForm(reportToForm(rep));
                             setIsReportModalOpen(true);
                           }}
                           variant="ghost"
@@ -2856,171 +2725,28 @@ export default function ClientPortalManagementPage() {
 
             {reportForm.reportType !== 'local_score' && (
               <>
-            {/* SEÇÃO GOOGLE MEU NEGÓCIO & RANQUEAMENTO */}
-            <div className="p-3.5 rounded-xl bg-black/30 border border-[#DFC498]/30 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-[#DFC498] flex items-center gap-1.5 uppercase tracking-wider">
-                  <MapPin className="w-3.5 h-3.5 text-[#DFC498]" />
-                  Métricas do Google Meu Negócio & Ranqueamento Local
-                </span>
-                <span className="text-[10px] text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20 font-mono">
-                  Google API Ready
-                </span>
-              </div>
-
-              {/* Ranqueamento no Mapa */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <Label className="text-[11px] text-[#8FAEA2]">Posição no Ranking Google Maps</Label>
-                  <div className="flex items-center gap-2">
-                    <Input
-                      type="number"
-                      min={1}
-                      max={100}
-                      value={reportForm.rankingPosition}
-                      onChange={e => setReportForm(prev => ({ ...prev, rankingPosition: Number(e.target.value) }))}
-                      className="bg-black/40 border-white/10 text-white rounded-xl h-9 text-xs font-bold w-24 text-center"
-                    />
-                    <span className="text-[11px] text-emerald-400 font-medium">
-                      {reportForm.rankingPosition <= 3 ? 'Top 3 do Google Maps' : `Posição #${reportForm.rankingPosition}`}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <Label className="text-[11px] text-[#8FAEA2]">Palavra-Chave Principal Auditada</Label>
-                  <Input
-                    value={reportForm.targetKeyword}
-                    onChange={e => setReportForm(prev => ({ ...prev, targetKeyword: e.target.value }))}
-                    placeholder="Ex: Dentista Invisalign Centro"
-                    className="bg-black/40 border-white/10 text-white rounded-xl h-9 text-xs"
-                  />
-                </div>
-              </div>
-
-              {/* Conversões Diretas (Performance API) */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
-                <div className="space-y-1">
-                  <Label className="text-[11px] text-[#8FAEA2] flex items-center gap-1">
-                    <MapPin className="w-3 h-3 text-[#DFC498]" /> Rotas no Mapa
-                  </Label>
-                  <Input
-                    type="number"
-                    value={reportForm.directionRequests}
-                    onChange={e => setReportForm(prev => ({ ...prev, directionRequests: Number(e.target.value) }))}
-                    className="bg-black/40 border-white/10 text-white rounded-xl h-9 text-xs"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <Label className="text-[11px] text-[#8FAEA2] flex items-center gap-1">
-                    <Phone className="w-3 h-3 text-emerald-400" /> Ligações
-                  </Label>
-                  <Input
-                    type="number"
-                    value={reportForm.calls}
-                    onChange={e => setReportForm(prev => ({ ...prev, calls: Number(e.target.value) }))}
-                    className="bg-black/40 border-white/10 text-white rounded-xl h-9 text-xs"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <Label className="text-[11px] text-[#8FAEA2] flex items-center gap-1">
-                    <Globe className="w-3 h-3 text-blue-400" /> Cliques no Site
-                  </Label>
-                  <Input
-                    type="number"
-                    value={reportForm.websiteClicks}
-                    onChange={e => setReportForm(prev => ({ ...prev, websiteClicks: Number(e.target.value) }))}
-                    className="bg-black/40 border-white/10 text-white rounded-xl h-9 text-xs"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <Label className="text-[11px] text-[#8FAEA2] flex items-center gap-1">
-                    <MessageSquare className="w-3 h-3 text-purple-400" /> Cliques Chat WhatsApp
-                  </Label>
-                  <Input
-                    type="number"
-                    value={reportForm.chatClicks}
-                    onChange={e => setReportForm(prev => ({ ...prev, chatClicks: Number(e.target.value) }))}
-                    className="bg-black/40 border-white/10 text-white rounded-xl h-9 text-xs"
-                  />
-                </div>
-              </div>
-
-              {/* Impressões e Reputação */}
-              <div className="grid grid-cols-4 gap-2 pt-1">
-                <div className="space-y-1">
-                  <Label className="text-[10px] text-[#8FAEA2]">Visualizações Maps</Label>
-                  <Input
-                    type="number"
-                    value={reportForm.mapsImpressions}
-                    onChange={e => setReportForm(prev => ({ ...prev, mapsImpressions: Number(e.target.value) }))}
-                    className="bg-black/40 border-white/10 text-white rounded-xl h-8 text-xs"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <Label className="text-[10px] text-[#8FAEA2]">Visualizações Busca</Label>
-                  <Input
-                    type="number"
-                    value={reportForm.searchImpressions}
-                    onChange={e => setReportForm(prev => ({ ...prev, searchImpressions: Number(e.target.value) }))}
-                    className="bg-black/40 border-white/10 text-white rounded-xl h-8 text-xs"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <Label className="text-[10px] text-[#8FAEA2]">Nota Média (⭐)</Label>
-                  <Input
-                    type="number"
-                    step="0.1"
-                    min={1}
-                    max={5}
-                    value={reportForm.rating}
-                    onChange={e => setReportForm(prev => ({ ...prev, rating: Number(e.target.value) }))}
-                    className="bg-black/40 border-white/10 text-white rounded-xl h-8 text-xs"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <Label className="text-[10px] text-[#8FAEA2]">Total Reviews</Label>
-                  <Input
-                    type="number"
-                    value={reportForm.reviewsCount}
-                    onChange={e => setReportForm(prev => ({ ...prev, reviewsCount: Number(e.target.value) }))}
-                    className="bg-black/40 border-white/10 text-white rounded-xl h-8 text-xs"
-                  />
-                </div>
-              </div>
-
-              {/* Palavras-chave pesquisadas pelos clientes */}
-              <div className="space-y-1 pt-1">
-                <Label className="text-[11px] text-[#8FAEA2]">
-                  Termos Mais Pesquisados no Google pelos Clientes (Separados por vírgula)
-                </Label>
-                <Input
-                  value={reportForm.topKeywordsStr}
-                  onChange={e => setReportForm(prev => ({ ...prev, topKeywordsStr: e.target.value }))}
-                  placeholder="Ex: dentista perto de mim, implante dentario valor, invisalign centro"
-                  className="bg-black/40 border-white/10 text-white rounded-xl h-9 text-xs"
-                />
-              </div>
-            </div>
+            {reportForm.reportType === 'google_meu_negocio' && (
+              <GmbPerformanceFields
+                form={reportForm}
+                setForm={setReportForm}
+                previous={findPreviousReport(reports, reportForm.clientId, reportForm.periodInput, editingReport?.id)}
+              />
+            )}
               </>
             )}
 
+            {reportForm.reportType !== 'google_meu_negocio' && (
             <div className="space-y-1.5">
               <Label className="text-xs text-[#8FAEA2]">Resumo Executivo / Destaques do Mês</Label>
               <textarea
                 rows={3}
                 value={reportForm.summary}
                 onChange={e => setReportForm(prev => ({ ...prev, summary: e.target.value }))}
-                placeholder="Ex: Crescimento expressivo de rotas no Google Maps e ligações telefônicas. O perfil alcançou o Top 2 local com 218 rotas traçadas."
+                placeholder="Resumo do período em linguagem simples para o cliente."
                 className="w-full bg-black/30 border border-white/10 text-white rounded-xl p-3 text-xs focus:border-[#DFC498] resize-none"
               />
             </div>
+            )}
 
 
 
@@ -3462,35 +3188,7 @@ export default function ClientPortalManagementPage() {
                     setCreatedInviteModal(null);
                     setEditingReport(null);
                     setLocalScoreMetrics(null);
-                    setReportForm({
-                      title: `Desempenho Google Meu Negócio - ${createdInviteModal.companyName}`,
-                      clientId: cId !== 'all' ? cId : '',
-                      clientName: createdInviteModal.companyName,
-                      clientEmail: '',
-                      period: 'Outubro / 2026',
-                      periodInput: '2026-10',
-                      summary: '',
-                      reportType: 'google_meu_negocio',
-                      leads: 0,
-                      reach: 0,
-                      conversions: 0,
-                      investment: 0,
-                      revenue: 0,
-                      roas: 0,
-                      directionRequests: 0,
-                      calls: 0,
-                      websiteClicks: 0,
-                      chatClicks: 0,
-                      mapsImpressions: 0,
-                      searchImpressions: 0,
-                      rankingPosition: 1,
-                      targetKeyword: '',
-                      topKeywordsStr: '',
-                      rating: 5.0,
-                      reviewsCount: 0,
-                      externalUrl: '',
-                      status: 'published'
-                    });
+                    setReportForm(emptyReportForm({ title: `Desempenho Google Meu Negócio - ${createdInviteModal.companyName}`, clientId: cId !== 'all' ? cId : '', clientName: createdInviteModal.companyName, clientEmail: '' }));
                     setActiveTab('reports');
                     setIsReportModalOpen(true);
                   }}

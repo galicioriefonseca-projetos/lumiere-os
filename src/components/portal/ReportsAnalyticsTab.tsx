@@ -1157,7 +1157,6 @@ export default function ReportsAnalyticsTab({
       <div className="w-full">
         <GoogleBusinessMap
           businessName={clientName || 'Sua Empresa'}
-          rankingPosition={activeReport?.gmbMetrics?.rankingPosition || currentGmb?.rankingPosition || undefined}
           keyword={activeReport?.gmbMetrics?.targetKeyword || currentGmb?.targetKeyword || (topKeywordsList[0]?.keyword) || undefined}
           directionRequests={activeReport?.gmbMetrics?.directionRequests ?? currentGmb?.directionRequests ?? undefined}
           rating={activeReport?.gmbMetrics?.rating || currentGmb?.rating || undefined}

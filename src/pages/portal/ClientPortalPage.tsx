@@ -654,12 +654,6 @@ export default function ClientPortalPage() {
             <div className="flex items-center gap-2 text-xs text-[#DFC498] font-mono">
               <Calendar className="w-3.5 h-3.5" />
               {selectedReport?.period}
-              {selectedReport?.gmbMetrics?.rankingPosition && (
-                <Badge className="bg-emerald-500/20 text-emerald-300 border-emerald-500/30 text-[10px] ml-auto font-bold flex items-center gap-1">
-                  <MapPin className="w-3 h-3 text-emerald-400" />
-                  Top #{selectedReport.gmbMetrics.rankingPosition} no Google Maps
-                </Badge>
-              )}
             </div>
             <DialogTitle className="text-lg font-bold text-white">
               {selectedReport?.title}
@@ -689,6 +683,39 @@ export default function ClientPortalPage() {
                 </p>
               </div>
 
+              {(selectedReport.workDone || selectedReport.nextSteps || selectedReport.gmbMetrics?.newReviews != null) && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {selectedReport.workDone && (
+                    <div className="space-y-1.5 bg-black/20 p-3 rounded-xl border border-white/5">
+                      <h5 className="text-xs font-semibold text-[#DFC498] uppercase tracking-wider">O que fizemos no mês</h5>
+                      <ul className="text-xs text-[#8FAEA2] space-y-0.5">
+                        {!!selectedReport.workDone.posts && <li>{selectedReport.workDone.posts} postagens publicadas</li>}
+                        {!!selectedReport.workDone.photos && <li>{selectedReport.workDone.photos} fotos adicionadas</li>}
+                        {!!selectedReport.workDone.reviewsAnswered && <li>{selectedReport.workDone.reviewsAnswered} avaliações respondidas</li>}
+                        {!!selectedReport.workDone.profileUpdates && <li>{selectedReport.workDone.profileUpdates} atualizações no perfil</li>}
+                        {selectedReport.workDone.notes && <li>{selectedReport.workDone.notes}</li>}
+                      </ul>
+                    </div>
+                  )}
+                  {selectedReport.nextSteps && (
+                    <div className="space-y-1.5 bg-black/20 p-3 rounded-xl border border-white/5">
+                      <h5 className="text-xs font-semibold text-[#DFC498] uppercase tracking-wider">Próximos passos</h5>
+                      <p className="text-xs text-[#8FAEA2] leading-relaxed whitespace-pre-line">{selectedReport.nextSteps}</p>
+                    </div>
+                  )}
+                  {selectedReport.gmbMetrics?.newReviews != null && (
+                    <div className="space-y-1.5 bg-black/20 p-3 rounded-xl border border-white/5">
+                      <h5 className="text-xs font-semibold text-[#DFC498] uppercase tracking-wider">Avaliações</h5>
+                      <p className="text-xs text-[#8FAEA2]">
+                        {selectedReport.gmbMetrics.newReviews} novas no mês
+                        {selectedReport.gmbMetrics.reviewsCount ? ` · ${selectedReport.gmbMetrics.reviewsCount} no total` : ''}
+                        {selectedReport.gmbMetrics.rating ? ` · nota ${selectedReport.gmbMetrics.rating.toFixed(1)}` : ''}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* DEDICATED GOOGLE MEU NEGÓCIO & LOCAL SEO SECTION */}
               {selectedReport.gmbMetrics && (
                 <div className="space-y-3 bg-[#04140F]/90 p-3.5 rounded-xl border border-emerald-500/20">
@@ -699,24 +726,12 @@ export default function ClientPortalPage() {
                       </div>
                       <div>
                         <h5 className="text-xs font-bold text-white">Google Meu Negócio & Busca Local</h5>
-                        <p className="text-[11px] text-[#8FAEA2]">Métricas auditadas de presença e atração no Google</p>
+                        <p className="text-[11px] text-[#8FAEA2]">Números do painel de Desempenho do Perfil da Empresa no Google</p>
                       </div>
                     </div>
-                    {selectedReport.gmbMetrics.rankingPosition && (
-                      <Badge className="bg-emerald-500/20 text-emerald-300 border-emerald-500/30 text-xs px-2.5 py-0.5 font-bold">
-                        Rank #{selectedReport.gmbMetrics.rankingPosition}
-                      </Badge>
-                    )}
+
                   </div>
 
-                  {selectedReport.gmbMetrics.targetKeyword && (
-                    <div className="text-xs text-[#8FAEA2] bg-black/40 px-3 py-2 rounded-lg border border-white/5 flex items-center justify-between">
-                      <span className="flex items-center gap-1.5">
-                        <Search className="w-3.5 h-3.5 text-[#DFC498]" /> Palavra-chave Monitorada:
-                      </span>
-                      <strong className="text-white font-mono">{selectedReport.gmbMetrics.targetKeyword}</strong>
-                    </div>
-                  )}
 
                   {/* Interações no Perfil da Empresa */}
                   <div className="bg-[#0A261E] p-3 rounded-xl border border-[#17473A] space-y-2">
@@ -843,7 +858,6 @@ export default function ClientPortalPage() {
                       address=""
                       city=""
                       state=""
-                      rankingPosition={selectedReport.gmbMetrics.rankingPosition || undefined}
                       keyword={selectedReport.gmbMetrics.targetKeyword || (selectedReport.gmbMetrics.topKeywords?.[0] ? (typeof selectedReport.gmbMetrics.topKeywords[0] === 'string' ? selectedReport.gmbMetrics.topKeywords[0] : selectedReport.gmbMetrics.topKeywords[0].keyword) : undefined)}
                       directionRequests={selectedReport.gmbMetrics.directionRequests ?? undefined}
                       rating={selectedReport.gmbMetrics.rating || undefined}
