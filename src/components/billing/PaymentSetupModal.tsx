@@ -39,7 +39,9 @@ export function PaymentSetupModal({
   salonData,
   onSuccess
 }: PaymentSetupModalProps) {
-  const isEssenza = /essenza/i.test(String(salonData?.name || ''));
+  const fixedDueDay = Number((salonData as any)?.billing?.fixedDueDay || 0);
+  const isEssenza = fixedDueDay >= 1 && fixedDueDay <= 28;
+  const dueDayLabel = String(fixedDueDay).padStart(2, '0');
   const basePrice = Number(salonData?.billing?.value || 397);
 
   const [selectedCycle, setSelectedCycle] = useState<Cycle>('SEMIANNUALLY');
@@ -175,7 +177,7 @@ export function PaymentSetupModal({
             </span>
             {isEssenza && (
               <span className="text-[10px] font-bold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/20 font-mono">
-                Essenza Studio di Bellezza • Vencimento Dia 02
+                {salonData?.name} • Vencimento Dia {dueDayLabel}
               </span>
             )}
           </div>
@@ -390,7 +392,7 @@ export function PaymentSetupModal({
                 )}
               </div>
               <div className="text-[10px] text-[#8FAEA2]">
-                {isEssenza ? 'Vencimentos fixos todo dia 02 de cada ciclo.' : 'Próximo vencimento calculado automaticamente.'}
+                {isEssenza ? `Vencimentos fixos todo dia ${dueDayLabel} de cada ciclo.` : 'Próximo vencimento calculado automaticamente.'}
               </div>
             </div>
 
