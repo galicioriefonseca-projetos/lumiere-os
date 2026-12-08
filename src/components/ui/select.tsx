@@ -6,7 +6,35 @@ import { Select as SelectPrimitive } from "@base-ui/react/select"
 import { cn } from "@/lib/utils"
 import { ChevronDownIcon, CheckIcon, ChevronUpIcon } from "lucide-react"
 
-const Select = SelectPrimitive.Root
+type SelectItemLabel = { value: unknown; label: React.ReactNode }
+
+/**
+ * Percorre os filhos procurando <SelectItem value=...> para montar o mapa valor → rótulo.
+ * Sem isso o Base UI mostra o valor cru no campo (ex.: o ID do cliente) depois de selecionar.
+ */
+function collectSelectItems(children: React.ReactNode, acc: SelectItemLabel[] = []): SelectItemLabel[] {
+  React.Children.forEach(children, (child) => {
+    if (!React.isValidElement(child)) return
+    const props = child.props as { value?: unknown; children?: React.ReactNode }
+    if (child.type === SelectItem) {
+      acc.push({ value: props.value, label: props.children })
+      return
+    }
+    if (props && props.children !== undefined) collectSelectItems(props.children, acc)
+  })
+  return acc
+}
+
+function Select<Value, Multiple extends boolean | undefined = false>(
+  props: SelectPrimitive.Root.Props<Value, Multiple>
+) {
+  const { items, children } = props
+  const derivedItems = React.useMemo(
+    () => (items ? undefined : collectSelectItems(children)),
+    [items, children]
+  )
+  return <SelectPrimitive.Root {...props} items={items ?? derivedItems} />
+}
 
 function SelectGroup({ className, ...props }: SelectPrimitive.Group.Props) {
   return (
