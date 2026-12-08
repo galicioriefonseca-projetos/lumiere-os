@@ -126,6 +126,15 @@ export class AsaasProvider implements BillingProvider {
     return this.request(mode, apiKey, '/payments', 'POST', { billingType: 'UNDEFINED', ...data });
   }
 
+  /** Agenda uma NFS-e (vinculada a uma cobrança via `payment` ou avulsa via `customer`). */
+  async createInvoice(mode: 'sandbox' | 'production', apiKey: string, body: Record<string, unknown>): Promise<any> {
+    return this.request(mode, apiKey, '/invoices', 'POST', body);
+  }
+
+  async getInvoice(mode: 'sandbox' | 'production', apiKey: string, id: string): Promise<any> {
+    return this.request(mode, apiKey, `/invoices/${encodeURIComponent(id)}`);
+  }
+
   async getPayment(mode: 'sandbox' | 'production', apiKey: string, id: string): Promise<any> {
     return this.request(mode, apiKey, `/payments/${encodeURIComponent(id)}`);
   }

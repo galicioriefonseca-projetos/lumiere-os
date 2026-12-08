@@ -24,6 +24,7 @@ import { authRoutes } from "./routes/auth.js";
 import { pushRoutes } from "./routes/push.js";
 import { aiRoutes } from "./routes/ai.js";
 import { lumiRoutes } from "./routes/lumi.js";
+import { nfseRoutes } from "./routes/billing/nfse.js";
 import { clientPortalRoutes } from "./routes/clientPortal.js";
 import { contextConfigRoutes } from "./routes/contextConfig.js";
 import { pwaRoutes } from "./routes/pwa.js";
@@ -196,6 +197,7 @@ app.get("/api/billing/subscription-status", billingLimiter, (req, res) => asaasS
 app.get("/api/billing/setup-token", billingLimiter, (req, res) => validateSetupTokenHandler(req as any, res as any));
 app.post("/api/billing/complete-setup", billingLimiter, (req, res) => completeCompanySetupHandler(req as any, res as any));
 app.post("/api/billing/manual-confirm", adminLimiter, (req, res) => manualConfirmHandler(req as any, res as any));
+app.use("/api/billing/nfse", nfseRoutes);
 app.post("/api/billing/apply-coupon", billingLimiter, (req, res) => applyCouponHandler(req as any, res as any));
 
 // Administração de dados fictícios da conta Lumiere Beauty

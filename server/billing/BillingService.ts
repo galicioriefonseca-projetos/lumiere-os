@@ -870,6 +870,12 @@ export class BillingService {
         }
       });
       if (eventId) await adminDb.collection('billing_events').doc(eventId).update({ status: 'PROCESSED', processed: true, processedAt: new Date().toISOString() });
+
+      // NFS-e automática da mensalidade (se ligada no Painel Master). Import dinâmico evita ciclo.
+      if ((event === 'PAYMENT_RECEIVED' || event === 'PAYMENT_CONFIRMED') && payment?.id) {
+        const { autoIssueInvoice } = await import('./subscriptionInvoices.js');
+        await autoIssueInvoice(salonId, String(payment.id));
+      }
     } catch (err: any) {
       const isTemporary = this.checkIfTemporaryError(err);
       if (!isTemporary && eventId) { await this.sendToDeadLetterQueue(eventId, err.message || String(err), payload); return; }
