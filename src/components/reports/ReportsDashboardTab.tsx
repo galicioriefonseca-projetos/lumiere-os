@@ -212,6 +212,7 @@ export function ReportsDashboardTab({
         revenueDeltaPct: metrics.revenueDeltaPct,
       });
       setDiagnosisText(result.diagnosis);
+      if (result.notice) toast.warning(result.notice);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Erro ao gerar diagnóstico Lumi IA.';
       toast.error(message);

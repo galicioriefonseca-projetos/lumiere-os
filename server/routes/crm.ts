@@ -1,12 +1,13 @@
 import { Router, Request, Response } from "express";
 import { z } from "zod";
-import { GoogleGenAI, Type } from "@google/genai";
 import { env } from "../config/env.js";
 import { getAdminDb, isFirebaseAdminCredentialError } from "../shared/firebaseAdmin.js";
 import { resolvePlatformAdmin, verifyIdToken } from "../shared/auth.js";
 import { adminLimiter, aiLimiter } from "../middleware/rateLimiter.js";
 import { formatBrazilPhoneE164 } from "../services/crmWebhookSync.js";
 import { decryptSecret, sendCloudText } from "../whatsapp/cloudApi.js";
+import { extractJson } from "../lumi/claudeClient.js";
+import { lumiErrorResponse, runLumi } from "../lumi/runLumi.js";
 
 const router = Router();
 
@@ -58,51 +59,6 @@ async function authorizeSalon(req: Request, salonId: string) {
   }
 
   throw { status: 403, message: "Sem permissão operacional para acessar o CRM deste salão." };
-}
-
-async function withDeveloperAuth<T>(
-  apiKey: string,
-  fn: (ai: GoogleGenAI) => Promise<T>
-): Promise<T> {
-  const prevCredentials = process.env.GOOGLE_APPLICATION_CREDENTIALS;
-  const prevGcloudProject = process.env.GOOGLE_GCLOUD_PROJECT;
-  const prevCloudProject = process.env.GOOGLE_CLOUD_PROJECT;
-  const prevGcloudProj = process.env.GCLOUD_PROJECT;
-  const prevGcpProject = process.env.GCP_PROJECT;
-  const prevMetadataHost = process.env.GCP_METADATA_HOST;
-  const prevDetectMetadata = process.env.DETECT_GCP_METADATA;
-
-  delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
-  delete process.env.GOOGLE_GCLOUD_PROJECT;
-  delete process.env.GOOGLE_CLOUD_PROJECT;
-  delete process.env.GCLOUD_PROJECT;
-  delete process.env.GCP_PROJECT;
-
-  process.env.GCP_METADATA_HOST = "localhost";
-  process.env.DETECT_GCP_METADATA = "false";
-
-  try {
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: {
-          "User-Agent": "aistudio-build",
-          Authorization: "",
-        },
-      },
-    });
-    return await fn(ai);
-  } finally {
-    if (prevCredentials) process.env.GOOGLE_APPLICATION_CREDENTIALS = prevCredentials;
-    if (prevGcloudProject) process.env.GOOGLE_GCLOUD_PROJECT = prevGcloudProject;
-    if (prevCloudProject) process.env.GOOGLE_CLOUD_PROJECT = prevCloudProject;
-    if (prevGcloudProj) process.env.GCLOUD_PROJECT = prevGcloudProj;
-    if (prevGcpProject) process.env.GCP_PROJECT = prevGcpProject;
-    if (prevMetadataHost) process.env.GCP_METADATA_HOST = prevMetadataHost;
-    else delete process.env.GCP_METADATA_HOST;
-    if (prevDetectMetadata) process.env.DETECT_GCP_METADATA = prevDetectMetadata;
-    else delete process.env.DETECT_GCP_METADATA;
-  }
 }
 
 async function sendWhatsAppCloudText(
@@ -276,7 +232,7 @@ router.post("/messages/send", adminLimiter, async (req: Request, res: Response) 
 });
 
 // =====================================================
-// 2. LUMI IA COPILOT FOR CRM (@google/genai)
+// 2. LUMI IA COPILOT FOR CRM (Claude, cobrado da carteira de créditos)
 // =====================================================
 
 const aiAssistSchema = z.object({
@@ -297,6 +253,17 @@ const aiAssistSchema = z.object({
   opportunityId: z.string().optional(),
 });
 
+const crmAssistResultSchema = z.object({
+  suggestedReply: z.string().max(2000).default(""),
+  detectedService: z.string().max(200).default(""),
+  estimatedValue: z.coerce.number().min(0).max(1_000_000).catch(0),
+  recommendedStage: z
+    .enum(["awaiting_reply", "in_service", "interested", "scheduled", "lost", "other"])
+    .catch("in_service"),
+  handoffRecommended: z.boolean().catch(false),
+  intentSummary: z.string().max(600).default(""),
+});
+
 router.post("/ai/assist", aiLimiter, async (req: Request, res: Response) => {
   try {
     const parsed = aiAssistSchema.safeParse(req.body);
@@ -304,19 +271,10 @@ router.post("/ai/assist", aiLimiter, async (req: Request, res: Response) => {
       return res.status(400).json({ error: "Parâmetros inválidos para a Lumi IA." });
     }
 
-    const apiKey = env.gemini.apiKey;
-    if (!apiKey || apiKey === "MY_GEMINI_API_KEY" || apiKey.includes("SUA_API_KEY")) {
-      return res.status(503).json({
-        code: "GEMINI_NOT_CONFIGURED",
-        error:
-          "GEMINI_API_KEY não configurada no servidor. Configure a chave para habilitar o Copiloto Lumi IA.",
-      });
-    }
-
     const { salonId, clientName, clientVisitsCount, action, transcript, tone, customInstructions, opportunityId } =
       parsed.data;
 
-    const { adminDb, salonData } = await authorizeSalon(req, salonId);
+    const { adminDb, salonData, uid } = await authorizeSalon(req, salonId);
 
     // Fetch real active services from Firestore so AI never invents services or prices
     const servicesSnap = await adminDb
@@ -365,38 +323,23 @@ ${conversationText || "Sem mensagens prévias."}
 
 Responda estritamente no JSON estruturado solicitado.`;
 
-    const resultJson = await withDeveloperAuth(apiKey, async (ai) => {
-      const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
-        contents: prompt,
-        config: {
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              suggestedReply: { type: Type.STRING },
-              detectedService: { type: Type.STRING },
-              estimatedValue: { type: Type.NUMBER },
-              recommendedStage: {
-                type: Type.STRING,
-                enum: ["awaiting_reply", "in_service", "interested", "scheduled", "lost", "other"],
-              },
-              handoffRecommended: { type: Type.BOOLEAN },
-              intentSummary: { type: Type.STRING },
-            },
-            required: [
-              "suggestedReply",
-              "detectedService",
-              "estimatedValue",
-              "recommendedStage",
-              "handoffRecommended",
-              "intentSummary",
-            ],
-          },
+    const lumi = await runLumi({
+      salonId,
+      uid,
+      feature: "crm_assist",
+      maxTokens: 700,
+      system: `Você é ${agentName}, copiloto comercial de um salão de beleza no LumièreOS. Escreva em português do Brasil. Nunca invente serviços ou preços fora do catálogo fornecido. Responda SOMENTE com JSON válido.`,
+      messages: [
+        {
+          role: "user",
+          content: `${prompt}
+
+Formato do JSON:
+{"suggestedReply":"","detectedService":"","estimatedValue":0,"recommendedStage":"awaiting_reply|in_service|interested|scheduled|lost|other","handoffRecommended":false,"intentSummary":""}`,
         },
-      });
-      return JSON.parse(response.text || "{}");
+      ],
     });
+    const resultJson = crmAssistResultSchema.parse(extractJson(lumi.text));
 
     if (opportunityId && SAFE_ID_REGEX.test(opportunityId)) {
       const oppRef = adminDb.doc(`salons/${salonId}/crmOpportunities/${opportunityId}`);
@@ -418,6 +361,8 @@ Responda estritamente no JSON estruturado solicitado.`;
 
     return res.json({
       success: true,
+      creditsCharged: lumi.creditsCharged,
+      creditsBalance: lumi.balanceAfter,
       suggestedReply: String(resultJson.suggestedReply || ""),
       detectedService: String(resultJson.detectedService || ""),
       estimatedValue: Number(resultJson.estimatedValue || 0),
@@ -426,9 +371,17 @@ Responda estritamente no JSON estruturado solicitado.`;
       intentSummary: String(resultJson.intentSummary || ""),
     });
   } catch (err: unknown) {
+    if (err instanceof z.ZodError || (err instanceof Error && err.message.includes("JSON"))) {
+      return res.status(502).json({ error: "A Lumi respondeu em formato inesperado. Tente novamente." });
+    }
+    const code = (err as { code?: string })?.code;
+    if (code === "LUMI_NO_CREDITS" || code === "LUMI_UNAVAILABLE") {
+      const { status, body } = lumiErrorResponse(err);
+      return res.status(status).json(body);
+    }
     console.error("[CRM AI Assist Error]", err);
     const status = typeof (err as { status?: number })?.status === "number" ? (err as { status: number }).status : 500;
-    const message = err instanceof Error ? err.message : (err as { message?: string })?.message || "Erro ao consultar Gemini.";
+    const message = err instanceof Error ? err.message : (err as { message?: string })?.message || "Erro ao consultar a Lumi IA.";
     return res.status(status).json({ error: message });
   }
 });

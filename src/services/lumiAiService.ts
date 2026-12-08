@@ -20,7 +20,7 @@ export async function generateAiCampaignCopy(params: {
   promoServiceName?: string;
   promoDiscountLabel?: string;
   customGoal?: string;
-}): Promise<{ template: string; isAiGenerated: boolean }> {
+}): Promise<{ template: string; isAiGenerated: boolean; notice?: string; creditsCharged?: number }> {
   const headers = await getAuthHeaders();
   const res = await fetch('/api/ai/campaign-copy', {
     method: 'POST',
@@ -30,6 +30,8 @@ export async function generateAiCampaignCopy(params: {
   const data = (await res.json().catch(() => ({}))) as {
     template?: string;
     isAiGenerated?: boolean;
+    notice?: string;
+    creditsCharged?: number;
     error?: string;
   };
   if (!res.ok || !data.template) {
@@ -38,6 +40,8 @@ export async function generateAiCampaignCopy(params: {
   return {
     template: data.template,
     isAiGenerated: Boolean(data.isAiGenerated),
+    notice: data.notice,
+    creditsCharged: data.creditsCharged,
   };
 }
 
@@ -53,7 +57,7 @@ export async function generateAiReportDiagnosis(params: {
   topServiceName?: string;
   peakSlotLabel?: string;
   revenueDeltaPct?: number | null;
-}): Promise<{ diagnosis: string; isAiGenerated: boolean }> {
+}): Promise<{ diagnosis: string; isAiGenerated: boolean; notice?: string; creditsCharged?: number }> {
   const headers = await getAuthHeaders();
   const res = await fetch('/api/ai/report-diagnosis', {
     method: 'POST',
@@ -63,6 +67,8 @@ export async function generateAiReportDiagnosis(params: {
   const data = (await res.json().catch(() => ({}))) as {
     diagnosis?: string;
     isAiGenerated?: boolean;
+    notice?: string;
+    creditsCharged?: number;
     error?: string;
   };
   if (!res.ok || !data.diagnosis) {
@@ -71,5 +77,7 @@ export async function generateAiReportDiagnosis(params: {
   return {
     diagnosis: data.diagnosis,
     isAiGenerated: Boolean(data.isAiGenerated),
+    notice: data.notice,
+    creditsCharged: data.creditsCharged,
   };
 }

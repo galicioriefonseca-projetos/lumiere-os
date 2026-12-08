@@ -23,6 +23,7 @@ import dotenv from "dotenv";
 import { authRoutes } from "./routes/auth.js";
 import { pushRoutes } from "./routes/push.js";
 import { aiRoutes } from "./routes/ai.js";
+import { lumiRoutes } from "./routes/lumi.js";
 import { clientPortalRoutes } from "./routes/clientPortal.js";
 import { contextConfigRoutes } from "./routes/contextConfig.js";
 import { pwaRoutes } from "./routes/pwa.js";
@@ -107,6 +108,8 @@ app.use("/operations", operationsRoutes);
 
 app.use("/api/inventory", inventoryRoutes);
 app.use("/inventory", inventoryRoutes);
+
+app.use("/api/lumi", lumiRoutes);
 
 app.use("/api/crm", crmRoutes);
 app.use("/crm", crmRoutes);

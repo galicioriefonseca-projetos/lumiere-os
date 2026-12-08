@@ -41,6 +41,10 @@ export function validateEnv() {
     gemini: {
       apiKey: process.env.GEMINI_API_KEY,
     },
+    anthropic: {
+      apiKey: process.env.ANTHROPIC_API_KEY,
+      model: process.env.LUMI_AI_MODEL || 'claude-haiku-5-5',
+    },
     app: {
       env: process.env.NODE_ENV || 'development',
       platformAdminEmail: process.env.PLATFORM_ADMIN_EMAIL,
