@@ -21,22 +21,25 @@ export interface GoogleBusinessMapProps {
 
 export default function GoogleBusinessMap({
   businessName,
-  address = 'Av. Paulista, 1000 - Bela Vista',
-  city = 'São Paulo',
-  state = 'SP',
-  lat = -23.5615,
-  lng = -46.6559,
-  rankingPosition = 1,
-  keyword = 'Salão de Beleza',
-  directionRequests = 0,
-  rating = 4.9,
+  address = '',
+  city = '',
+  state = '',
+  lat,
+  lng,
+  rankingPosition,
+  keyword,
+  directionRequests,
+  rating,
   totalReviews = 0,
   heightClass = 'h-[360px] md:h-[420px]'
 }: GoogleBusinessMapProps) {
   const [openInfoWindow, setOpenInfoWindow] = useState<boolean>(true);
-  const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || import.meta.env.VITE_FIREBASE_API_KEY || '';
-
-  const center = { lat, lng };
+  // Só a chave própria do Maps: a chave do Firebase não tem o Maps habilitado e gera erro na tela.
+  const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
+  // Sem coordenadas reais não desenhamos mapa (nada de localização inventada).
+  const hasCoords = typeof lat === 'number' && typeof lng === 'number' && Number.isFinite(lat) && Number.isFinite(lng);
+  const center = { lat: lat ?? 0, lng: lng ?? 0 };
+  const placeLabel = [address, city, state].filter(Boolean).join(' - ');
 
   const handleOpenGoogleMapsExternal = () => {
     const query = encodeURIComponent(`${businessName} ${address} ${city} ${state}`.trim());
@@ -56,13 +59,20 @@ export default function GoogleBusinessMap({
               <h4 className="text-sm font-semibold text-white tracking-wide">
                 Posicionamento no Google Maps
               </h4>
-              <Badge className="bg-emerald-500/10 text-emerald-400 border-emerald-500/30 text-[11px] font-medium flex items-center gap-1">
-                <MapPin className="w-3 h-3" />
-                Top {rankingPosition} Local
-              </Badge>
+              {typeof rankingPosition === 'number' && rankingPosition > 0 && (
+                <Badge className="bg-emerald-500/10 text-emerald-400 border-emerald-500/30 text-[11px] font-medium flex items-center gap-1">
+                  <MapPin className="w-3 h-3" />
+                  Top {rankingPosition} Local
+                </Badge>
+              )}
             </div>
             <p className="text-xs text-zinc-400 mt-0.5">
-              {businessName} • Palavra-chave: <span className="text-zinc-200 font-medium">"{keyword}"</span>
+              {businessName}
+              {keyword ? (
+                <>
+                  {' '}• Palavra-chave: <span className="text-zinc-200 font-medium">"{keyword}"</span>
+                </>
+              ) : null}
             </p>
           </div>
         </div>
@@ -82,7 +92,7 @@ export default function GoogleBusinessMap({
 
       {/* Container do Mapa com altura explícita obrigatória */}
       <div className={`w-full ${heightClass} relative`}>
-        {apiKey ? (
+        {apiKey && hasCoords ? (
           <APIProvider apiKey={apiKey} language="pt-BR" region="BR">
             <Map
               defaultCenter={center}
@@ -119,14 +129,16 @@ export default function GoogleBusinessMap({
                 >
                   <div className="text-xs text-zinc-700 space-y-1.5 max-w-[240px] pt-1">
                     <p className="text-zinc-600 leading-snug">
-                      {address}, {city} - {state}
+                      {placeLabel}
                     </p>
                     <div className="flex items-center gap-3 pt-1 border-t border-zinc-200 text-[11px] text-zinc-800 font-medium">
-                      <span className="flex items-center gap-1 text-emerald-700">
-                        <Navigation className="w-3 h-3" />
-                        {directionRequests} rotas solicitadas
-                      </span>
-                      {rating > 0 && (
+                      {typeof directionRequests === 'number' && (
+                        <span className="flex items-center gap-1 text-emerald-700">
+                          <Navigation className="w-3 h-3" />
+                          {directionRequests} rotas solicitadas
+                        </span>
+                      )}
+                      {typeof rating === 'number' && rating > 0 && (
                         <span className="flex items-center gap-0.5 text-amber-700">
                           ★ {rating.toFixed(1)} {totalReviews > 0 ? `(${totalReviews})` : ''}
                         </span>
@@ -141,10 +153,9 @@ export default function GoogleBusinessMap({
           <div className="w-full h-full flex items-center justify-center bg-zinc-900/60 p-6 text-center">
             <div className="max-w-md space-y-2">
               <MapPin className="w-8 h-8 text-amber-400 mx-auto" />
-              <p className="text-sm font-medium text-white">Visualização de Mapa Google Maps</p>
-              <p className="text-xs text-zinc-400">
-                A chave de API do Google Maps Platform está sendo sincronizada.
-              </p>
+              <p className="text-sm font-medium text-white">{businessName}</p>
+              {placeLabel && <p className="text-xs text-zinc-400">{placeLabel}</p>}
+              <p className="text-xs text-zinc-500">Use “Abrir no Google Maps” para ver a localização.</p>
             </div>
           </div>
         )}
@@ -153,18 +164,14 @@ export default function GoogleBusinessMap({
       {/* Footer com Metadados de Ranqueamento e Ações */}
       <div className="p-3 px-4 bg-zinc-900/90 border-t border-zinc-800/80 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
         <div className="flex items-center gap-4 flex-wrap">
-          <span className="flex items-center gap-1 text-zinc-300">
-            <Navigation className="w-3.5 h-3.5 text-[#D4AF37]" />
-            <strong className="text-white">{directionRequests}</strong> rotas traçadas até o salão
-          </span>
-          <span className="flex items-center gap-1 text-zinc-300">
-            <MapPin className="w-3.5 h-3.5 text-emerald-400" />
-            Raio de alcance geolocalizado ativo
-          </span>
+          {typeof directionRequests === 'number' && (
+            <span className="flex items-center gap-1 text-zinc-300">
+              <Navigation className="w-3.5 h-3.5 text-[#D4AF37]" />
+              <strong className="text-white">{directionRequests}</strong> rotas traçadas até o salão
+            </span>
+          )}
         </div>
-        <div className="text-[11px] text-zinc-400">
-          Powered by Google Maps Platform
-        </div>
+        {apiKey && hasCoords && <div className="text-[11px] text-zinc-400">Powered by Google Maps Platform</div>}
       </div>
     </div>
   );
