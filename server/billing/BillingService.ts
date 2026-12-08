@@ -256,7 +256,21 @@ export class BillingService {
     const phone = String(params.phone || existingSalon.phone || '').trim();
     const document = String(params.document || existingSalon.document || existingSalon.billing?.document || '').replace(/\D/g, '');
     const salonName = String(params.salonName || existingSalon.name || `Estabelecimento de ${ownerName}`).trim();
-    const isAlreadyOnboarded = existingSalon.onboardingCompleted === true;
+    // Salão que já existe e já opera não volta para a configuração inicial ao receber um cupom.
+    // Um salão novo (cadastro + cupom) ainda não tem clientes nem serviços; um salão em operação tem.
+    const hasOperationalData = salonSnap.exists
+      ? (await Promise.all([
+          salonRef.collection('services').limit(1).get(),
+          salonRef.collection('clients').limit(1).get(),
+        ])).some((snap) => !snap.empty)
+      : false;
+    const isAlreadyOnboarded =
+      existingSalon.onboardingCompleted === true ||
+      existingSalon.onboardingStatus === 'completed' ||
+      hasOperationalData;
+    // O dono do salão nunca muda por aplicar cupom (gerente/admin/plataforma podem aplicar em nome do salão).
+    const resolvedOwnerId = String(existingSalon.ownerId || params.userId || '');
+    const callerIsOwner = Boolean(params.userId) && params.userId === resolvedOwnerId;
 
     const nextDue = new Date(now + 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
@@ -264,10 +278,10 @@ export class BillingService {
       ...existingSalon,
       id: params.salonId,
       name: salonName,
-      ownerName,
-      ownerId: params.userId || existingSalon.ownerId || '',
-      ownerEmail: email,
-      billingEmail: email,
+      ownerName: existingSalon.ownerName || ownerName,
+      ownerId: resolvedOwnerId,
+      ownerEmail: existingSalon.ownerEmail || email,
+      billingEmail: existingSalon.billingEmail || email,
       phone,
       ...(document ? { document } : {}),
       businessType: params.businessType || existingSalon.businessType || 'salon',
@@ -309,7 +323,7 @@ export class BillingService {
 
     await salonRef.set(updatedSalonData, { merge: true });
 
-    if (params.userId) {
+    if (params.userId && callerIsOwner) {
       await adminDb.collection('users').doc(params.userId).set(
         {
           id: params.userId,

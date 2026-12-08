@@ -1157,15 +1157,10 @@ export default function ReportsAnalyticsTab({
       <div className="w-full">
         <GoogleBusinessMap
           businessName={clientName || 'Sua Empresa'}
-          address="Localização Cadastrada"
-          city="Brasil"
-          state="BR"
-          lat={-23.55052}
-          lng={-46.633308}
-          rankingPosition={activeReport?.gmbMetrics?.rankingPosition || currentGmb?.rankingPosition || 1}
-          keyword={activeReport?.gmbMetrics?.targetKeyword || currentGmb?.targetKeyword || (topKeywordsList[0]?.keyword) || 'Estética & Beleza'}
-          directionRequests={activeReport?.gmbMetrics?.directionRequests || currentGmb?.directionRequests || 0}
-          rating={activeReport?.gmbMetrics?.rating || currentGmb?.rating || 5.0}
+          rankingPosition={activeReport?.gmbMetrics?.rankingPosition || currentGmb?.rankingPosition || undefined}
+          keyword={activeReport?.gmbMetrics?.targetKeyword || currentGmb?.targetKeyword || (topKeywordsList[0]?.keyword) || undefined}
+          directionRequests={activeReport?.gmbMetrics?.directionRequests ?? currentGmb?.directionRequests ?? undefined}
+          rating={activeReport?.gmbMetrics?.rating || currentGmb?.rating || undefined}
           totalReviews={activeReport?.gmbMetrics?.reviewsCount || currentGmb?.reviewsCount || 0}
           heightClass="h-[340px] md:h-[400px]"
         />
