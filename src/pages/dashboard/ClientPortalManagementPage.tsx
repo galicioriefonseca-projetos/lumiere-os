@@ -1,3 +1,4 @@
+import { ClientMissionsManager } from '@/components/portal/ClientMissionsManager';
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { Button } from '@/components/ui/button';
@@ -61,7 +62,7 @@ import { copyTextToClipboard, openExternalUrl } from '@/lib/utils';
 
 export default function ClientPortalManagementPage() {
   const { currentUser, salonData, isPlatformAdmin } = useAuth();
-  const [activeTab, setActiveTab] = useState<'systemUsers' | 'invites' | 'reports' | 'comparison' | 'contracts' | 'approvals' | 'deliverables' | 'tickets' | 'serviceRequests'>('systemUsers');
+  const [activeTab, setActiveTab] = useState<'systemUsers' | 'invites' | 'reports' | 'comparison' | 'contracts' | 'approvals' | 'deliverables' | 'tickets' | 'serviceRequests' | 'missions'>('systemUsers');
 
   // Loading states
   const [loading, setLoading] = useState(true);
@@ -1146,6 +1147,18 @@ export default function ClientPortalManagementPage() {
         >
           <CheckCircle2 className="w-4 h-4" />
           Aprovações ({filteredApprovals.length})
+        </button>
+
+        <button
+          onClick={() => setActiveTab('missions')}
+          className={`px-4 py-2.5 text-xs font-semibold rounded-t-xl transition-all flex items-center gap-2 border-b-2 shrink-0 ${
+            activeTab === 'missions'
+              ? 'border-[#DFC498] text-[#DFC498] bg-[#0A261E]'
+              : 'border-transparent text-[#8FAEA2] hover:text-white'
+          }`}
+        >
+          <CheckCircle2 className="w-4 h-4" />
+          Missões
         </button>
 
         <button
@@ -2326,6 +2339,20 @@ export default function ClientPortalManagementPage() {
       )}
 
       {/* TAB 5: CRONOGRAMA / ENTREGÁVEIS */}
+      {activeTab === 'missions' && (
+        selectedAgencyCompanyId === 'all' ? (
+          <div className="bg-[#0A261E] border border-[#17473A] p-8 rounded-2xl text-center text-sm text-[#8FAEA2]">
+            Selecione uma empresa no topo para montar e acompanhar as missões dela.
+          </div>
+        ) : (
+          <ClientMissionsManager
+            clientId={selectedAgencyCompanyId}
+            clientName={selectedCompanyObj?.name || 'Cliente'}
+            reports={reports}
+          />
+        )
+      )}
+
       {activeTab === 'deliverables' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">

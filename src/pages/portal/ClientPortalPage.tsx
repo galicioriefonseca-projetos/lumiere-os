@@ -1,3 +1,4 @@
+import { ClientMissionsPanel } from '@/components/portal/ClientMissionsPanel';
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
@@ -39,7 +40,7 @@ import {
   Home
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { ClientReport, ClientContract, ClientApproval, ClientTicket, ClientDeliverable } from '../../types';
+import { ClientReport, ClientContract, ClientApproval, ClientTicket, ClientDeliverable, ClientMission } from '../../types';
 import ApprovalsWorkflowTab from '@/components/portal/ApprovalsWorkflowTab';
 import DeliverablesCalendarTab from '@/components/portal/DeliverablesCalendarTab';
 import SupportTicketsTab from '@/components/portal/SupportTicketsTab';
@@ -74,6 +75,7 @@ interface ClientPortalData {
   approvals: any[];
   tickets: any[];
   deliverables: any[];
+  missions?: ClientMission[];
   isPreview: boolean;
 }
 
@@ -81,12 +83,12 @@ export default function ClientPortalPage() {
   const { currentUser, userData, logout } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const validTabs = ['reports', 'approvals', 'calendar', 'contracts', 'tickets', 'library', 'glossary', 'services', 'timeline'];
+  const validTabs = ['reports', 'missions', 'approvals', 'calendar', 'contracts', 'tickets', 'library', 'glossary', 'services', 'timeline'];
   const queryTab = searchParams.get('tab') || 'reports';
   const initialTab = validTabs.includes(queryTab) ? (queryTab as any) : 'reports';
 
   const [activeTab, setActiveTab] = useState<
-    'reports' | 'approvals' | 'calendar' | 'contracts' | 'tickets' | 'library' | 'glossary' | 'services' | 'timeline'
+    'reports' | 'missions' | 'approvals' | 'calendar' | 'contracts' | 'tickets' | 'library' | 'glossary' | 'services' | 'timeline'
   >(initialTab);
   const [loading, setLoading] = useState(true);
   const [portalData, setPortalData] = useState<ClientPortalData | null>(null);
@@ -196,7 +198,8 @@ export default function ClientPortalPage() {
     );
   }
 
-  const { agency, client, reports, contracts, approvals = [], tickets = [], deliverables = [], isPreview } = portalData;
+  const { agency, client, reports, contracts, approvals = [], tickets = [], deliverables = [], missions = [], isPreview } = portalData;
+  const pendingMissions = missions.filter((m) => m.owner !== 'agency' && m.status !== 'done').length;
 
   const pendingApprovalsCount = approvals.filter((a: any) => a.status === 'pending').length;
   const openTicketsCount = tickets.filter((t: any) => t.status === 'open' || t.status === 'in_progress').length;
@@ -306,6 +309,26 @@ export default function ClientPortalPage() {
             >
               <FileText className="w-4 h-4" />
               Relatórios ({reports.length})
+            </button>
+
+            <button
+              onClick={() => {
+                setActiveTab('missions');
+                setSearchParams({ tab: 'missions' });
+              }}
+              className={`py-3.5 text-xs sm:text-sm font-semibold border-b-2 flex items-center gap-1.5 transition-all shrink-0 ${
+                activeTab === 'missions'
+                  ? 'border-[#DFC498] text-[#DFC498]'
+                  : 'border-transparent text-[#8FAEA2] hover:text-white'
+              }`}
+            >
+              <Target className="w-4 h-4" />
+              Plano de ação
+              {pendingMissions > 0 && (
+                <span className="bg-[#DFC498]/20 text-[#DFC498] text-[10px] px-1.5 rounded-full border border-[#DFC498]/30">
+                  {pendingMissions}
+                </span>
+              )}
             </button>
 
             <button
@@ -446,6 +469,19 @@ export default function ClientPortalPage() {
       {/* Main Body */}
       <main className="max-w-6xl w-full mx-auto p-4 sm:p-6 flex-1 space-y-6">
         
+        {activeTab === 'missions' && (
+          <ClientMissionsPanel
+            missions={missions}
+            agencyName={agency.name}
+            guestToken={searchParams.get('token') || searchParams.get('invite') || undefined}
+            getIdToken={async () => (currentUser ? currentUser.getIdToken() : null)}
+            readOnly={isPreview}
+            onChanged={(m) =>
+              setPortalData((prev) => (prev ? { ...prev, missions: (prev.missions || []).map((x) => (x.id === m.id ? m : x)) } : prev))
+            }
+          />
+        )}
+
         {/* TAB 1: RELATÓRIOS & ANÁLISE DO GOOGLE MEU NEGÓCIO */}
         {activeTab === 'reports' && (
           <LocalScoreEvolutionCard reports={reports} onOpenReport={(report) => setSelectedReport(report)} />
