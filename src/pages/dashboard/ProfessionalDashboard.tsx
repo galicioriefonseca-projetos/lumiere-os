@@ -52,6 +52,7 @@ import {
 } from "../../lib/goals";
 import { PushNotificationSettingsCard } from "../../components/notifications/PushNotificationSettingsCard";
 import { LumiCollaboratorCoaching } from "../../components/lumi/LumiCollaboratorCoaching";
+import { LumiProfessionalTools } from "../../components/lumi/LumiProfessionalTools";
 import { WeeklyGoalForecastPanel } from "../../components/appointments/WeeklyGoalForecastPanel";
 import { GoalPredictabilityPanel } from "../../components/goals/GoalPredictabilityPanel";
 import {
@@ -687,6 +688,7 @@ export default function ProfessionalDashboard() {
             <Button size="xs" variant={activeTab === 'avaliacoes' ? 'default' : 'ghost'} onClick={() => setTab('avaliacoes')} className={cn("text-xs font-medium px-3 h-7 rounded-xl select-none", activeTab === 'avaliacoes' ? "bg-[#D4AF37] text-black hover:bg-[#D4AF37]/90 hover:text-black font-semibold" : "text-slate-300 hover:text-white hover:bg-white/5")}>Avaliações</Button>
             <Button size="xs" variant={activeTab === 'metas' ? 'default' : 'ghost'} onClick={() => setTab('metas')} className={cn("text-xs font-medium px-3 h-7 rounded-xl select-none", activeTab === 'metas' ? "bg-[#D4AF37] text-black hover:bg-[#D4AF37]/90 hover:text-black font-semibold" : "text-slate-300 hover:text-white hover:bg-white/5")}>Metas {currentGoal && "🎯"}</Button>
             <Button size="xs" variant={activeTab === 'perfil' ? 'default' : 'ghost'} onClick={() => setTab('perfil')} className={cn("text-xs font-medium px-3 h-7 rounded-xl select-none", activeTab === 'perfil' ? "bg-[#D4AF37] text-black hover:bg-[#D4AF37]/90 hover:text-black font-semibold" : "text-slate-300 hover:text-white hover:bg-white/5")}>Meu Perfil 👤</Button>
+            <Button size="xs" variant={activeTab === 'lumi' ? 'default' : 'ghost'} onClick={() => setTab('lumi')} className={cn("text-xs font-medium px-3 h-7 rounded-xl select-none", activeTab === 'lumi' ? "bg-[#D4AF37] text-black hover:bg-[#D4AF37]/90 hover:text-black font-semibold" : "text-slate-300 hover:text-white hover:bg-white/5")}>Lumi ✨</Button>
           </div>
         </div>
       </div>
@@ -1858,6 +1860,8 @@ export default function ProfessionalDashboard() {
       )}
 
       {/* ==================== SCREEN: MEU PERFIL ==================== */}
+      {activeTab === 'lumi' && <LumiProfessionalTools />}
+
       {activeTab === 'perfil' && (
         <div className="space-y-6 max-w-2xl mx-auto">
           <Card className="border-border bg-card/50">

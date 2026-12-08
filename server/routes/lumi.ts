@@ -6,6 +6,8 @@ import { getAdminDb } from "../shared/firebaseAdmin.js";
 import { isClaudeConfigured } from "../lumi/claudeClient.js";
 import {
   LUMI_FEATURES,
+  SALON_FEATURES,
+  PERSONAL_FEATURES,
   LUMI_FEATURE_LABELS,
   LumiPricingError,
   cheapestCreditBrl,
@@ -24,7 +26,19 @@ import {
   setMonthlyLimit,
   type MonthlyUsage,
 } from "../lumi/creditWallet.js";
-import { PurchaseError, createCreditPurchase, listPendingPurchases } from "../lumi/creditPurchase.js";
+import { PurchaseError, createCreditPurchase, createPersonalPurchase, listPendingPurchases } from "../lumi/creditPurchase.js";
+import { verifyIdToken } from "../shared/auth.js";
+import { aiLimiter } from "../middleware/rateLimiter.js";
+import { lumiErrorResponse, runLumi } from "../lumi/runLumi.js";
+import {
+  getActiveSalonId,
+  getUserWallet,
+  grantBonus,
+  listUserLedger,
+  reclaimBonus,
+  reclaimStaleBonuses,
+  resolveProfessionalUser,
+} from "../lumi/userWallet.js";
 import { LUMI_WALLET_ROLES, LumiAccessError, requirePlatformAdmin, resolveLumiCaller } from "../lumi/lumiAccess.js";
 
 /**
@@ -105,7 +119,7 @@ router.get("/wallet", adminLimiter, async (req: Request, res: Response) => {
       pendingPurchases,
       /** Valor de referência de 1 crédito (pacote mais vantajoso), para estimativas em R$. */
       creditValueBrl: Number(avgCreditBrl.toFixed(4)),
-      actions: LUMI_FEATURES.map((f) => ({
+      actions: SALON_FEATURES.map((f) => ({
         feature: f,
         label: LUMI_FEATURE_LABELS[f],
         credits: config.actionPrices[f],
@@ -226,6 +240,259 @@ router.post("/admin/grant", adminLimiter, async (req: Request, res: Response) =>
       note: input.note,
     });
     return res.json({ balance: result.balance });
+  } catch (err) {
+    return handleError(res, err);
+  }
+});
+
+// ===========================================================================
+// Carteira pessoal (profissional)
+// ===========================================================================
+
+async function requireUser(req: Request): Promise<string> {
+  try {
+    const decoded = await verifyIdToken(req);
+    return decoded.uid;
+  } catch {
+    throw new LumiAccessError(401, "Faça login novamente.");
+  }
+}
+
+router.get("/me/wallet", adminLimiter, async (req: Request, res: Response) => {
+  try {
+    const uid = await requireUser(req);
+    await reclaimStaleBonuses(uid);
+    const db = getAdminDb();
+    const [wallet, ledger, config, activeSalonId, pendingSnap, userSnap] = await Promise.all([
+      getUserWallet(uid),
+      listUserLedger(uid, 20),
+      getLumiCreditConfig(),
+      getActiveSalonId(uid),
+      db.collection(`users/${uid}/lumiPurchases`).where("status", "==", "pending").limit(20).get(),
+      db.doc(`users/${uid}`).get(),
+    ]);
+    let salonName = "";
+    if (activeSalonId) salonName = String((await db.doc(`salons/${activeSalonId}`).get()).data()?.name || "");
+    const bonus = activeSalonId ? wallet.bonus[activeSalonId] || 0 : 0;
+    const pendingPurchases = pendingSnap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as Record<string, unknown> & { id: string })
+      .filter((p) => Date.now() - Number(p.createdAt || 0) < 3 * 86_400_000)
+      .map((p) => ({
+        id: p.id,
+        credits: Number(p.credits || 0),
+        priceBrl: Number(p.priceBrl || 0),
+        invoiceUrl: String(p.invoiceUrl || ""),
+        createdAt: Number(p.createdAt || 0),
+      }));
+    const lumiBilling = (userSnap.data()?.lumiBilling || {}) as { asaasCustomerId?: string };
+    return res.json({
+      purchased: wallet.purchased,
+      bonus,
+      salonName,
+      total: bonus + wallet.purchased,
+      ledger,
+      enabled: config.enabled && isClaudeConfigured(),
+      packs: config.packs.filter((p) => p.active),
+      pendingPurchases,
+      hasBillingProfile: Boolean(lumiBilling.asaasCustomerId),
+      actions: PERSONAL_FEATURES.map((f) => ({ feature: f, label: LUMI_FEATURE_LABELS[f], credits: config.actionPrices[f] })),
+    });
+  } catch (err) {
+    return handleError(res, err);
+  }
+});
+
+const personalPurchaseSchema = z.object({
+  packId: z.string().regex(/^[a-z0-9_-]{2,40}$/),
+  cpf: z.string().max(20).optional(),
+});
+
+router.post("/me/purchase", adminLimiter, async (req: Request, res: Response) => {
+  try {
+    const uid = await requireUser(req);
+    const { packId, cpf } = personalPurchaseSchema.parse(req.body);
+    return res.json(await createPersonalPurchase(uid, packId, cpf));
+  } catch (err) {
+    if (err instanceof PurchaseError) return res.status(err.status).json({ error: err.message });
+    return handleError(res, err);
+  }
+});
+
+const PRO_VOICE = `Você é a Lumi, assistente do LumièreOS para profissionais da beleza (cabeleireiros, manicures, esteticistas, barbeiros, maquiadores).
+Escreva em português do Brasil, natural e próximo, sem exageros. Nunca invente preços, promoções, resultados garantidos ou dados que não foram informados.`;
+
+const captionSchema = z.object({
+  service: z.string().trim().min(2).max(120),
+  details: z.string().trim().max(600).optional(),
+  tone: z.enum(["descontraido", "elegante", "tecnico"]).default("descontraido"),
+  city: z.string().trim().max(60).optional(),
+  withHashtags: z.boolean().default(true),
+});
+
+router.post("/me/caption", aiLimiter, async (req: Request, res: Response) => {
+  try {
+    const uid = await requireUser(req);
+    const input = captionSchema.parse(req.body);
+    const result = await runLumi({
+      salonId: "",
+      uid,
+      personal: true,
+      feature: "pro_caption",
+      temperature: 0.8,
+      system: PRO_VOICE,
+      messages: [
+        {
+          role: "user",
+          content: `Escreva uma legenda de Instagram para a foto de um trabalho meu.
+Serviço: ${input.service}
+${input.details ? `Detalhes: ${input.details}` : ""}
+${input.city ? `Cidade: ${input.city}` : ""}
+Tom: ${input.tone}
+Regras: até 600 caracteres; gancho na primeira linha; termine com uma chamada para agendar pelo direct ou WhatsApp, sem pressão.${
+            input.withHashtags ? " No fim, 5 a 8 hashtags relevantes (inclua a cidade se informada)." : " Sem hashtags."
+          }
+Responda só com a legenda.`,
+        },
+      ],
+    });
+    return res.json({ text: result.text, creditsCharged: result.creditsCharged, creditsBalance: result.balanceAfter });
+  } catch (err) {
+    if (err instanceof LumiAccessError || err instanceof z.ZodError) return handleError(res, err);
+    const { status, body } = lumiErrorResponse(err);
+    return res.status(status).json(body);
+  }
+});
+
+const followupSchema = z.object({
+  clientFirstName: z.string().trim().min(1).max(40),
+  service: z.string().trim().min(2).max(120),
+  goal: z.enum(["retorno", "agradecimento", "avaliacao", "manutencao"]),
+  daysSince: z.number().int().min(0).max(730).optional(),
+  notes: z.string().trim().max(300).optional(),
+});
+
+const FOLLOWUP_GOALS: Record<string, string> = {
+  retorno: "convidar a cliente a voltar e agendar de novo",
+  agradecimento: "agradecer pela visita de forma calorosa",
+  avaliacao: "pedir, com delicadeza, uma avaliação no Google",
+  manutencao: "lembrar que está na hora da manutenção do serviço",
+};
+
+router.post("/me/followup", aiLimiter, async (req: Request, res: Response) => {
+  try {
+    const uid = await requireUser(req);
+    const input = followupSchema.parse(req.body);
+    const result = await runLumi({
+      salonId: "",
+      uid,
+      personal: true,
+      feature: "pro_followup",
+      temperature: 0.7,
+      system: PRO_VOICE,
+      messages: [
+        {
+          role: "user",
+          content: `Escreva uma mensagem curta de WhatsApp para minha cliente ${input.clientFirstName}.
+Serviço feito: ${input.service}${input.daysSince !== undefined ? ` (há ${input.daysSince} dias)` : ""}.
+Objetivo: ${FOLLOWUP_GOALS[input.goal]}.
+${input.notes ? `Observações minhas: ${input.notes}` : ""}
+Regras: até 300 caracteres, tom pessoal, no máximo 1 emoji, sem parecer propaganda. Responda só com a mensagem.`,
+        },
+      ],
+    });
+    return res.json({ text: result.text, creditsCharged: result.creditsCharged, creditsBalance: result.balanceAfter });
+  } catch (err) {
+    if (err instanceof LumiAccessError || err instanceof z.ZodError) return handleError(res, err);
+    const { status, body } = lumiErrorResponse(err);
+    return res.status(status).json(body);
+  }
+});
+
+// ===========================================================================
+// Equipe: bonificação de créditos pelo salão
+// ===========================================================================
+
+const TEAM_ROLES = new Set(["owner", "admin", "manager"]);
+
+router.get("/team", adminLimiter, async (req: Request, res: Response) => {
+  try {
+    const caller = await resolveLumiCaller(req, TEAM_ROLES, req.query.salonId);
+    const db = getAdminDb();
+    const profs = await db.collection(`salons/${caller.salonId}/professionals`).limit(100).get();
+    const rows = await Promise.all(
+      profs.docs
+        .filter((d) => {
+          const p = d.data();
+          return p.isActive !== false && p.active !== false && !p.deletedAt && p.source !== "tutorial_seed";
+        })
+        .map(async (d) => {
+          const uid = await resolveProfessionalUser(caller.salonId, d.id);
+          const wallet = uid ? await getUserWallet(uid) : null;
+          return {
+            professionalId: d.id,
+            name: String(d.data().name || "Profissional"),
+            hasAccount: Boolean(uid),
+            bonusBalance: wallet ? wallet.bonus[caller.salonId] || 0 : 0,
+          };
+        })
+    );
+    const salonWallet = await getWallet(caller.salonId);
+    return res.json({ salonBalance: salonWallet.balance, professionals: rows });
+  } catch (err) {
+    return handleError(res, err);
+  }
+});
+
+const bonusSchema = z.object({
+  professionalId: z.string().regex(SAFE_ID_REGEX),
+  credits: z.number().int().min(1).max(10_000),
+  reason: z.string().trim().min(3).max(160),
+});
+
+router.post("/team/bonus", adminLimiter, async (req: Request, res: Response) => {
+  try {
+    const caller = await resolveLumiCaller(req, TEAM_ROLES, req.body?.salonId);
+    const input = bonusSchema.parse(req.body);
+    const db = getAdminDb();
+    const profSnap = await db.doc(`salons/${caller.salonId}/professionals/${input.professionalId}`).get();
+    if (!profSnap.exists) return res.status(404).json({ error: "Profissional não encontrado." });
+    const prof = profSnap.data() || {};
+    if (prof.isActive === false || prof.active === false || prof.deletedAt) {
+      return res.status(400).json({ error: "Este profissional está inativo." });
+    }
+    const uid = await resolveProfessionalUser(caller.salonId, input.professionalId);
+    if (!uid) {
+      return res.status(400).json({ error: "Este profissional ainda não tem acesso ao sistema. Envie o convite primeiro." });
+    }
+    const result = await grantBonus({
+      salonId: caller.salonId,
+      uid,
+      credits: input.credits,
+      reason: input.reason,
+      grantedBy: caller.uid,
+      professionalName: String(prof.name || "profissional"),
+    });
+    return res.json(result);
+  } catch (err) {
+    if ((err as { code?: string })?.code === "LUMI_NO_CREDITS") {
+      const { status, body } = lumiErrorResponse(err);
+      return res.status(status).json(body);
+    }
+    return handleError(res, err);
+  }
+});
+
+const reclaimSchema = z.object({ professionalId: z.string().regex(SAFE_ID_REGEX) });
+
+/** Chamado ao inativar/excluir um profissional: devolve ao salão a bonificação não usada. */
+router.post("/team/reclaim", adminLimiter, async (req: Request, res: Response) => {
+  try {
+    const caller = await resolveLumiCaller(req, TEAM_ROLES, req.body?.salonId);
+    const { professionalId } = reclaimSchema.parse(req.body);
+    const uid = await resolveProfessionalUser(caller.salonId, professionalId);
+    if (!uid) return res.json({ returned: 0 });
+    const returned = await reclaimBonus(caller.salonId, uid, "profissional desligado", caller.uid);
+    return res.json({ returned });
   } catch (err) {
     return handleError(res, err);
   }

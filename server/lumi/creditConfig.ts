@@ -20,8 +20,21 @@ export const LUMI_FEATURES = [
   "report_diagnosis",
   "catalog_pdf",
   "crm_assist",
+  "pro_caption",
+  "pro_followup",
 ] as const;
 export type LumiFeature = (typeof LUMI_FEATURES)[number];
+
+/** Ações pagas pela carteira do salão. */
+export const SALON_FEATURES: LumiFeature[] = [
+  "daily_insights",
+  "campaign_copy",
+  "report_diagnosis",
+  "catalog_pdf",
+  "crm_assist",
+];
+/** Ações pagas pela carteira pessoal (profissional). Não leem dados do salão. */
+export const PERSONAL_FEATURES: LumiFeature[] = ["pro_caption", "pro_followup"];
 
 export const LUMI_FEATURE_LABELS: Record<LumiFeature, string> = {
   daily_insights: "Análise diária do painel",
@@ -29,6 +42,8 @@ export const LUMI_FEATURE_LABELS: Record<LumiFeature, string> = {
   report_diagnosis: "Diagnóstico de relatório",
   catalog_pdf: "Importação de catálogo em PDF",
   crm_assist: "Sugestão de resposta no CRM",
+  pro_caption: "Legenda para Instagram (profissional)",
+  pro_followup: "Mensagem de retorno ao cliente (profissional)",
 };
 
 /** Tetos por ação (tokens). O servidor recusa entradas maiores e limita a saída. */
@@ -38,6 +53,8 @@ export const ACTION_LIMITS: Record<LumiFeature, { maxInputTokens: number; maxOut
   report_diagnosis: { maxInputTokens: 2_000, maxOutputTokens: 400 },
   catalog_pdf: { maxInputTokens: 100_000, maxOutputTokens: 8_000 },
   crm_assist: { maxInputTokens: 15_000, maxOutputTokens: 700 },
+  pro_caption: { maxInputTokens: 1_500, maxOutputTokens: 500 },
+  pro_followup: { maxInputTokens: 1_500, maxOutputTokens: 300 },
 };
 
 export const modelPriceSchema = z.object({
@@ -58,6 +75,8 @@ const actionPricesSchema = z.object({
   report_diagnosis: z.number().int().min(1).max(10_000),
   catalog_pdf: z.number().int().min(1).max(10_000),
   crm_assist: z.number().int().min(1).max(10_000),
+  pro_caption: z.number().int().min(1).max(10_000),
+  pro_followup: z.number().int().min(1).max(10_000),
 });
 
 export const lumiCreditConfigSchema = z.object({
@@ -92,6 +111,8 @@ export const DEFAULT_LUMI_CREDIT_CONFIG: LumiCreditConfig = {
     report_diagnosis: 2,
     catalog_pdf: 5,
     crm_assist: 1,
+    pro_caption: 1,
+    pro_followup: 1,
   },
   modelPrices: {
     // Fonte: platform.claude.com/docs/en/about-claude/pricing (consultado em 08/12/2026)

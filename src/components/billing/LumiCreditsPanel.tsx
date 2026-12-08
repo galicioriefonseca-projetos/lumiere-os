@@ -18,6 +18,7 @@ import {
   setLumiMonthlyLimit,
   type LumiWalletResponse,
 } from '@/services/lumiCreditsService';
+import { LumiTeamBonusCard } from './LumiTeamBonusCard';
 
 const money = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const dateTime = (ts: number) =>
@@ -323,6 +324,8 @@ export function LumiCreditsPanel() {
         </div>
       </div>
 
+      <LumiTeamBonusCard onChanged={() => void load()} />
+
       {/* Pacotes */}
       <div className={card}>
         <div className="flex items-center gap-2">
@@ -337,10 +340,10 @@ export function LumiCreditsPanel() {
               <p className="mt-3 text-sm font-semibold text-[#D4AF37]">{money(p.priceBrl)}</p>
               <button
                 onClick={() => void buyPack(p.id)}
-                disabled={buyingPack !== null}
+                disabled={buyingPack !== null || !data.enabled}
                 className="mt-3 w-full rounded-xl bg-[#D4AF37] px-3 py-2 text-xs font-bold text-black transition hover:bg-[#c49f2c] disabled:opacity-50"
               >
-                {buyingPack === p.id ? 'Gerando fatura...' : 'Comprar'}
+                {!data.enabled ? 'Em breve' : buyingPack === p.id ? 'Gerando fatura...' : 'Comprar'}
               </button>
             </div>
           ))}
