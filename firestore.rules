@@ -62,24 +62,24 @@ service cloud.firestore {
 
     // Specific salon level checks
     function isSalonOwner(salonId) {
-      return !isTutorialDemoSalon(salonId) && (isSignedIn() && exists(userDoc()) && 'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 'role' in get(userDoc()).data && (get(userDoc()).data.role == "owner" || get(userDoc()).data.role == "admin"));
+      return canUseTutorialDemo(salonId) || (!isTutorialDemoSalon(salonId) && (isSignedIn() && exists(userDoc()) && 'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 'role' in get(userDoc()).data && (get(userDoc()).data.role == "owner" || get(userDoc()).data.role == "admin")));
     }
 
     function isSalonManager(salonId) {
-      return !isTutorialDemoSalon(salonId) && (isSignedIn() && exists(userDoc()) && 'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 'role' in get(userDoc()).data && get(userDoc()).data.role == "manager");
+      return canUseTutorialDemo(salonId) || (!isTutorialDemoSalon(salonId) && (isSignedIn() && exists(userDoc()) && 'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 'role' in get(userDoc()).data && get(userDoc()).data.role == "manager"));
     }
 
     function isSalonReceptionist(salonId) {
-      return !isTutorialDemoSalon(salonId) && (isSignedIn() && exists(userDoc()) && 'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 'role' in get(userDoc()).data && get(userDoc()).data.role == "receptionist");
+      return canUseTutorialDemo(salonId) || (!isTutorialDemoSalon(salonId) && (isSignedIn() && exists(userDoc()) && 'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 'role' in get(userDoc()).data && get(userDoc()).data.role == "receptionist"));
     }
 
     // Helper for managers, receptionists, etc.
     function isSalonAttendant(salonId) {
-      return !isTutorialDemoSalon(salonId) && (isSignedIn() && exists(userDoc()) && 'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 'role' in get(userDoc()).data && get(userDoc()).data.role == "attendant");
+      return canUseTutorialDemo(salonId) || (!isTutorialDemoSalon(salonId) && (isSignedIn() && exists(userDoc()) && 'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 'role' in get(userDoc()).data && get(userDoc()).data.role == "attendant"));
     }
 
     function isSalonProfessional(salonId) {
-      return !isTutorialDemoSalon(salonId) && (isSignedIn() && exists(userDoc()) && 'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 'role' in get(userDoc()).data && get(userDoc()).data.role == "professional");
+      return canUseTutorialDemo(salonId) || (!isTutorialDemoSalon(salonId) && (isSignedIn() && exists(userDoc()) && 'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 'role' in get(userDoc()).data && get(userDoc()).data.role == "professional"));
     }
 
     function isSalonOwnerByRecord(data) {
@@ -149,48 +149,48 @@ service cloud.firestore {
     }
 
     function canOperateFrontDesk(salonId) {
-      return !isTutorialDemoSalon(salonId) && (isSignedIn() && (
+      return canUseTutorialDemo(salonId) || (!isTutorialDemoSalon(salonId) && (isSignedIn() && (
         canManageSalon(salonId) || (
           exists(userDoc()) && 
           'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 
           'role' in get(userDoc()).data && 
           (get(userDoc()).data.role == "owner" || get(userDoc()).data.role == "admin" || get(userDoc()).data.role == "manager" || get(userDoc()).data.role == "receptionist" || get(userDoc()).data.role == "attendant")
         )
-      ));
+      )));
     }
 
     function canModifyCrmStage(salonId) {
-      return !isTutorialDemoSalon(salonId) && (isSignedIn() && (
+      return canUseTutorialDemo(salonId) || (!isTutorialDemoSalon(salonId) && (isSignedIn() && (
         canManageSalon(salonId) || (
           exists(userDoc()) && 
           'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 
           'role' in get(userDoc()).data && 
           (get(userDoc()).data.role == "owner" || get(userDoc()).data.role == "admin" || get(userDoc()).data.role == "manager" || get(userDoc()).data.role == "receptionist")
         )
-      ));
+      )));
     }
 
     // --- End Permission gates ---
     function canEvaluateTeam(salonId) {
-      return !isTutorialDemoSalon(salonId) && (isSignedIn() && (
+      return canUseTutorialDemo(salonId) || (!isTutorialDemoSalon(salonId) && (isSignedIn() && (
         canManageSalon(salonId) || (
           exists(userDoc()) && 
           'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 
           'role' in get(userDoc()).data && 
           (get(userDoc()).data.role == "owner" || get(userDoc()).data.role == "admin" || get(userDoc()).data.role == "manager")
         )
-      ));
+      )));
     }
 
     function canRecordEvaluation(salonId) {
-      return !isTutorialDemoSalon(salonId) && (isSignedIn() && (
+      return canUseTutorialDemo(salonId) || (!isTutorialDemoSalon(salonId) && (isSignedIn() && (
         canManageSalon(salonId) || (
           exists(userDoc()) && 
           'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 
           'role' in get(userDoc()).data && 
           (get(userDoc()).data.role == "owner" || get(userDoc()).data.role == "admin" || get(userDoc()).data.role == "manager" || get(userDoc()).data.role == "receptionist" || get(userDoc()).data.role == "attendant")
         )
-      ));
+      )));
     }
 
     function canManageBilling(salonId) {
