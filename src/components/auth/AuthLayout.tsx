@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowLeft, RefreshCw } from 'lucide-react';
+import { ArrowLeft, CalendarDays, RefreshCw, Users, Wallet } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import PWAInstallButton from '../PWAInstallButton';
+import BrandLogo from '../brand/BrandLogo';
 import { APP_INFO } from '../../config/appInfo';
 import { checkAppVersionAndRefresh } from '../../lib/cacheControl';
 
@@ -15,112 +16,132 @@ interface AuthLayoutProps {
   onBackClick?: () => void;
 }
 
+/** O que o sistema faz hoje (sem números nem promessas inventadas). */
+const HIGHLIGHTS = [
+  { icon: CalendarDays, title: 'Agenda e confirmações', text: 'Agendamentos da equipe com confirmação pelo WhatsApp.' },
+  { icon: Users, title: 'Clientes e CRM', text: 'Histórico de cada cliente e conversas em um só lugar.' },
+  { icon: Wallet, title: 'Comandas e financeiro', text: 'Caixa, comissões e metas acompanhados no dia a dia.' },
+];
+
 export default function AuthLayout({
   children,
   showBackButton = false,
   backTo = '/',
   backText = 'Voltar para a página inicial',
-  onBackClick
+  onBackClick,
 }: AuthLayoutProps) {
   const [isSyncing, setIsSyncing] = useState(false);
 
   const handleSyncUpdate = async () => {
     if (isSyncing) return;
     setIsSyncing(true);
-    toast.info('Sincronizando atualização do PWA...', {
-      description: 'Buscando a versão mais recente e limpando o cache local.',
+    toast.info('Buscando a versão mais recente...', {
+      description: 'O app será recarregado com a atualização.',
     });
     try {
       await checkAppVersionAndRefresh({ force: true });
     } catch (error) {
       console.error('[AuthLayout] Falha ao sincronizar atualização:', error);
-      toast.error('Não foi possível sincronizar agora. Tente novamente.');
+      toast.error('Não foi possível atualizar agora. Tente novamente.');
       setIsSyncing(false);
     }
   };
 
+  const backClass =
+    'inline-flex items-center gap-1.5 text-xs font-medium text-[#6B6B6B] hover:text-[#171717] transition-colors';
+  const back = showBackButton ? (
+    onBackClick ? (
+      <button type="button" onClick={onBackClick} className={backClass}>
+        <ArrowLeft className="w-3.5 h-3.5 text-[#B89B5E]" />
+        {backText}
+      </button>
+    ) : (
+      <Link to={backTo} className={backClass}>
+        <ArrowLeft className="w-3.5 h-3.5 text-[#B89B5E]" />
+        {backText}
+      </Link>
+    )
+  ) : null;
+
   return (
-    <div className="min-h-screen bg-[#F6F5F2] text-[#171717] flex flex-col justify-between py-12 px-4 sm:px-6 lg:px-8 relative overflow-hidden font-sans select-none">
-      
-      {/* Premium Cinematic Ambient Lights - Paleta Landing Page */}
-      <div className="absolute top-[-10%] left-[-20%] w-[60vw] h-[60vw] bg-[radial-gradient(circle,_rgba(216,199,159,0.25)_0%,_transparent_70%)] rounded-full blur-[120px] pointer-events-none -z-10 animate-pulse duration-[6000ms]" />
-      <div className="absolute bottom-[-10%] right-[-20%] w-[60vw] h-[60vw] bg-[radial-gradient(circle,_rgba(232,226,213,0.7)_0%,_transparent_70%)] rounded-full blur-[120px] pointer-events-none -z-10 animate-pulse duration-[8000ms]" />
-      <div className="absolute top-[30%] right-[10%] w-[35vw] h-[35vw] bg-[radial-gradient(circle,_rgba(184,155,94,0.12)_0%,_transparent_70%)] rounded-full blur-[90px] pointer-events-none -z-10" />
+    <div className="min-h-screen bg-[#F6F5F2] text-[#171717] font-sans lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+      {/* Painel da marca (desktop) */}
+      {/* Cores via style: o index.css força fundos escuros (bg-[#0…]) e text-white para o tema claro. */}
+      <aside
+        className="relative hidden lg:flex flex-col justify-between overflow-hidden p-12"
+        style={{ backgroundColor: '#0B0B0B', color: '#FFFFFF' }}
+      >
+        <div className="absolute -top-40 -left-32 w-[36rem] h-[36rem] rounded-full bg-[radial-gradient(circle,_rgba(201,164,92,0.28)_0%,_transparent_65%)] pointer-events-none" />
+        <div className="absolute -bottom-48 -right-40 w-[32rem] h-[32rem] rounded-full bg-[radial-gradient(circle,_rgba(201,164,92,0.14)_0%,_transparent_65%)] pointer-events-none" />
 
-      {/* Subtle Grid Accent */}
-      <div className="absolute inset-0 bg-[linear-gradient(to_right,#00000004_1px,transparent_1px),linear-gradient(to_bottom,#00000004_1px,transparent_1px)] bg-[size:4rem_4rem] pointer-events-none -z-10" />
-
-      {/* Top Header - Logo and Navigation */}
-      <header className="w-full max-w-7xl mx-auto flex items-center justify-between">
-        <Link to="/" className="flex items-center gap-2.5 group">
-          <div className="bg-white p-2 rounded-xl shadow-sm border border-[#E5E2DC]">
-            <img src="/logo-full.jpg" alt="LumièreOS Logo" className="h-7 w-auto" />
-          </div>
+        <Link to="/" className="relative w-fit" aria-label="LumièreOS — página inicial">
+          <BrandLogo tone="dark" size="md" />
         </Link>
 
-        {showBackButton && (
-          onBackClick ? (
-            <button 
-              type="button"
-              onClick={onBackClick} 
-              className="flex items-center gap-2 text-xs font-mono tracking-wider text-[#6B6B6B] hover:text-[#171717] transition-colors py-2 px-4 rounded-full bg-white border border-[#E5E2DC] shadow-sm hover:border-[#B89B5E]/40 cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5 text-[#B89B5E]" />
-              <span>{backText.toUpperCase()}</span>
-            </button>
-          ) : (
-            <Link 
-              to={backTo} 
-              className="flex items-center gap-2 text-xs font-mono tracking-wider text-[#6B6B6B] hover:text-[#171717] transition-colors py-2 px-4 rounded-full bg-white border border-[#E5E2DC] shadow-sm hover:border-[#B89B5E]/40"
-            >
-              <ArrowLeft className="w-3.5 h-3.5 text-[#B89B5E]" />
-              <span>{backText.toUpperCase()}</span>
-            </Link>
-          )
-        )}
-      </header>
-
-      {/* Main Content Area */}
-      <main className="w-full max-w-md mx-auto my-auto flex flex-col justify-center relative">
-        <motion.div
-          initial={{ opacity: 0, y: 15 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-          className="w-full"
-        >
-          {children}
-        </motion.div>
-      </main>
-
-      {/* Elegant Footer / PWA Actions */}
-      <footer className="w-full max-w-md mx-auto flex flex-col items-center gap-4 mt-10">
-        <div className="flex justify-center w-full">
-          <PWAInstallButton variant="banner" />
+        <div className="relative space-y-8 max-w-md">
+          <div className="space-y-3">
+            <h1 className="text-3xl xl:text-4xl font-semibold leading-tight">
+              A gestão do seu salão, <span className="text-[#C9A45C]">em um só lugar.</span>
+            </h1>
+            <p className="text-sm text-[#BDB7AA] leading-relaxed">
+              Feito para salões de beleza, barbearias, clínicas de estética e spas.
+            </p>
+          </div>
+          <ul className="space-y-4">
+            {HIGHLIGHTS.map(({ icon: Icon, title, text }) => (
+              <li key={title} className="flex items-start gap-3">
+                <span className="w-9 h-9 rounded-xl bg-[#C9A45C]/10 border border-[#C9A45C]/25 flex items-center justify-center shrink-0">
+                  <Icon className="w-4 h-4 text-[#C9A45C]" />
+                </span>
+                <span>
+                  <span className="block text-sm font-semibold">{title}</span>
+                  <span className="block text-xs text-[#9E9889]">{text}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
         </div>
 
-        <div className="w-full flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-2xl bg-white/90 border border-[#E5E2DC] shadow-xs">
-          <div className="inline-flex items-center gap-2 text-[11px] text-[#55534F]">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-            <span>Versão do Sistema:</span>
-            <span className="font-bold font-mono text-[#8A6D36]">v{APP_INFO.version}</span>
-          </div>
+        <p className="relative text-[11px] text-[#77746D]">LumièreOS © {new Date().getFullYear()}</p>
+      </aside>
 
+      {/* Formulário */}
+      <div className="min-h-screen flex flex-col px-5 sm:px-8 py-6 lg:py-10">
+        <header className="flex items-center justify-between gap-4">
+          <Link to="/" className="lg:hidden" aria-label="LumièreOS — página inicial">
+            <BrandLogo size="sm" />
+          </Link>
+          <div className="ml-auto">{back}</div>
+        </header>
+
+        <main className="flex-1 flex items-center justify-center py-8">
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+            className="w-full max-w-md"
+          >
+            {children}
+          </motion.div>
+        </main>
+
+        <footer className="w-full max-w-md mx-auto flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[11px] text-[#77746D]">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+            Versão {APP_INFO.version}
+          </span>
           <button
             type="button"
             onClick={handleSyncUpdate}
             disabled={isSyncing}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FAF9F7] hover:bg-[#F1EEE7] border border-[#D8D4CC] hover:border-[#B89B5E]/60 text-[11px] font-semibold text-[#171717] transition-colors cursor-pointer disabled:opacity-60"
+            className="inline-flex items-center gap-1 hover:text-[#171717] transition-colors disabled:opacity-60"
           >
-            <RefreshCw className={`w-3.5 h-3.5 text-[#8A6D36] ${isSyncing ? 'animate-spin' : ''}`} />
-            <span>{isSyncing ? 'Sincronizando...' : 'Sincronizar Atualização'}</span>
+            <RefreshCw className={`w-3 h-3 ${isSyncing ? 'animate-spin' : ''}`} />
+            {isSyncing ? 'Atualizando...' : 'Atualizar app'}
           </button>
-        </div>
-        
-        <p className="text-[10px] text-neutral-500 font-mono tracking-widest text-center uppercase">
-          LumièreOS © {new Date().getFullYear()} • Enterprise Grade Security
-        </p>
-      </footer>
-
+          <PWAInstallButton variant="link" />
+        </footer>
+      </div>
     </div>
   );
 }

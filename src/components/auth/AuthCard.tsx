@@ -92,7 +92,7 @@ export default function AuthCard({
               >
                 <LoadingExperience 
                   message={statusText} 
-                  subtitle="Acesso executivo seguro e criptografado LumièreOS" 
+                  subtitle="Conexão segura com o LumièreOS" 
                   size="md" 
                 />
               </motion.div>
