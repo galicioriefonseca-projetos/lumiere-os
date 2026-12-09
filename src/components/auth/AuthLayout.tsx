@@ -64,7 +64,7 @@ export default function AuthLayout({
   ) : null;
 
   return (
-    <div className="min-h-screen bg-[#F6F5F2] text-[#171717] font-sans lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+    <div className="min-h-dvh bg-[#F6F5F2] text-[#171717] font-sans lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
       {/* Painel da marca (desktop) */}
       {/* Cores via style: o index.css força fundos escuros (bg-[#0…]) e text-white para o tema claro. */}
       <aside
@@ -106,7 +106,7 @@ export default function AuthLayout({
       </aside>
 
       {/* Formulário */}
-      <div className="min-h-screen flex flex-col px-5 sm:px-8 py-6 lg:py-10">
+      <div className="min-h-dvh flex flex-col px-5 sm:px-8 py-6 lg:py-10">
         <header className="flex items-center justify-between gap-4">
           <Link to="/" className="lg:hidden" aria-label="LumièreOS — página inicial">
             <BrandLogo size="sm" />

@@ -1,4 +1,5 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
+import { hasFixedDueDay02 } from '../../billing/fixedDueDay.js';
 import { getAsaasSettings } from '../../billing/asaasConfig.js';
 import { asaasProvider } from '../../billing/AsaasProvider.js';
 import { BillingService } from '../../billing/BillingService.js';
@@ -19,10 +20,6 @@ function nextCycleDate(input: Date, cycle: BillingCycle): Date {
   return result;
 }
 
-function isEssenzaSalon(salonData: any): boolean {
-  return /essenza/i.test(String(salonData?.name || ''));
-}
-
 function resolveFixedEssenzaDueDate(): string {
   const today = new Date();
   const candidate = new Date(today);
@@ -34,8 +31,8 @@ function resolveFixedEssenzaDueDate(): string {
   return `${y}-${m}-02`;
 }
 
-function resolveNextDueDate(salonData: any, cycle: BillingCycle): string {
-  if (isEssenzaSalon(salonData)) return resolveFixedEssenzaDueDate();
+function resolveNextDueDate(salonData: any, cycle: BillingCycle, salonId?: string): string {
+  if (hasFixedDueDay02(salonId, salonData)) return resolveFixedEssenzaDueDate();
 
   const candidates = [salonData?.billing?.nextDueDate, salonData?.billing?.nextBillingDate, salonData?.nextBillingDate];
   let candidate: Date | null = null;
@@ -173,7 +170,7 @@ export default async function asaasUpdatePaymentMethodHandler(req: VercelRequest
       const plan = commercialPlan(planId);
       const cycle = toCycle(body.billingCycle || salonData?.billing?.billingCycle || 'MONTHLY');
       const value = commercialPlanPrice(planId, cycle);
-      const nextDueDate = resolveNextDueDate(salonData, cycle);
+      const nextDueDate = resolveNextDueDate(salonData, cycle, salonId);
 
       const newSub = await asaasProvider.createSubscription(settings.mode, settings.apiKey, { customer: customerId, billingType: paymentMethod, value, nextDueDate, cycle, description: `Assinatura ${plan?.name || 'LumièreOS'} - LumièreOS`, externalReference: salonId });
 
@@ -202,7 +199,7 @@ export default async function asaasUpdatePaymentMethodHandler(req: VercelRequest
     const value = commercialPlanPrice(planId, cycle);
     if (!value || value <= 0) return res.status(400).json({ error: `O plano ${planId} não possui preço válido para ${cycle}.` });
 
-    const nextDueDate = resolveNextDueDate(salonData, cycle);
+    const nextDueDate = resolveNextDueDate(salonData, cycle, salonId);
     const customerData = buildCustomerData(salonData);
     if (!customerData.cpfCnpj || !customerData.email || !customerData.name) {
       const appUrl = String(env.app.url || '').replace(/\/$/, '');

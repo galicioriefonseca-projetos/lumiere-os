@@ -374,7 +374,7 @@ export default function LandingPage() {
   );
 
   return (
-    <div className="min-h-screen bg-[#F6F5F2] text-[#171717] font-sans selection:bg-[#B89B5E]/20">
+    <div className="min-h-dvh bg-[#F6F5F2] text-[#171717] font-sans selection:bg-[#B89B5E]/20">
       {/* Topo */}
       <header className="sticky top-0 z-40 border-b border-[#E5E2DC]/80 bg-[#F6F5F2]/85 backdrop-blur-md">
         <div className="mx-auto max-w-6xl px-5 h-16 flex items-center justify-between gap-4">

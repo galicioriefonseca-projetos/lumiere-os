@@ -104,7 +104,7 @@ export default function PricingPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F5F2] text-[#171717] px-5 py-12 md:py-16 selection:bg-[#B89B5E]/20 selection:text-[#8A6D36]">
+    <div className="min-h-dvh bg-[#F6F5F2] text-[#171717] px-5 py-12 md:py-16 selection:bg-[#B89B5E]/20 selection:text-[#8A6D36]">
       <div className="max-w-7xl mx-auto">
         
         {/* Top Back Navigation */}

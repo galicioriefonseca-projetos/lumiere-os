@@ -562,7 +562,11 @@ clientPortalRoutes.get("/clients", async (req, res) => {
 // ----------------------------------------------------
 clientPortalRoutes.get("/system-users", async (req, res) => {
   try {
-    const { salonId } = await getGfAgencyContext(req);
+    // A tela do portal pede esta lista para qualquer conta com portal; só a agência GF
+    // (ou o administrador) recebe os salões. Para as demais, lista vazia em vez de erro.
+    const ctx = await getAuthenticatedUserAndSalon(req, true);
+    if (!ctx.isGfAgency) return res.json({ users: [], restricted: true });
+    const { salonId } = ctx;
     if (!salonId) return res.status(403).json({ error: "Agência não identificada." });
 
     const adminDb = getAdminDb();

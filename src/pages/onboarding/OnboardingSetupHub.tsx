@@ -239,7 +239,7 @@ export default function OnboardingSetupHub() {
   const activeNicheConfig = NICHE_OPTIONS.find(n => n.id === selectedNiche) || NICHE_OPTIONS[0];
 
   return (
-    <div className="min-h-screen bg-background text-foreground px-4 py-8 sm:py-12">
+    <div className="min-h-dvh bg-background text-foreground px-4 py-8 sm:py-12">
       <div className="max-w-4xl mx-auto">
         
         {/* Header */}

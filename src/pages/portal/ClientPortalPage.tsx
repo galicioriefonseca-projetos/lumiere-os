@@ -167,7 +167,7 @@ export default function ClientPortalPage() {
 
   if (!loading && isProfessionalOrStaff) {
     return (
-      <div className="min-h-screen bg-[#061A14] text-white flex flex-col items-center justify-center p-4">
+      <div className="min-h-dvh bg-[#061A14] text-white flex flex-col items-center justify-center p-4">
         <div className="max-w-md w-full bg-[#0A261E] border border-amber-500/30 p-8 rounded-2xl text-center space-y-4 shadow-2xl">
           <div className="w-14 h-14 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 mx-auto">
             <Building2 className="w-7 h-7" />
@@ -188,7 +188,7 @@ export default function ClientPortalPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#061A14] flex flex-col items-center justify-center p-4">
+      <div className="min-h-dvh bg-[#061A14] flex flex-col items-center justify-center p-4">
         <Loader2 className="w-8 h-8 animate-spin text-[#DFC498] mb-3" />
         <p className="text-[#8FAEA2] text-sm">Carregando seu portal do cliente...</p>
       </div>
@@ -197,7 +197,7 @@ export default function ClientPortalPage() {
 
   if (!portalData) {
     return (
-      <div className="min-h-screen bg-[#061A14] text-white flex flex-col items-center justify-center p-4">
+      <div className="min-h-dvh bg-[#061A14] text-white flex flex-col items-center justify-center p-4">
         <div className="max-w-md w-full bg-[#0A261E] border border-white/10 p-8 rounded-2xl text-center">
           <AlertCircle className="w-10 h-10 text-yellow-500 mx-auto mb-4" />
           <h2 className="text-xl font-bold mb-2">Área do Cliente</h2>
@@ -219,7 +219,7 @@ export default function ClientPortalPage() {
   const openTicketsCount = tickets.filter((t: any) => t.status === 'open' || t.status === 'in_progress').length;
 
   return (
-    <div className="min-h-screen bg-[#061A14] text-[#F5F9F7] flex flex-col">
+    <div className="min-h-dvh bg-[#061A14] text-[#F5F9F7] flex flex-col">
       {/* Top Banner if in Preview Mode */}
       {isPreview && (
         <div className="bg-[#DFC498] text-[#04140F] px-4 py-2 text-xs font-semibold flex items-center justify-between">

@@ -96,7 +96,7 @@ export default function AppointmentConfirmPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F5F2] flex flex-col items-center justify-center p-4 sm:p-6">
+    <div className="min-h-dvh bg-[#F6F5F2] flex flex-col items-center justify-center p-4 sm:p-6">
       <div className="w-full max-w-md bg-white border border-[#E5E2DC] rounded-3xl shadow-sm overflow-hidden">
         <div className="bg-[#FAF9F7] border-b border-[#E5E2DC] px-6 py-5 flex items-center justify-between">
           <div>

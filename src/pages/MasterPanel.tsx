@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { hasFixedDueDay02 } from '@/lib/fixedDueDay';
 import { db } from '@/lib/firebase';
 import { collection, query, getDocs, doc, updateDoc, onSnapshot, where, deleteField } from 'firebase/firestore';
 import { Salon, PlanType, ActivationStatus, User } from '../types';
@@ -329,7 +330,7 @@ export default function MasterPanel() {
     else if (planId === 'performance') defaultVal = 597;
     
     const currentVal = Number((salon as any).billing?.value || defaultVal);
-    const isEssenza = /essenza/i.test(String(salon.name || ''));
+    const isEssenza = hasFixedDueDay02(salon.id);
     const nextDue = (salon as any).billing?.nextDueDate || (isEssenza ? '2026-10-02' : new Date().toISOString().split('T')[0]);
 
     setManualPaymentForm({
@@ -348,7 +349,7 @@ export default function MasterPanel() {
       toast.error('Telefone do estabelecimento não cadastrado.');
       return;
     }
-    const isEssenza = /essenza/i.test(salon.name);
+    const isEssenza = hasFixedDueDay02(salon.id);
     const contactName = salon.ownerName || salon.name || 'Cliente';
     const message = encodeURIComponent(
       `Olá, ${contactName}! Tudo bem? Aqui é da equipe executiva do LumièreOS.\n\n` +
@@ -667,7 +668,7 @@ export default function MasterPanel() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-background flex flex-col">
+      <div className="min-h-dvh bg-background flex flex-col">
          <div className="flex justify-center p-12"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>
       </div>
     );
@@ -675,7 +676,7 @@ export default function MasterPanel() {
 
   if (!isPlatformAdmin) {
     return (
-      <div className="min-h-screen bg-background/95 flex flex-col items-center justify-center p-4">
+      <div className="min-h-dvh bg-background/95 flex flex-col items-center justify-center p-4">
          <ShieldAlert className="w-16 h-16 text-destructive mb-4" />
          <h1 className="text-2xl font-bold mb-2 text-foreground">Acesso Negado</h1>
          <p className="text-muted-foreground mb-6">Você não tem permissão de Platform Admin.</p>
@@ -687,7 +688,7 @@ export default function MasterPanel() {
   }
 
   return (
-    <div className="min-h-screen bg-background p-6">
+    <div className="min-h-dvh bg-background p-6">
       <div className="max-w-7xl mx-auto space-y-6">
         <div className="flex justify-between items-center bg-card p-6 rounded-2xl border border-border">
           <div>

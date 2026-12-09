@@ -94,7 +94,7 @@ export class ErrorBoundary extends Component<Props, State> {
       const showDetails = forceDebug || this.state.showDetails;
 
       return (
-        <div className="min-h-screen bg-neutral-950 flex flex-col items-center justify-center p-6 text-white text-center">
+        <div className="min-h-dvh bg-neutral-950 flex flex-col items-center justify-center p-6 text-white text-center">
           <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-8 max-w-md w-full shadow-2xl">
             <h1 className="text-2xl font-bold mb-4 text-[#D4AF37]">Ops! Algo deu errado</h1>
             <p className="text-neutral-400 mb-8">

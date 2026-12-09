@@ -55,7 +55,7 @@ const ClientPortalPage = React.lazy(() => import('./pages/portal/ClientPortalPag
 const ClientPortalManagementPage = React.lazy(() => import('./pages/dashboard/ClientPortalManagementPage'));
 
 const PageLoader = () => (
-  <div className="min-h-screen flex items-center justify-center bg-background">
+  <div className="min-h-dvh flex items-center justify-center bg-background">
     <div className="flex flex-col items-center">
       <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mb-4" />
       <p className="text-muted-foreground text-sm font-sans tracking-wide">Carregando...</p>

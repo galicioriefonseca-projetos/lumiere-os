@@ -1,10 +1,8 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { hasFixedDueDay02 } from '../../billing/fixedDueDay.js';
 import { getAdminDb } from '../../shared/firebaseAdmin.js';
 import { verifyIdToken, resolvePlatformAdmin } from '../../shared/auth.js';
 
-function isEssenzaSalon(salonData: any): boolean {
-  return /essenza/i.test(String(salonData?.name || ''));
-}
 
 function computeNextDueDate(currentDueDateStr?: string, isEssenza?: boolean): string {
   const base = currentDueDateStr ? new Date(currentDueDateStr) : new Date();
@@ -67,7 +65,7 @@ export default async function manualConfirmHandler(req: VercelRequest, res: Verc
     }
 
     const salonData = salonSnap.data() || {};
-    const isEssenza = isEssenzaSalon(salonData);
+    const isEssenza = hasFixedDueDay02(salonId, salonData);
     
     // Determinar valor da mensalidade
     const planId = salonData.billing?.planId || salonData.plan || 'professional';
