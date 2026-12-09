@@ -1,4 +1,6 @@
 import resolveInviteHandler from "./routes/invites/resolve.js";
+import { ensureDemoSeed } from "./services/demoSeedService.js";
+import { CANONICAL_DEMO_EMAIL, DEMO_DISPLAY_NAME, getOrCreateDemoUid } from "./services/demoAccountService.js";
 import { demoReadOnlyGuard } from "./middleware/demoReadOnly.js";
 import acceptInviteHandler from "./routes/invites/accept.js";
 import asaasSettingsHandler from "./routes/billing/settings.js";
@@ -121,6 +123,25 @@ app.use("/crm", crmRoutes);
 
 app.get(["/api/health", "/health"], publicLimiter, (req, res) => {
   res.json({ status: "online", timestamp: Date.now(), service: "Lumiere Backend API" });
+});
+
+// Cron diário da Vercel (vercel.json): deixa os dados da conta demonstração prontos antes do
+// primeiro visitante do dia. Se CRON_SECRET existir, a Vercel manda "Authorization: Bearer <segredo>".
+// Sem segredo, só aceita o agente da Vercel. É idempotente: no máximo 1 leitura se já foi feito hoje.
+app.get(["/api/cron/demo-seed", "/cron/demo-seed"], publicLimiter, async (req, res) => {
+  const secret = process.env.CRON_SECRET || "";
+  const auth = String(req.headers.authorization || "");
+  const ua = String(req.headers["user-agent"] || "");
+  const allowed = secret ? auth === `Bearer ${secret}` : ua.startsWith("vercel-cron/");
+  if (!allowed) return res.status(401).json({ ok: false, error: "Não autorizado." });
+  try {
+    const uid = await getOrCreateDemoUid();
+    const result = await ensureDemoSeed({ uid, email: CANONICAL_DEMO_EMAIL, name: DEMO_DISPLAY_NAME });
+    return res.json({ ok: true, ...result });
+  } catch (err) {
+    console.error("[Cron demo-seed]", err);
+    return res.status(500).json({ ok: false, error: "Falha ao preparar a conta demonstração." });
+  }
 });
 
 // ==========================================

@@ -953,7 +953,7 @@ export default function GamificationPage() {
         <button
           onClick={() => setActiveTab('leaderboard')}
           className={`pb-4 text-sm font-bold tracking-wide relative transition-colors ${
-            activeTab === 'leaderboard' ? 'text-white' : 'text-zinc-500 hover:text-zinc-300'
+            activeTab === 'leaderboard' ? 'text-[#171717]' : 'text-zinc-500 hover:text-zinc-300'
           }`}
         >
           <span className="flex items-center gap-2">
@@ -967,7 +967,7 @@ export default function GamificationPage() {
         <button
           onClick={() => setActiveTab('quests')}
           className={`pb-4 text-sm font-bold tracking-wide relative transition-colors ${
-            activeTab === 'quests' ? 'text-white' : 'text-zinc-500 hover:text-zinc-300'
+            activeTab === 'quests' ? 'text-[#171717]' : 'text-zinc-500 hover:text-zinc-300'
           }`}
         >
           <span className="flex items-center gap-2">
@@ -981,7 +981,7 @@ export default function GamificationPage() {
         <button
           onClick={() => setActiveTab('rewards')}
           className={`pb-4 text-sm font-bold tracking-wide relative transition-colors ${
-            activeTab === 'rewards' ? 'text-white' : 'text-zinc-500 hover:text-zinc-300'
+            activeTab === 'rewards' ? 'text-[#171717]' : 'text-zinc-500 hover:text-zinc-300'
           }`}
         >
           <span className="flex items-center gap-2">

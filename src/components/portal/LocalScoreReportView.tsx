@@ -188,7 +188,7 @@ export default function LocalScoreReportView({ metrics }: { metrics: LocalScoreM
             <Stat label="Mais avaliado" value={comp.leaderReviews != null ? `${comp.leaderReviews} avaliações` : '—'} />
           </div>
           {m.showCompetitorNames && comp.competitors.length > 0 && (
-            <div className="rounded-xl border border-white/5 overflow-hidden">
+            <div className="rounded-xl border border-white/5 overflow-x-auto">
               <table className="w-full text-xs">
                 <thead className="bg-black/30 text-[#8FAEA2]">
                   <tr>

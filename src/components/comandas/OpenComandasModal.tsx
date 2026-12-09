@@ -110,6 +110,7 @@ export const OpenComandasModal: React.FC<OpenComandasModalProps> = ({
               Nenhuma comanda em aberto encontrada.
             </div>
           ) : (
+            <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-[#FAF9F7] border-b border-[#E5E2DC] text-[11px] font-semibold text-[#6B6B6B]">
                 <tr>
@@ -155,6 +156,7 @@ export const OpenComandasModal: React.FC<OpenComandasModalProps> = ({
                 ))}
               </tbody>
             </table>
+            </div>
           )}
         </div>
       </DialogContent>
