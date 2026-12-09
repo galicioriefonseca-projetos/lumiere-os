@@ -25,7 +25,7 @@ function LegalLayout({ title, intro, sections }: { title: string; intro: React.R
   }, [title]);
 
   return (
-    <div className="min-h-screen bg-[#FAF9F7] text-[#171717]">
+    <div className="min-h-dvh bg-[#FAF9F7] text-[#171717]">
       <header className="border-b border-[#E5E2DC] bg-white">
         <div className="mx-auto flex max-w-3xl items-center justify-between px-5 py-4">
           <Link to="/" className="flex items-center gap-2">

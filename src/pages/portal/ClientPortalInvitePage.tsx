@@ -226,7 +226,7 @@ export default function ClientPortalInvitePage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#061A14] flex flex-col items-center justify-center p-4">
+      <div className="min-h-dvh bg-[#061A14] flex flex-col items-center justify-center p-4">
         <Loader2 className="w-8 h-8 animate-spin text-[#DFC498] mb-3" />
         <p className="text-[#8FAEA2] text-sm">Carregando convite exclusivo...</p>
       </div>
@@ -235,7 +235,7 @@ export default function ClientPortalInvitePage() {
 
   if (inviteError || !inviteDetails) {
     return (
-      <div className="min-h-screen bg-[#061A14] flex flex-col items-center justify-center p-4">
+      <div className="min-h-dvh bg-[#061A14] flex flex-col items-center justify-center p-4">
         <div className="max-w-md w-full bg-[#0A261E] border border-red-500/20 p-8 rounded-2xl shadow-2xl text-center">
           <div className="w-14 h-14 bg-red-500/10 rounded-full flex items-center justify-center mx-auto mb-4 border border-red-500/20">
             <AlertCircle className="w-7 h-7 text-red-400" />
@@ -260,7 +260,7 @@ export default function ClientPortalInvitePage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#061A14] text-[#F5F9F7] flex flex-col justify-between">
+    <div className="min-h-dvh bg-[#061A14] text-[#F5F9F7] flex flex-col justify-between">
       {/* Top Brand Header */}
       <header className="border-b border-[#17473A]/60 bg-[#061A14]/80 backdrop-blur-md px-6 py-4 flex items-center justify-between">
         <div className="flex items-center gap-3">

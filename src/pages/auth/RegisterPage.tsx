@@ -266,7 +266,7 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F5F2] text-[#171717] flex flex-col items-center justify-center p-4 py-10 selection:bg-[#B89B5E]/20">
+    <div className="min-h-dvh bg-[#F6F5F2] text-[#171717] flex flex-col items-center justify-center p-4 py-10 selection:bg-[#B89B5E]/20">
       
       {/* Top Bar Brand & Back Link */}
       <div className="w-full max-w-xl flex items-center justify-between mb-6 px-1">

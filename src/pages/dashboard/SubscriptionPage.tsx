@@ -594,7 +594,7 @@ export default function SubscriptionPage() {
                             isPlatformAdmin;
 
   return (
-    <div className="relative min-h-screen bg-background space-y-6 pb-12 select-none text-white">
+    <div className="relative min-h-dvh bg-background space-y-6 pb-12 select-none text-white">
       
       {/* FULL-SCREEN SUSPENSION OVERLAY (Acima de 15 dias) */}
       {isSuspended && (

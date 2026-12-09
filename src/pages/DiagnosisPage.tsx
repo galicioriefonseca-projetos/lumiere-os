@@ -56,7 +56,7 @@ export default function DiagnosisPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F5F2] text-[#171717] px-4 py-12 md:py-16 selection:bg-[#B89B5E]/20">
+    <div className="min-h-dvh bg-[#F6F5F2] text-[#171717] px-4 py-12 md:py-16 selection:bg-[#B89B5E]/20">
       <div className="max-w-3xl mx-auto">
         
         {/* Top bar back button */}

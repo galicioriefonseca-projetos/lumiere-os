@@ -549,7 +549,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                   Nenhum fornecedor vinculado especificamente a este produto ainda.
                 </div>
               ) : (
-                <div className="border border-[#E5E2DC] rounded-xl overflow-hidden">
+                <div className="border border-[#E5E2DC] rounded-xl overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-[#FAF9F7] border-b border-[#E5E2DC] text-[#6B6B6B] font-semibold">
                       <tr>

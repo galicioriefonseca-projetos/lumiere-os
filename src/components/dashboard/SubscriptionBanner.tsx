@@ -23,7 +23,7 @@ export function SubscriptionBanner({ className = '' }: SubscriptionBannerProps) 
               Garanta acesso contínuo e suporte VIP
             </h3>
             <p className="text-sm text-[#8FAEA2] max-w-lg">
-              Escolha o plano anual até o dia 02, garanta <strong>15% de desconto</strong> e blindagem de preço por 1 ano. 
+              No plano anual você tem <strong>15% de desconto</strong> e o preço fica congelado por 1 ano.
             </p>
           </div>
         </div>

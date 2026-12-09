@@ -106,17 +106,26 @@ export default defineConfig(({ mode }) => {
         { find: '@', replacement: path.resolve(__dirname, './src') },
       ],
     },
+    // Em produção, tira console.log/info/debug (os logs de login mostravam UID e e-mail no navegador).
+    // console.warn e console.error continuam.
+    esbuild: mode === 'production' ? { pure: ['console.log', 'console.info', 'console.debug'] } : undefined,
     build: {
       outDir: 'dist',
       sourcemap: mode !== 'production',
       rollupOptions: {
         output: {
-          manualChunks: {
-            'vendor-react': ['react', 'react-dom', 'react-router-dom', 'react-hook-form', '@hookform/resolvers'],
-            'vendor-firebase': ['firebase/app', 'firebase/auth', 'firebase/firestore', 'firebase/storage'],
-            'vendor-ai': ['@google/genai'],
-            'vendor-charts': ['recharts'],
-            'vendor-pdf': ['jspdf', 'jspdf-autotable'],
+          // Função (e não objeto): com objeto, o Rollup punha helpers compartilhados dentro de
+          // vendor-pdf/vendor-charts e a página inicial baixava os dois sem precisar.
+          manualChunks(id: string) {
+            // Helpers do Rollup (ex.: commonjsHelpers) vão junto do React, que a página inicial já baixa.
+            if (id.startsWith('\0') && !id.includes('node_modules')) return 'vendor-react';
+            if (!id.includes('node_modules')) return undefined;
+            if (/node_modules\/(react|react-dom|react-is|react-router|react-router-dom|react-hook-form|@hookform|scheduler|use-sync-external-store)\//.test(id)) return 'vendor-react';
+            if (/node_modules\/(firebase|@firebase)\//.test(id)) return 'vendor-firebase';
+            if (/node_modules\/@google\/genai\//.test(id)) return 'vendor-ai';
+            if (/node_modules\/(recharts|recharts-scale|d3-[a-z-]+|victory-vendor)\//.test(id)) return 'vendor-charts';
+            if (/node_modules\/(jspdf|jspdf-autotable)\//.test(id)) return 'vendor-pdf';
+            return undefined;
           },
         },
       },

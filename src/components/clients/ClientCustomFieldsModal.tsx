@@ -499,7 +499,7 @@ export const ClientCustomFieldsModal: React.FC<ClientCustomFieldsModalProps> = (
                   </p>
                 </div>
               ) : (
-                <div className="border border-zinc-800 rounded-xl overflow-hidden bg-[#121215]">
+                <div className="border border-zinc-800 rounded-xl overflow-x-auto bg-[#121215]">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
                       <tr className="bg-[#18181c] border-b border-zinc-800 text-zinc-400 font-semibold">

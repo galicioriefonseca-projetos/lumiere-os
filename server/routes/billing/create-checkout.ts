@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import { hasFixedDueDay02 } from '../../billing/fixedDueDay.js';
 import { getAsaasSettings } from '../../billing/asaasConfig.js';
 import { billingService } from '../../billing/BillingService.js';
 import { asaasProvider } from '../../billing/AsaasProvider.js';
@@ -57,17 +58,13 @@ function asaasCheckoutUrl(linkOrId: string, mode: 'sandbox' | 'production') {
   return `${host}/checkoutSession/show?id=${encodeURIComponent(linkOrId)}`;
 }
 
-function isEssenzaSalon(salonData: any): boolean {
-  return /essenza/i.test(String(salonData?.name || ''));
-}
-
 function formatDateOnly(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
 
-function resolveInitialDueDate(salonData: any, cycle: string): string {
+function resolveInitialDueDate(salonData: any, cycle: string, salonId?: string): string {
   const today = new Date();
-  if (isEssenzaSalon(salonData)) {
+  if (hasFixedDueDay02(salonId, salonData)) {
     const candidate = new Date(today);
     candidate.setHours(0, 0, 0, 0);
     candidate.setDate(2);
@@ -285,7 +282,7 @@ export default async function createCheckoutHandler(req: VercelRequest, res: Ver
       externalReference: salonId,
       callback: paymentCallback,
       items: [{ externalReference: planId, name: `LumièreOS — ${plan.name}`, description: `Assinatura ${plan.name} (${selectedCycle === 'MONTHLY' ? 'mensal' : selectedCycle === 'SEMIANNUALLY' ? 'semestral' : 'anual'})`, quantity: 1, value }],
-      subscription: { cycle: selectedCycle, nextDueDate: resolveInitialDueDate(salonData, selectedCycle) }
+      subscription: { cycle: selectedCycle, nextDueDate: resolveInitialDueDate(salonData, selectedCycle, salonId) }
     };
 
     if (canAttachCustomer && customerId) checkoutPayload.customer = customerId;

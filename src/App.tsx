@@ -8,20 +8,22 @@ import PWAInstallPrompt from './components/PWAInstallPrompt';
 import OfflineIndicator from './components/OfflineIndicator';
 
 import PublicHomePage from './pages/PublicHomePage';
-import PricingPage from './pages/PricingPage';
-import DiagnosisPage from './pages/DiagnosisPage';
-import { PrivacyPolicyPage, TermsOfUsePage, DataDeletionPage } from './pages/legal/LegalPages';
+const PricingPage = React.lazy(() => import('./pages/PricingPage'));
+const DiagnosisPage = React.lazy(() => import('./pages/DiagnosisPage'));
+const PrivacyPolicyPage = React.lazy(() => import('./pages/legal/LegalPages').then((m) => ({ default: m.PrivacyPolicyPage })));
+const TermsOfUsePage = React.lazy(() => import('./pages/legal/LegalPages').then((m) => ({ default: m.TermsOfUsePage })));
+const DataDeletionPage = React.lazy(() => import('./pages/legal/LegalPages').then((m) => ({ default: m.DataDeletionPage })));
 import LoginPage from './pages/auth/LoginPage';
-import RegisterPage from './pages/auth/RegisterPage';
-import InviteRegisterPage from './pages/auth/InviteRegisterPage';
-import ActivationPage from './pages/auth/ActivationPage';
-import WaitingPaymentPage from './pages/auth/WaitingPaymentPage';
-import CompanySetupPage from './pages/dashboard/CompanySetupPage';
-import PreparingEnvironmentPage from './pages/auth/PreparingEnvironmentPage';
-import DashboardLayout from './components/layouts/DashboardLayout';
-import OnboardingLayout from './components/layouts/OnboardingLayout';
+const RegisterPage = React.lazy(() => import('./pages/auth/RegisterPage'));
+const InviteRegisterPage = React.lazy(() => import('./pages/auth/InviteRegisterPage'));
+const ActivationPage = React.lazy(() => import('./pages/auth/ActivationPage'));
+const WaitingPaymentPage = React.lazy(() => import('./pages/auth/WaitingPaymentPage'));
+const CompanySetupPage = React.lazy(() => import('./pages/dashboard/CompanySetupPage'));
+const PreparingEnvironmentPage = React.lazy(() => import('./pages/auth/PreparingEnvironmentPage'));
+const DashboardLayout = React.lazy(() => import('./components/layouts/DashboardLayout'));
+const OnboardingLayout = React.lazy(() => import('./components/layouts/OnboardingLayout'));
 
-import DashboardHome from './pages/dashboard/DashboardHome';
+const DashboardHome = React.lazy(() => import('./pages/dashboard/DashboardHome'));
 const ProfessionalsPage = React.lazy(() => import('./pages/dashboard/ProfessionalsPage'));
 const ServicesPage = React.lazy(() => import('./pages/dashboard/ServicesPage'));
 const CategoriesPage = React.lazy(() => import('./pages/dashboard/CategoriesPage'));
@@ -53,7 +55,7 @@ const ClientPortalPage = React.lazy(() => import('./pages/portal/ClientPortalPag
 const ClientPortalManagementPage = React.lazy(() => import('./pages/dashboard/ClientPortalManagementPage'));
 
 const PageLoader = () => (
-  <div className="min-h-screen flex items-center justify-center bg-background">
+  <div className="min-h-dvh flex items-center justify-center bg-background">
     <div className="flex flex-col items-center">
       <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mb-4" />
       <p className="text-muted-foreground text-sm font-sans tracking-wide">Carregando...</p>

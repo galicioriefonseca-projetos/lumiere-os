@@ -183,7 +183,7 @@
 [class*="bg-gray-95"],
 [class*="bg-gray-90"],
 [class*="bg-gray-85"],
-[class*="bg-black/"]:not(button):not(a):not([data-slot="button"]):not(.bg-\[\#171717\]),
+[class*="bg-black/"]:not(button):not(a):not([data-slot="button"]):not(.bg-\[\#171717\]):not([class*="inset-0"]),
 [class~="bg-black"]:not(button):not(a):not([data-slot="button"]):not(.bg-\[\#171717\]),
 [class*="bg-[#0"]:not(button):not(a):not([data-slot="button"]),
 [class*="bg-[#10"]:not(button):not(a):not([data-slot="button"]),
@@ -220,11 +220,11 @@ thead tr,
 [class*="bg-zinc-950/"],
 [class*="bg-neutral-900/"],
 [class*="bg-neutral-950/"],
-[class*="bg-black/20"],
-[class*="bg-black/30"],
-[class*="bg-black/40"],
-[class*="bg-black/50"],
-[class*="bg-black/60"],
+[class*="bg-black/20"]:not([class*="inset-0"]),
+[class*="bg-black/30"]:not([class*="inset-0"]),
+[class*="bg-black/40"]:not([class*="inset-0"]),
+[class*="bg-black/50"]:not([class*="inset-0"]),
+[class*="bg-black/60"]:not([class*="inset-0"]),
 [class*="bg-[#121214]"],
 [class*="bg-[#121215]"],
 [class*="bg-[#121217]"],
@@ -333,6 +333,14 @@ textarea::placeholder {
   color: #6B6B6B !important;
 }
 
+/* 7b. Botões e campos que o bloco 2 clareou mas mantinham texto branco (ficavam invisíveis) */
+:is([class*="bg-zinc-900/"], [class*="bg-zinc-950/"], [class*="bg-neutral-900/"], [class*="bg-neutral-950/"],
+    [class*="bg-black/20"], [class*="bg-black/30"], [class*="bg-black/40"], [class*="bg-black/50"], [class*="bg-black/60"],
+    [class*="bg-[#121214]"], [class*="bg-[#121215]"], [class*="bg-[#121217]"], [class*="bg-[#15151b]"],
+    [class*="bg-[#0b0b0d]"], [class*="bg-[#0c0c0e]"], [class*="bg-[#0c0c0f]"], [class*="bg-[#0c0d11]"], [class*="bg-[#0e0e11]"])[class~="text-white"]:not([class*="inset-0"]) {
+  color: #171717 !important;
+}
+
 /* Cores de status adaptadas para contraste alto em fundo claro */
 [class*="text-emerald-400"],
 [class*="text-emerald-450"] {
@@ -397,14 +405,14 @@ button[class*="bg-[#171717]"],
 button[class*="bg-[#171717]"] *,
 a[class*="bg-[#171717]"],
 a[class*="bg-[#171717]"] *,
-button[class*="bg-primary"],
-button[class*="bg-primary"] *,
-[data-slot="button"][class*="bg-primary"],
-[data-slot="button"][class*="bg-primary"] *,
+button[class~="bg-primary"],
+button[class~="bg-primary"] *,
+[data-slot="button"][class~="bg-primary"],
+[data-slot="button"][class~="bg-primary"] *,
 [data-slot="button"][class*="bg-[#171717]"],
 [data-slot="button"][class*="bg-[#171717]"] *,
-button[class*="bg-destructive"],
-button[class*="bg-destructive"] *,
+button[class~="bg-destructive"],
+button[class~="bg-destructive"] *,
 button[class*="bg-black"],
 button[class*="bg-black"] *,
 [data-slot="button"][class*="bg-black"],
@@ -421,4 +429,12 @@ span[class*="bg-[#171717]"] * {
 [class*="bg-[#171717]"] svg[class*="text-[#9F844A]"],
 [class*="bg-[#171717]"] [class*="text-[#9F844A]"] {
   color: #D8C79F !important;
+}
+
+/* Altura da tela: dvh acompanha a barra do navegador no celular (iPhone/Android).
+   Navegadores sem suporte a dvh (Safari < 15.4) usam 100vh. */
+@supports not (height: 100dvh) {
+  .min-h-dvh { min-height: 100vh; }
+  .h-dvh { height: 100vh; }
+  .max-h-dvh { max-height: 100vh; }
 }

@@ -121,6 +121,7 @@ export const ProductHistoryModal: React.FC<ProductHistoryModalProps> = ({
               Nenhuma movimentação registrada no histórico para este produto ainda.
             </div>
           ) : (
+            <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-[#FAF9F7] border-b border-[#E5E2DC] text-[#6B6B6B] font-semibold sticky top-0">
                 <tr>
@@ -170,6 +171,7 @@ export const ProductHistoryModal: React.FC<ProductHistoryModalProps> = ({
                 })}
               </tbody>
             </table>
+            </div>
           )}
         </div>
 
