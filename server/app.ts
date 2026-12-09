@@ -1,4 +1,5 @@
 import resolveInviteHandler from "./routes/invites/resolve.js";
+import { demoReadOnlyGuard } from "./middleware/demoReadOnly.js";
 import acceptInviteHandler from "./routes/invites/accept.js";
 import asaasSettingsHandler from "./routes/billing/settings.js";
 import asaasTestConnectionHandler from "./routes/billing/test-connection.js";
@@ -77,6 +78,9 @@ app.use((req, res, next) => {
   }
   next();
 });
+
+// Conta demonstração: somente leitura (antes de qualquer rota que grava).
+app.use(demoReadOnlyGuard);
 
 // Rotas principais (suportando tanto chamadas via /api quanto chamadas diretas de Serverless Functions da Vercel)
 app.use("/api/auth", authRoutes);

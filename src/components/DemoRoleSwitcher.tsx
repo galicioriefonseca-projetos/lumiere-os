@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { Crown, Shield, Contact, User, Scissors, RefreshCw, RotateCcw, CheckCircle2, Sparkles } from 'lucide-react';
+import { Crown, Shield, Contact, User, Scissors, RefreshCw, RotateCcw, CheckCircle2, Sparkles, ShieldCheck } from 'lucide-react';
 import { Role } from '../types';
 import { canAccessRoute } from '../lib/permissions';
 import { DEMO_SALON_ID, isDemoEmailAddress } from '../lib/seedTutorialSalon';
@@ -135,7 +135,7 @@ export function DemoRoleSwitcher() {
       await AuthService.resetDemoData(currentUser);
       setDemoRole(null);
       await refreshUserData();
-      toast.success('Dados da conta demonstração restaurados com sucesso.');
+      toast.success('Dados de exemplo recarregados. Atualize a página para ver.');
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Erro ao restaurar dados de demonstração.';
       toast.error(message);
@@ -176,22 +176,33 @@ export function DemoRoleSwitcher() {
             </button>
           )}
 
-          <button
-            id="btn-reset-demo-dataset"
-            type="button"
-            onClick={handleResetDemoDataset}
-            disabled={isResettingDemo}
-            title="Restaurar todos os registros originais da conta demonstração"
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-[#8A6D36] hover:text-[#171717] bg-[#FAF9F7] hover:bg-[#F5F1E9] border border-[#DCCFB3] transition-colors disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <RotateCcw className={`w-3 h-3 shrink-0 ${isResettingDemo ? 'animate-spin' : ''}`} />
-            <span>{isResettingDemo ? 'Restaurando...' : 'Reiniciar Dados Demo'}</span>
-          </button>
+          {isPlatformAdmin && !isDemoEmailAddress(currentUser?.email) ? (
+            <button
+              id="btn-reset-demo-dataset"
+              type="button"
+              onClick={handleResetDemoDataset}
+              disabled={isResettingDemo}
+              title="Restaurar todos os registros originais da conta demonstração"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-[#8A6D36] hover:text-[#171717] bg-[#FAF9F7] hover:bg-[#F5F1E9] border border-[#DCCFB3] transition-colors disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <RotateCcw className={`w-3 h-3 shrink-0 ${isResettingDemo ? 'animate-spin' : ''}`} />
+              <span>{isResettingDemo ? 'Restaurando...' : 'Reiniciar Dados Demo'}</span>
+            </button>
+          ) : (
+            <span
+              id="demo-simulation-badge"
+              title="Na conta demonstração nada é gravado: as ações são apenas simuladas."
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-[#8A6D36] bg-[#FAF9F7] border border-[#DCCFB3] whitespace-nowrap shrink-0"
+            >
+              <ShieldCheck className="w-3 h-3 shrink-0" />
+              Simulação: nada é salvo
+            </span>
+          )}
         </div>
       </div>
 
       <p className="text-xs text-[#6B6B6B] mb-3 leading-relaxed">
-        Alterne a visão por cargo para apresentar todas as permissões e painéis do LumièreOS em tempo real:
+        Explore à vontade: esta conta é uma simulação, nada do que você fizer é gravado. Alterne a visão por cargo para ver o que cada pessoa da equipe enxerga:
       </p>
 
       {/* Buttons Grid */}

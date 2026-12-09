@@ -4,7 +4,10 @@ import { auth, db } from '@/lib/firebase';
 import { doc, getDoc, onSnapshot, setDoc, updateDoc, collection, query, where, getDocs } from 'firebase/firestore';
 import { User, Salon, Role } from '../types';
 import { AuthService } from '../services/AuthService';
-import { DEMO_SALON_ID, ensureTutorialSalon, isDemoEmailAddress } from '@/lib/seedTutorialSalon';
+import { DEMO_SALON_ID, isDemoEmailAddress } from '@/lib/seedTutorialSalon';
+import { installDemoGuards, setDemoSimulation } from '@/lib/demoMode';
+
+installDemoGuards();
 import { logAuthAuditEvent } from '../lib/audit';
 import { markUserPresenceOffline, useUserPresence } from '../hooks/useUserPresence';
 
@@ -307,7 +310,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const runDemoBootstrapFallback = async (uid: string, email: string, displayName: string | null) => {
     const demoSalonId = DEMO_SALON_ID;
     try {
-      await ensureTutorialSalon(uid, email, displayName);
+      // Os dados da demonstração são preparados pelo servidor no login (/api/auth/demo-login).
+      void email;
+      void displayName;
       const userSnap = await getDoc(doc(db, 'users', uid));
       const uData = userSnap.exists() ? { ...userSnap.data(), id: uid } : null;
       return { uData, demoSalonId };
@@ -788,6 +793,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       unsubscribeAuth = onAuthStateChanged(getAuth(), async (user) => {
         if (!isMounted) return;
+        // Conta demonstração: tudo o que alteraria dados vira simulação (nada é gravado).
+        setDemoSimulation(isDemoEmailAddress(user?.email));
         setCurrentUser(user);
 
         if (unsubscribeUserSnapshot) {
