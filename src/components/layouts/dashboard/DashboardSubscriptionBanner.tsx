@@ -39,11 +39,25 @@ export function DashboardSubscriptionBanner({
     salonData?.billing?.paymentMethod === 'UNDEFINED' || 
     salonData?.billing?.paymentMethodDefined === false;
 
-  // Resolução da data de vencimento do Essenza (Sempre dia 02 de cada mês)
+  // Vencimento real (billing.nextDueDate). Antes o aviso do dia 02 aparecia todo mês a partir
+  // do dia 3, mesmo com a assinatura em dia ou paga por cupom.
+  const parseYmd = (v: unknown): Date | null => {
+    const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+  };
   const today = new Date();
-  const currentDay = today.getDate();
-  const isDueDay = currentDay === 2;
-  const isPastDueDay = currentDay > 2;
+  today.setHours(0, 0, 0, 0);
+  const nextDue = parseYmd(salonData?.billing?.nextDueDate);
+  const daysUntilDue = nextDue ? Math.round((nextDue.getTime() - today.getTime()) / 86400000) : null;
+  const isDueDay = daysUntilDue === 0;
+  const isDueSoon = daysUntilDue !== null && daysUntilDue >= 0 && daysUntilDue <= 3;
+  const isPastDueDay = daysUntilDue !== null && daysUntilDue < 0;
+
+  // Assinatura ativa por cupom: sem cobrança até o fim da cortesia, então sem aviso de pagamento.
+  const isCouponActive =
+    String(salonData?.billing?.provider || salonData?.billingProvider || '').toLowerCase() === 'coupon' &&
+    billingStatus === 'ACTIVE';
+  if (isCouponActive && !isPastDueDay) return null;
 
   // No Essenza, a data de vencimento é sempre dia 02
   const essenzaDueDateStr = salonData?.billing?.nextDueDate || '2026-10-02';
@@ -126,7 +140,7 @@ export function DashboardSubscriptionBanner({
   }
 
   // Alerta específico do Essenza
-  if (isEssenza && (isPendingPayment || isDueDay || isPastDueDay || isOverdue)) {
+  if (isEssenza && (isPendingPayment || isDueSoon || isPastDueDay || isOverdue)) {
     if (dismissed && !isOverdue && !isDueDay) return null;
 
     return (
