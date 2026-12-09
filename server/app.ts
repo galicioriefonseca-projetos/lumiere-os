@@ -31,6 +31,7 @@ import { nfseRoutes } from "./routes/billing/nfse.js";
 import { clientPortalRoutes } from "./routes/clientPortal.js";
 import { contextConfigRoutes } from "./routes/contextConfig.js";
 import { pwaRoutes } from "./routes/pwa.js";
+import { brandingRoutes } from "./routes/branding.js";
 import { clientsRoutes } from "./routes/clients.js";
 import { appointmentsRoutes } from "./routes/appointments.js";
 import { operationsRoutes } from "./routes/operations.js";
@@ -102,6 +103,8 @@ app.use("/api/context-config", contextConfigRoutes);
 app.use("/context-config", contextConfigRoutes);
 
 app.use("/api/pwa", pwaRoutes);
+app.use("/api/branding", brandingRoutes);
+app.use("/branding", brandingRoutes);
 app.use("/pwa", pwaRoutes);
 
 app.use("/api/clients", clientsRoutes);

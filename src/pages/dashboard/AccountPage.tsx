@@ -48,10 +48,11 @@ import { useLexicon } from '../../hooks/useLexicon';
 import { SEGMENTS, BusinessSegment } from '../../config/segments';
 import AvatarUpload from '@/components/ui/AvatarUpload';
 import PwaIconSettingsCard from '@/components/pwa/PwaIconSettingsCard';
+import SalonLogoSettingsCard from '@/components/brand/SalonLogoSettingsCard';
 import { PushNotificationSettingsCard } from '@/components/notifications/PushNotificationSettingsCard';
 
 export default function AccountPage() {
-  const { salonData, userData, currentUser, refreshUserData } = useAuth();
+  const { salonData, userData, currentUser, refreshUserData, isPlatformAdmin } = useAuth();
   const { segment, segmentConfig, lexicon, t } = useLexicon();
   const isManagement = ['owner', 'manager', 'platform_admin'].includes(userData?.role || '');
 
@@ -847,6 +848,7 @@ export default function AccountPage() {
           {/* Salon Details Card (Management Only) */}
           {isManagement && (
           <>
+          <SalonLogoSettingsCard />
           <Card className="bg-zinc-950 border-zinc-900">
             <CardHeader className="border-b border-zinc-900/50 pb-5">
               <div className="flex items-start justify-between">
@@ -1196,8 +1198,8 @@ export default function AccountPage() {
             </CardContent>
           </Card>
 
-          {/* Configuração & Customização do Ícone PWA */}
-          <PwaIconSettingsCard />
+          {/* Ícone do app: é o mesmo para todos os salões, então só o administrador da plataforma vê */}
+          {isPlatformAdmin && <PwaIconSettingsCard />}
           </>
           )}
 

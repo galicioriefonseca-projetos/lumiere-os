@@ -99,7 +99,11 @@ export default function PwaIconSettingsCard() {
 
     setLoading(true);
     try {
-      const res = await fetch('/api/pwa/reset-default-icons', { method: 'POST' });
+      const token = auth?.currentUser ? await auth.currentUser.getIdToken() : '';
+      const res = await fetch('/api/pwa/reset-default-icons', {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
       const data = await res.json();
       if (!res.ok || !data.success) throw new Error(data.error);
 
