@@ -877,4 +877,70 @@ describe('LumièreOS Firestore Rules Tests', () => {
   });
 
 
+
+  // --- Conta demonstração somente leitura e isolamento entre salões ---
+  const DEMO = 'tutorial_lumiere_studio';
+
+  async function seedDemoAndVictim() {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, 'salons', DEMO), { id: DEMO, name: 'Demo', ownerId: 'demo_uid', ownerEmail: 'demo@lumiereos.com.br' });
+      await setDoc(doc(db, 'salons', DEMO, 'appointments', 'a1'), { id: 'a1', salonId: DEMO });
+      await setDoc(doc(db, 'users', 'demo_uid'), { id: 'demo_uid', role: 'owner', salonId: DEMO, isDemoUser: true });
+      await setDoc(doc(db, 'salons', 'victim_salon'), { id: 'victim_salon', name: 'Salão Real', ownerId: 'victim_owner' });
+      await setDoc(doc(db, 'salons', 'victim_salon', 'clients', 'c1'), { id: 'c1', name: 'Cliente real' });
+      await setDoc(doc(db, 'users', 'attacker'), { id: 'attacker', role: 'pending', email: 'attacker@gmail.com' });
+    });
+  }
+
+  it('demo: sessão is_demo lê o salão demo, mas não grava nada', async () => {
+    await seedDemoAndVictim();
+    const demoDb = testEnv.authenticatedContext('demo_uid', { email: 'demo@lumiereos.com.br', is_demo: true } as TokenOptions).firestore();
+    await expect(getDoc(doc(demoDb, 'salons', DEMO, 'appointments', 'a1'))).resolves.toBeTruthy();
+    await expect(setDoc(doc(demoDb, 'salons', DEMO, 'appointments', 'a2'), { id: 'a2' })).rejects.toThrow();
+    await expect(updateDoc(doc(demoDb, 'salons', DEMO), { name: 'x' })).rejects.toThrow();
+    await expect(setDoc(doc(demoDb, 'salons', DEMO, 'clients', 'x'), { id: 'x' })).rejects.toThrow();
+    await expect(updateDoc(doc(demoDb, 'users', 'demo_uid'), { fullName: 'x' })).rejects.toThrow();
+    await expect(getDoc(doc(demoDb, 'salons', 'victim_salon', 'clients', 'c1'))).rejects.toThrow();
+  });
+
+  it('demo: usuário comum não lê nem grava o salão demo', async () => {
+    await seedDemoAndVictim();
+    const db = testEnv.authenticatedContext('attacker', { email: 'attacker@gmail.com' }).firestore();
+    await expect(getDoc(doc(db, 'salons', DEMO, 'appointments', 'a1'))).rejects.toThrow();
+    await expect(setDoc(doc(db, 'salons', DEMO, 'appointments', 'a2'), { id: 'a2' })).rejects.toThrow();
+    await expect(setDoc(doc(db, 'salons', DEMO), { id: DEMO })).rejects.toThrow();
+  });
+
+  it('demo: e-mail com a palavra "demo" não ganha acesso de demonstração', async () => {
+    await seedDemoAndVictim();
+    const db = testEnv.authenticatedContext('attacker', { email: 'mydemo123@gmail.com' }).firestore();
+    await expect(updateDoc(doc(db, 'users', 'attacker'), { role: 'owner', salonId: 'victim_salon' })).rejects.toThrow();
+    await expect(getDoc(doc(db, 'salons', DEMO, 'appointments', 'a1'))).rejects.toThrow();
+  });
+
+  it('isolamento: ninguém vira dono de outro salão passando pelo salão demo', async () => {
+    await seedDemoAndVictim();
+    const db = testEnv.authenticatedContext('attacker', { email: 'attacker@gmail.com' }).firestore();
+    await expect(updateDoc(doc(db, 'users', 'attacker'), { salonId: DEMO, role: 'owner' })).rejects.toThrow();
+    await expect(updateDoc(doc(db, 'users', 'attacker'), { salonId: 'victim_salon', role: 'owner' })).rejects.toThrow();
+    await expect(getDoc(doc(db, 'salons', 'victim_salon', 'clients', 'c1'))).rejects.toThrow();
+  });
+
+  it('isolamento: ninguém se dá o papel platform_admin pelo próprio perfil', async () => {
+    await seedDemoAndVictim();
+    const db = testEnv.authenticatedContext('attacker', { email: 'attacker@gmail.com' }).firestore();
+    await expect(updateDoc(doc(db, 'users', 'attacker'), { role: 'platform_admin' })).rejects.toThrow();
+    const fresh = testEnv.authenticatedContext('newbie', { email: 'newbie@gmail.com' }).firestore();
+    await expect(setDoc(doc(fresh, 'users', 'newbie'), { id: 'newbie', role: 'platform_admin', email: 'newbie@gmail.com' })).rejects.toThrow();
+  });
+
+  it('isolamento: dono ainda vincula o próprio perfil ao salão que é dele', async () => {
+    await seedDemoAndVictim();
+    const db = testEnv.authenticatedContext('victim_owner', { email: 'owner@salao.com' }).firestore();
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), 'users', 'victim_owner'), { id: 'victim_owner', role: 'pending', email: 'owner@salao.com' });
+    });
+    await expect(updateDoc(doc(db, 'users', 'victim_owner'), { salonId: 'victim_salon', role: 'owner' })).resolves.toBeUndefined();
+  });
 });

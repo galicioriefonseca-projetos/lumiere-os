@@ -100,9 +100,11 @@ export default defineConfig(({ mode }) => {
       }),
     ],
     resolve: {
-      alias: {
-        '@': path.resolve(__dirname, './src'),
-      },
+      alias: [
+        // Conta demonstração: as escritas do Firestore viram simulação (ver src/lib/firestoreDemoShim.ts).
+        { find: /^firebase\/firestore$/, replacement: path.resolve(__dirname, './src/lib/firestoreDemoShim.ts') },
+        { find: '@', replacement: path.resolve(__dirname, './src') },
+      ],
     },
     build: {
       outDir: 'dist',

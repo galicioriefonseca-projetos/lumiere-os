@@ -33,8 +33,13 @@ service cloud.firestore {
     }
 
     // Helper for salonId field
-    function userSalonId() {
+    function rawUserSalonId() {
       return exists(userDoc()) && 'salonId' in get(userDoc()).data ? get(userDoc()).data.salonId : 'none';
+    }
+
+    // O salão demonstração nunca conta como "salão do usuário" para gravações.
+    function userSalonId() {
+      return (rawUserSalonId() == "tutorial_lumiere_studio" && !isReadOp()) ? 'none' : rawUserSalonId();
     }
 
     // Super Admin global role helper
@@ -57,24 +62,24 @@ service cloud.firestore {
 
     // Specific salon level checks
     function isSalonOwner(salonId) {
-      return isSignedIn() && exists(userDoc()) && 'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 'role' in get(userDoc()).data && (get(userDoc()).data.role == "owner" || get(userDoc()).data.role == "admin");
+      return !isTutorialDemoSalon(salonId) && (isSignedIn() && exists(userDoc()) && 'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 'role' in get(userDoc()).data && (get(userDoc()).data.role == "owner" || get(userDoc()).data.role == "admin"));
     }
 
     function isSalonManager(salonId) {
-      return isSignedIn() && exists(userDoc()) && 'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 'role' in get(userDoc()).data && get(userDoc()).data.role == "manager";
+      return !isTutorialDemoSalon(salonId) && (isSignedIn() && exists(userDoc()) && 'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 'role' in get(userDoc()).data && get(userDoc()).data.role == "manager");
     }
 
     function isSalonReceptionist(salonId) {
-      return isSignedIn() && exists(userDoc()) && 'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 'role' in get(userDoc()).data && get(userDoc()).data.role == "receptionist";
+      return !isTutorialDemoSalon(salonId) && (isSignedIn() && exists(userDoc()) && 'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 'role' in get(userDoc()).data && get(userDoc()).data.role == "receptionist");
     }
 
     // Helper for managers, receptionists, etc.
     function isSalonAttendant(salonId) {
-      return isSignedIn() && exists(userDoc()) && 'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 'role' in get(userDoc()).data && get(userDoc()).data.role == "attendant";
+      return !isTutorialDemoSalon(salonId) && (isSignedIn() && exists(userDoc()) && 'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 'role' in get(userDoc()).data && get(userDoc()).data.role == "attendant");
     }
 
     function isSalonProfessional(salonId) {
-      return isSignedIn() && exists(userDoc()) && 'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 'role' in get(userDoc()).data && get(userDoc()).data.role == "professional";
+      return !isTutorialDemoSalon(salonId) && (isSignedIn() && exists(userDoc()) && 'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 'role' in get(userDoc()).data && get(userDoc()).data.role == "professional");
     }
 
     function isSalonOwnerByRecord(data) {
@@ -92,43 +97,47 @@ service cloud.firestore {
     }
 
     function isSalonMember(salonId) {
-      return isSignedIn() && (
-        canUseTutorialDemo(salonId) ||
+      return canUseTutorialDemo(salonId) || (!isTutorialDemoSalon(salonId) && (isSignedIn() && (
+        
         isPlatformAdmin() ||
         (exists(userDoc()) && 'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId) ||
         exists(/databases/$(database)/documents/salons/$(salonId)/professionals/$(request.auth.uid)) ||
         (exists(/databases/$(database)/documents/salons/$(salonId)) && isSalonOwnerByRecord(get(/databases/$(database)/documents/salons/$(salonId)).data))
-      );
+      )));
     }
 
     function isSalonStaff(salonId) {
       return isSalonMember(salonId) && (!exists(userDoc()) || userRole() != "client");
     }
 
-    // --- Demo/Tutorial User Helpers ---
+    // --- Conta demonstração ---
+    // A demonstração é SOMENTE LEITURA. Só uma sessão com a marca `is_demo` (definida pelo
+    // servidor no token) lê o salão demo; ninguém grava nele pelo app. Os dados de exemplo
+    // são gravados pelo servidor (Admin SDK), que não passa por estas regras.
     function isTutorialDemoSalon(salonId) {
       return salonId == "tutorial_lumiere_studio";
     }
 
+    function isReadOp() {
+      return request.method == 'get' || request.method == 'list';
+    }
+
+    function isDemoSession() {
+      return isSignedIn() && 'is_demo' in request.auth.token && request.auth.token.is_demo == true;
+    }
+
     function isTutorialDemoUser() {
-      return isSignedIn() && (
-        ('is_demo' in request.auth.token && request.auth.token.is_demo == true) ||
-        (userEmail() != "" && (
-          userEmail().matches('(?i).*(leandropfonseca|demo).*')
-        )) ||
-        (exists(userDoc()) && 'isDemoUser' in get(userDoc()).data && get(userDoc()).data.isDemoUser == true) ||
-        (exists(userDoc()) && 'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == "tutorial_lumiere_studio")
-      );
+      return isDemoSession();
     }
 
     function canUseTutorialDemo(salonId) {
-      return isSignedIn() && isTutorialDemoSalon(salonId);
+      return isTutorialDemoSalon(salonId) && isDemoSession() && isReadOp();
     }
 
     // Permission gates
     function canManageSalon(salonId) {
-      return isSignedIn() && (
-        canUseTutorialDemo(salonId) || isPlatformAdmin() || (
+      return canUseTutorialDemo(salonId) || (!isTutorialDemoSalon(salonId) && (isSignedIn() && (
+         isPlatformAdmin() || (
           exists(userDoc()) && 
           'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 
           'role' in get(userDoc()).data && 
@@ -136,57 +145,57 @@ service cloud.firestore {
         ) || (
           exists(/databases/$(database)/documents/salons/$(salonId)) && isSalonOwnerByRecord(get(/databases/$(database)/documents/salons/$(salonId)).data)
         )
-      );
+      )));
     }
 
     function canOperateFrontDesk(salonId) {
-      return isSignedIn() && (
+      return !isTutorialDemoSalon(salonId) && (isSignedIn() && (
         canManageSalon(salonId) || (
           exists(userDoc()) && 
           'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 
           'role' in get(userDoc()).data && 
           (get(userDoc()).data.role == "owner" || get(userDoc()).data.role == "admin" || get(userDoc()).data.role == "manager" || get(userDoc()).data.role == "receptionist" || get(userDoc()).data.role == "attendant")
         )
-      );
+      ));
     }
 
     function canModifyCrmStage(salonId) {
-      return isSignedIn() && (
+      return !isTutorialDemoSalon(salonId) && (isSignedIn() && (
         canManageSalon(salonId) || (
           exists(userDoc()) && 
           'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 
           'role' in get(userDoc()).data && 
           (get(userDoc()).data.role == "owner" || get(userDoc()).data.role == "admin" || get(userDoc()).data.role == "manager" || get(userDoc()).data.role == "receptionist")
         )
-      );
+      ));
     }
 
     // --- End Permission gates ---
     function canEvaluateTeam(salonId) {
-      return isSignedIn() && (
+      return !isTutorialDemoSalon(salonId) && (isSignedIn() && (
         canManageSalon(salonId) || (
           exists(userDoc()) && 
           'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 
           'role' in get(userDoc()).data && 
           (get(userDoc()).data.role == "owner" || get(userDoc()).data.role == "admin" || get(userDoc()).data.role == "manager")
         )
-      );
+      ));
     }
 
     function canRecordEvaluation(salonId) {
-      return isSignedIn() && (
+      return !isTutorialDemoSalon(salonId) && (isSignedIn() && (
         canManageSalon(salonId) || (
           exists(userDoc()) && 
           'salonId' in get(userDoc()).data && get(userDoc()).data.salonId == salonId && 
           'role' in get(userDoc()).data && 
           (get(userDoc()).data.role == "owner" || get(userDoc()).data.role == "admin" || get(userDoc()).data.role == "manager" || get(userDoc()).data.role == "receptionist" || get(userDoc()).data.role == "attendant")
         )
-      );
+      ));
     }
 
     function canManageBilling(salonId) {
-      return isSignedIn() && (
-        canUseTutorialDemo(salonId) ||
+      return canUseTutorialDemo(salonId) || (!isTutorialDemoSalon(salonId) && (isSignedIn() && (
+        
         isPlatformAdmin() ||
         (
           exists(userDoc()) && 
@@ -197,7 +206,7 @@ service cloud.firestore {
         (
           exists(/databases/$(database)/documents/salons/$(salonId)) && isSalonOwnerByRecord(get(/databases/$(database)/documents/salons/$(salonId)).data)
         )
-      );
+      )));
     }
 
     // --- Collection Rules ---
@@ -221,58 +230,50 @@ service cloud.firestore {
         exists(userDoc()) && 
         ('salonId' in resource.data && resource.data.salonId == userSalonId())
       );
-      
+
+      // Ninguém se dá papel de administrador da plataforma, nem vira dono de salão alheio.
+      // A conta demonstração não grava o próprio perfil (o servidor cuida dele).
       allow create: if isPlatformAdmin() || (
-        isOwnerOfUser(userId) && (
-          isTutorialDemoUser() ||
-          ('salonId' in request.resource.data && request.resource.data.salonId == "tutorial_lumiere_studio") ||
+        isOwnerOfUser(userId) && !isDemoSession() && !assignsPlatformAdminRole() && (
           (
-            request.resource.data.keys().hasOnly(['id', 'email', 'fullName', 'name', 'phone', 'createdAt', 'updatedAt', 'role', 'salonId', 'avatarUrl', 'onboardingStatus', 'isDemoUser', 'isActive', 'status']) &&
+            request.resource.data.keys().hasOnly(['id', 'email', 'fullName', 'name', 'phone', 'createdAt', 'updatedAt', 'role', 'salonId', 'avatarUrl', 'onboardingStatus', 'isActive', 'status']) &&
             request.resource.data.role == "pending" &&
             request.resource.data.email == userEmail() &&
             (!('salonId' in request.resource.data) || request.resource.data.salonId == null || request.resource.data.salonId == "")
           ) ||
-          (
-            // Permitir auto-criação se vinculado a um salão que o usuário é proprietário
-            'salonId' in request.resource.data &&
-            request.resource.data.salonId != "" &&
-            exists(/databases/$(database)/documents/salons/$(request.resource.data.salonId)) &&
-            (
-              get(/databases/$(database)/documents/salons/$(request.resource.data.salonId)).data.ownerId == request.auth.uid ||
-              ('ownerEmail' in get(/databases/$(database)/documents/salons/$(request.resource.data.salonId)).data && get(/databases/$(database)/documents/salons/$(request.resource.data.salonId)).data.ownerEmail == userEmail())
-            )
-          )
+          selfLinksAsOwnerOfOwnSalon()
         )
       );
-      
+
       allow update: if isPlatformAdmin() || (
-        isOwnerOfUser(userId) && 
-        (
-          isTutorialDemoUser() ||
-          ('salonId' in request.resource.data && request.resource.data.salonId == "tutorial_lumiere_studio") ||
-          ('salonId' in resource.data && resource.data.salonId == "tutorial_lumiere_studio") ||
-          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'salonId', 'permissions', 'privileges', 'platform_admin', 'admin']) ||
-          (
-            ('salonId' in request.resource.data && request.resource.data.salonId == "tutorial_lumiere_studio") && 
-            (request.resource.data.role == "owner" || request.resource.data.role == "manager")
-          ) ||
-          (
-            // Permitir auto-vinculação se o usuário é proprietário do salão
-            'salonId' in request.resource.data &&
-            request.resource.data.salonId != "" &&
-            exists(/databases/$(database)/documents/salons/$(request.resource.data.salonId)) &&
-            (
-              get(/databases/$(database)/documents/salons/$(request.resource.data.salonId)).data.ownerId == request.auth.uid ||
-              ('ownerEmail' in get(/databases/$(database)/documents/salons/$(request.resource.data.salonId)).data && get(/databases/$(database)/documents/salons/$(request.resource.data.salonId)).data.ownerEmail == userEmail())
-            )
-          )
+        isOwnerOfUser(userId) && !isDemoSession() && !assignsPlatformAdminRole() && (
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'salonId', 'permissions', 'privileges', 'platform_admin', 'admin', 'isDemoUser']) ||
+          selfLinksAsOwnerOfOwnSalon()
         )
       );
+    }
+
+    function assignsPlatformAdminRole() {
+      return 'role' in request.resource.data && request.resource.data.role == "platform_admin";
+    }
+
+    // Dono vinculando o próprio perfil ao salão que já é dele (ownerId/ownerEmail no salão).
+    function selfLinksAsOwnerOfOwnSalon() {
+      return 'salonId' in request.resource.data &&
+        request.resource.data.salonId is string &&
+        request.resource.data.salonId != "" &&
+        !isTutorialDemoSalon(request.resource.data.salonId) &&
+        'role' in request.resource.data && request.resource.data.role == "owner" &&
+        exists(/databases/$(database)/documents/salons/$(request.resource.data.salonId)) &&
+        (
+          get(/databases/$(database)/documents/salons/$(request.resource.data.salonId)).data.ownerId == request.auth.uid ||
+          ('ownerEmail' in get(/databases/$(database)/documents/salons/$(request.resource.data.salonId)).data && get(/databases/$(database)/documents/salons/$(request.resource.data.salonId)).data.ownerEmail == userEmail())
+        );
     }
     
     // Salons collection
     match /salons/{salonId} {
-      allow create: if isPlatformAdmin() || (isSignedIn() && isTutorialDemoSalon(salonId));
+      allow create: if isPlatformAdmin();
       
       // Leitura pública removida
       
@@ -287,29 +288,29 @@ service cloud.firestore {
       // Only platformAdmins can list all salons, but allow demo list for the authorized demo user, or owners to query their own salons
       allow list: if isPlatformAdmin() || (
         isSignedIn() && (
-          isTutorialDemoSalon(salonId) ||
+          (isTutorialDemoSalon(salonId) && isDemoSession()) ||
           isSalonOwnerByRecord(resource.data)
         )
       );
       
       // Updates allowed for platform_admin, owners, or managers, shielding sensitive pricing/billing/config fields
-            allow update: if canUseTutorialDemo(salonId) || isPlatformAdmin() || (
+      allow update: if isPlatformAdmin() || (!isTutorialDemoSalon(salonId) && (
         isSignedIn() && 
         (
           (resource != null && resource.data.ownerId == request.auth.uid) || 
           (exists(userDoc()) && userSalonId() == salonId && (userRole() == "owner" || userRole() == "manager" || userRole() == "admin"))
         ) && 
-        (canUseTutorialDemo(salonId) || !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+        (!request.resource.data.diff(resource.data).affectedKeys().hasAny([
           'plan', 'subscriptionStatus', 'activationStatus', 'paymentStatus', 'isActive', 'billingProvider', 'billingMode', 'professionalLimit', 'professionalsLimit', 'maxProfessionals', 'founderAuthorized', 'isFounderAuthorized', 'isFounder', 'subscriptionId', 'planId', 'customerId', 'checkoutUrl', 'provider', 'nextBillingDate', 'currentPeriodStart', 'currentPeriodEnd', 'lastPaymentAt', 'lastPaymentAmount', 'billingSyncRequired', 'billingSyncReason', 'pendingPlan', 'pendingOfferId', 'pendingCheckoutUrl', 'pendingCheckoutEmail', 'pendingRequestedAt', 'pendingCheckoutPurpose', 'pendingBillingActivation', 'pendingPlanChange', 'ownerId', 'ownerEmail', 'deletedAt'
         ]))
-      );
+      ));
                      
       allow delete: if isPlatformAdmin();
     }
 
     // Bug Reports
     match /bugReports/{bugReportId} {
-      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && !isDemoSession() && request.resource.data.userId == request.auth.uid;
       allow get: if isPlatformAdmin() || (isSignedIn() && (resource != null && resource.data.userId == request.auth.uid));
       allow list: if isPlatformAdmin() || (isSignedIn() && (resource != null && resource.data.userId == request.auth.uid));
       allow update: if isPlatformAdmin();
@@ -782,7 +783,7 @@ service cloud.firestore {
     // 21. Auth Audit Logs
     match /authAuditLogs/{logId} {
       allow read: if isPlatformAdmin();
-      allow create: if isSignedIn();
+      allow create: if isSignedIn() && !isDemoSession();
       allow update, delete: if false;
     }
 

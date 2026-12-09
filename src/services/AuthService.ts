@@ -1,19 +1,18 @@
 import { 
   User as AuthUser, 
   GoogleAuthProvider, 
-  createUserWithEmailAndPassword,
   getAuth, 
   signInWithCustomToken,
   signInWithPopup, 
   signInWithRedirect,
   getRedirectResult,
-  signOut,
-  updateProfile
+  signOut
 } from 'firebase/auth';
 import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { logAuthAuditEvent } from '@/lib/audit';
-import { DEMO_SALON_ID, ensureTutorialSalon, isDemoEmailAddress } from '@/lib/seedTutorialSalon';
+import { DEMO_SALON_ID, isDemoEmailAddress } from '@/lib/seedTutorialSalon';
+import { setDemoSimulation } from '@/lib/demoMode';
 
 import { clearWorkspaceToken } from './googleWorkspaceService';
 
@@ -529,25 +528,15 @@ export const AuthService = {
     return { user, idToken };
   },
 
+  /**
+   * Entra na conta demonstração. O servidor prepara os dados de exemplo (uma vez por dia)
+   * e devolve um token de acesso com a marca `is_demo`: a conta é somente leitura,
+   * então nada do que o visitante faz é gravado.
+   */
   async signInAsDemo(source: 'login' | 'landing' | 'tour' = 'login'): Promise<AuthUser> {
     const activeAuth = getAuth();
     if (!activeAuth) {
       throw new Error('Instância de autenticação indisponível.');
-    }
-
-    const existingUser = activeAuth.currentUser;
-    if (existingUser && isDemoEmailAddress(existingUser.email)) {
-      try {
-        sessionStorage.removeItem('demo_role');
-      } catch {
-        // ignore storage restrictions
-      }
-      await ensureTutorialSalon(
-        existingUser.uid,
-        existingUser.email,
-        existingUser.displayName || 'Apresentação LumièreOS'
-      );
-      return existingUser;
     }
 
     const response = await fetch('/api/auth/demo-login', {
@@ -559,36 +548,17 @@ export const AuthService = {
     interface DemoLoginPayload {
       ok?: boolean;
       error?: string;
-      mode?: 'custom_token' | 'ephemeral_demo';
-      salonId?: string;
-      email?: string;
-      displayName?: string;
       customToken?: string;
-      credential?: string;
     }
 
     const data = (await response.json().catch(() => ({}))) as DemoLoginPayload;
-    if (!response.ok || !data.ok) {
+    if (!response.ok || !data.ok || !data.customToken) {
       throw new Error(data.error || 'Não foi possível iniciar a conta demonstração.');
     }
 
-    let user: AuthUser;
-    if (data.mode === 'custom_token' && data.customToken) {
-      const credential = await signInWithCustomToken(activeAuth, data.customToken);
-      user = credential.user;
-    } else if (data.mode === 'ephemeral_demo' && data.email && data.credential) {
-      const credential = await createUserWithEmailAndPassword(activeAuth, data.email, data.credential);
-      user = credential.user;
-      if (data.displayName) {
-        try {
-          await updateProfile(user, { displayName: data.displayName });
-        } catch {
-          // non-blocking displayName update
-        }
-      }
-    } else {
-      throw new Error('Resposta inválida ao provisionar a conta demonstração.');
-    }
+    // Liga a simulação antes de qualquer gravação automática do app.
+    setDemoSimulation(true);
+    const credential = await signInWithCustomToken(activeAuth, data.customToken);
 
     try {
       sessionStorage.removeItem('demo_role');
@@ -596,21 +566,10 @@ export const AuthService = {
       // ignore storage restrictions
     }
 
-    await ensureTutorialSalon(
-      user.uid,
-      user.email || data.email || 'demo@lumiereos.com.br',
-      data.displayName || user.displayName || 'Apresentação LumièreOS'
-    );
-
-    try {
-      await logAuthAuditEvent(user.email || user.uid, 'Acesso Conta Demonstração');
-    } catch {
-      // non-blocking audit log
-    }
-
-    return user;
+    return credential.user;
   },
 
+  /** Recarrega os dados de exemplo (somente administrador da plataforma). */
   async resetDemoData(user: AuthUser): Promise<void> {
     const idToken = await user.getIdToken();
     const response = await fetch('/api/auth/demo-reset', {
@@ -621,20 +580,9 @@ export const AuthService = {
       },
       body: JSON.stringify({ salonId: DEMO_SALON_ID }),
     });
-
-    if (response.status === 401 || response.status === 403) {
+    if (!response.ok) {
       const errData = (await response.json().catch(() => ({}))) as { error?: string };
-      throw new Error(errData.error || 'Acesso restrito ao ambiente de demonstração.');
-    }
-
-    const res = await ensureTutorialSalon(
-      user.uid,
-      user.email,
-      user.displayName || 'Apresentação LumièreOS',
-      { forceReset: true }
-    );
-    if (!res.success) {
-      throw new Error(res.message || 'Não foi possível restaurar os dados de demonstração.');
+      throw new Error(errData.error || 'Não foi possível restaurar os dados de demonstração.');
     }
   }
 };

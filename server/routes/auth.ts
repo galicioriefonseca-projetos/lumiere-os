@@ -5,7 +5,10 @@ import { env } from "../config/env.js";
 import { getAdminAuth, getAdminDb, isFirebaseAdminCredentialError } from "../firebaseAdmin.js";
 import { authLimiter } from "../middleware/rateLimiter.js";
 import { verifyIdToken, isVerifiedPlatformAdminEmail, resolvePlatformAdmin } from "../shared/auth.js";
+import { ensureDemoSeed } from "../services/demoSeedService.js";
 import {
+  CANONICAL_DEMO_EMAIL,
+  getOrCreateDemoUid,
   DEMO_DISPLAY_NAME,
   DEMO_SALON_ID,
   isDemoEmail,
@@ -1015,6 +1018,8 @@ const demoResetRequestSchema = z.object({
   salonId: z.literal(DEMO_SALON_ID),
 });
 
+// Recarrega os dados de exemplo da demonstração. A demonstração é somente leitura para
+// visitantes, então só o administrador da plataforma pode forçar a recarga.
 router.post("/demo-reset", authLimiter, async (req, res) => {
   const parsed = demoResetRequestSchema.safeParse(req.body || {});
   if (!parsed.success) {
@@ -1023,43 +1028,20 @@ router.post("/demo-reset", authLimiter, async (req, res) => {
 
   try {
     const decoded = await verifyIdToken(req);
-    const email = String(decoded.email || "").trim().toLowerCase();
-    const isAllowed = isDemoEmail(email) || decoded.is_demo === true;
-
-    if (!isAllowed) {
-      const adminDb = getAdminDb();
-      const userSnap = await adminDb.collection("users").doc(decoded.uid).get();
-      const uData = userSnap.data();
-      const isPlatform = uData?.role === "platform_admin" || decoded.role === "platform_admin";
-      if (!isPlatform && uData?.salonId !== DEMO_SALON_ID) {
-        return res.status(403).json({ ok: false, error: "Acesso restrito ao ambiente de demonstração." });
-      }
-    }
-
     const adminDb = getAdminDb();
-    await adminDb.collection("salons").doc(DEMO_SALON_ID).set(
-      {
-        demoSeedVersion: 0,
-        updatedAt: Date.now(),
-      },
-      { merge: true }
-    );
-
-    return res.status(200).json({
-      ok: true,
-      salonId: DEMO_SALON_ID,
-      clientReseedRequired: true,
-    });
-  } catch (err: unknown) {
-    if (isFirebaseAdminCredentialError(err)) {
-      return res.status(200).json({
-        ok: true,
-        salonId: DEMO_SALON_ID,
-        clientReseedRequired: true,
+    if (!(await resolvePlatformAdmin(decoded, adminDb))) {
+      return res.status(403).json({
+        ok: false,
+        error: "A conta demonstração é recarregada automaticamente todos os dias.",
       });
     }
-    const message = err instanceof Error ? err.message : "Falha ao validar reinício da conta demo.";
-    return res.status(401).json({ ok: false, error: message });
+    const uid = await getOrCreateDemoUid();
+    const result = await ensureDemoSeed({ uid, email: CANONICAL_DEMO_EMAIL, name: DEMO_DISPLAY_NAME, force: true });
+    return res.status(200).json({ ok: true, salonId: DEMO_SALON_ID, ...result });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Falha ao recarregar a conta demonstração.";
+    console.error("[DemoReset]", err);
+    return res.status(500).json({ ok: false, error: message });
   }
 });
 
