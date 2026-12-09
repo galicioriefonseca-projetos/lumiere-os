@@ -452,7 +452,7 @@ export default function LoginPage() {
     <AuthLayout 
       showBackButton={true} 
       backTo={mode !== 'login' ? '/login' : '/'} 
-      backText={mode !== 'login' ? 'Voltar para login' : 'Voltar para a Landing Page'}
+      backText={mode !== 'login' ? 'Voltar para o login' : 'Voltar para o site'}
       onBackClick={mode !== 'login' ? () => setMode('login') : undefined}
     >
       <AnimatePresence mode="wait">
@@ -467,8 +467,8 @@ export default function LoginPage() {
             transition={{ duration: 0.4 }}
           >
             <AuthCard
-              title="Painel Executivo"
-              subtitle="Entre com suas credenciais para gerenciar sua empresa e suas pessoas."
+              title="Bem-vindo de volta"
+              subtitle="Entre para acessar a gestão do seu negócio."
               loading={loading}
               statusText={statusText}
               error={error}
@@ -486,7 +486,7 @@ export default function LoginPage() {
                 {/* Email Input */}
                 <div>
                   <label className="block text-xs font-medium text-[#44423E] mb-1.5">
-                    E-mail Corporativo
+                    E-mail
                   </label>
                   <div className="relative">
                     <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
@@ -505,7 +505,7 @@ export default function LoginPage() {
                 <div>
                   <div className="flex justify-between items-center mb-1.5">
                     <label className="block text-xs font-medium text-[#44423E]">
-                      Senha de Acesso
+                      Senha
                     </label>
                     <button
                       type="button"
@@ -559,7 +559,7 @@ export default function LoginPage() {
                   type="submit"
                   className="w-full py-3.5 px-4 mt-2 rounded-xl bg-[#171717] hover:bg-[#2B2B2B] text-white font-semibold text-sm flex items-center justify-center gap-2.5 transition-all duration-300 shadow-md cursor-pointer"
                 >
-                  <span>Entrar na Plataforma</span>
+                  <span>Entrar</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </form>
@@ -586,7 +586,7 @@ export default function LoginPage() {
                   <path fill="currentColor" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22c-.87-2.6-3.3-4.53-6.16-4.53z" />
                   <path fill="currentColor" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
                 </svg>
-                <span>Conectar com Conta Google</span>
+                <span>Entrar com Google</span>
               </button>
 
               {/* Active Real Session Confirmation when arriving via ?demo=1 */}
@@ -622,37 +622,26 @@ export default function LoginPage() {
 
               {/* Conta Demonstração — Apresentar Sistema */}
               {!(demoQuery && isRealLoggedSession) && (
-                <div
-                  className={`mt-5 p-4 rounded-xl border transition-colors ${
+                <button
+                  id="btn-login-demo-account"
+                  type="button"
+                  onClick={handleDemoLogin}
+                  disabled={loading}
+                  className={`mt-4 w-full p-3 rounded-xl border text-left flex items-center gap-3 transition-colors disabled:opacity-60 cursor-pointer group ${
                     demoQuery
                       ? 'bg-[#FFFDF8] border-[#B89B5E] shadow-xs'
-                      : 'bg-[#FAF9F7] border-[#DCCFB3]'
+                      : 'bg-[#FAF9F7] border-[#E5E2DC] hover:border-[#B89B5E]/60'
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-3 mb-2.5">
-                    <div className="space-y-0.5">
-                      <div className="flex items-center gap-1.5">
-                        <Sparkles className="w-3.5 h-3.5 text-[#8A6D36] shrink-0" />
-                        <span className="text-xs font-semibold text-[#171717]">
-                          Conta Demonstração — Apresentar Sistema
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-[#55534F] leading-relaxed">
-                        Acesse em um clique com agenda, comandas, financeiro, estoque, CRM e Lumi IA populados com dados reais de apresentação.
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    id="btn-login-demo-account"
-                    type="button"
-                    onClick={handleDemoLogin}
-                    disabled={loading}
-                    className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-[#F5F1E9] border border-[#B89B5E] text-[#8A6D36] hover:text-[#171717] font-semibold text-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-60 whitespace-nowrap cursor-pointer"
-                  >
-                    <Play className="w-3.5 h-3.5 fill-current shrink-0" />
-                    <span>Acessar Conta Demonstração</span>
-                  </button>
-                </div>
+                  <span className="w-8 h-8 rounded-lg bg-[#B89B5E]/10 flex items-center justify-center shrink-0">
+                    <Sparkles className="w-4 h-4 text-[#8A6D36]" />
+                  </span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-xs font-semibold text-[#171717]">Conhecer pela conta demonstração</span>
+                    <span className="block text-[11px] text-[#6B6B6B] truncate">Explore o sistema com dados de exemplo, sem cadastro.</span>
+                  </span>
+                  <Play className="w-3.5 h-3.5 text-[#8A6D36] fill-current shrink-0 group-hover:translate-x-0.5 transition-transform" />
+                </button>
               )}
 
               {/* Sugestão de cadastro direto se não encontrado */}
@@ -669,7 +658,7 @@ export default function LoginPage() {
               )}
 
               {/* Extra helper links: Activation Simulation or Back */}
-              <div className="mt-8 pt-6 border-t border-[#E5E2DC] flex flex-col items-center gap-3">
+              <div className="mt-6 pt-5 border-t border-[#E5E2DC] flex flex-col items-center gap-3">
                 <p className="text-xs text-[#6B6B6B]">
                   Ainda não possui conta? <Link to="/cadastro" className="font-semibold text-[#8A6D36] hover:underline">Começar agora</Link>
                 </p>
@@ -684,13 +673,6 @@ export default function LoginPage() {
                     <span>SIMULAR RECEBIMENTO DO E-MAIL DE ATIVAÇÃO</span>
                   </button>
                 )}
-
-                <Link
-                  to="/"
-                  className="text-xs text-[#77746D] hover:text-[#171717] transition-colors uppercase font-mono tracking-widest pt-1"
-                >
-                  Voltar à Página Inicial
-                </Link>
               </div>
             </AuthCard>
           </motion.div>

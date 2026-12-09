@@ -19,7 +19,7 @@ interface LegacyWindow extends Window {
   MSStream?: unknown;
 }
 
-export default function PWAInstallButton({ variant = 'banner' }: { variant?: 'banner' | 'button' | 'compact' }) {
+export default function PWAInstallButton({ variant = 'banner' }: { variant?: 'banner' | 'button' | 'compact' | 'link' }) {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isReadyToInstall, setIsReadyToInstall] = useState(false);
   const [isInstalled, setIsInstalled] = useState(false);
@@ -93,6 +93,83 @@ export default function PWAInstallButton({ variant = 'banner' }: { variant?: 'ba
     return null;
   }
 
+  const instructionsModal = (
+    <>
+    {showInstructions && (
+      <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div className="bg-neutral-950 border border-amber-500/30 p-6 rounded-2xl max-w-sm w-full shadow-[0_0_50px_rgba(212,175,55,0.15)] relative animate-fadeIn">
+          <button 
+            onClick={() => setShowInstructions(false)} 
+            className="absolute top-4 right-4 text-muted-foreground hover:text-foreground"
+          >
+            <X className="w-5 h-5" />
+          </button>
+
+          <div className="flex items-center gap-3 mb-4">
+            <div className="p-2 bg-amber-500/10 rounded-lg">
+              <Smartphone className="w-6 h-6 text-[#D4AF37]" />
+            </div>
+            <div>
+              <h3 className="font-bold text-foreground text-base">Instalação Manual</h3>
+              <p className="text-xs text-muted-foreground">LumiereOS no seu smartphone</p>
+            </div>
+          </div>
+
+          <div className="space-y-4 text-sm text-neutral-300">
+            {isIOS ? (
+              <div className="space-y-3">
+                <p>No seu iPhone/iPad com Safari:</p>
+                <ol className="list-decimal list-inside space-y-2 text-xs pl-1">
+                  <li>Toque no botão de <strong className="text-foreground">Compartilhar</strong> (ícone <Share className="w-3.5 h-3.5 inline mx-0.5 mb-1 text-sky-400" /> na barra do navegador).</li>
+                  <li>Role a lista e escolha <strong className="text-[#D4AF37]">Adicionar à Tela de Início</strong> (ícone <Plus className="w-3.5 h-3.5 inline mx-0.5 mb-1" />).</li>
+                  <li>Toque em <strong className="text-[#D4AF37]">Adicionar</strong> no canto superior direito para confirmar.</li>
+                </ol>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p>No seu Android com Chrome ou Samsung Internet:</p>
+                <ol className="list-decimal list-inside space-y-2 text-xs pl-1">
+                  <li>Toque no menu de três pontos do navegador no canto superior direito.</li>
+                  <li>Selecione <strong className="text-[#D4AF37]">Instalar aplicativo</strong> ou <strong className="text-[#D4AF37]">Adicionar à tela inicial</strong>.</li>
+                  <li>Confirme a instalação para fixar o LumiereOS na tela inicial e na gaveta de aplicativos.</li>
+                </ol>
+                <p className="text-[11px] text-neutral-400 pt-1">
+                  Se o atalho tiver sumido após atualização do celular, basta repetir este passo no Chrome para restaurá-lo sem perder seus dados.
+                </p>
+              </div>
+            )}
+          </div>
+
+          <Button 
+            onClick={() => setShowInstructions(false)} 
+            className="w-full mt-6 bg-[#D4AF37]/10 hover:bg-[#D4AF37]/20 text-[#D4AF37] border border-[#D4AF37]/30 rounded-xl"
+          >
+            Entendi
+          </Button>
+        </div>
+      </div>
+    )}
+    </>
+  );
+
+  // Discreet text link (e.g. auth footer)
+  if (variant === 'link') {
+    return (
+      <>
+        <button
+          id="pwa-install-link"
+          type="button"
+          onClick={handleInstallClick}
+          className="inline-flex items-center gap-1 hover:text-[#171717] transition-colors"
+        >
+          <Download className="w-3 h-3" />
+          Instalar app
+        </button>
+        {instructionsModal}
+      </>
+    );
+  }
+
   // If variant is a simple compact menu button
   if (variant === 'compact') {
     return (
@@ -156,60 +233,7 @@ export default function PWAInstallButton({ variant = 'banner' }: { variant?: 'ba
           </Button>
         </div>
 
-        {showInstructions && (
-          <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-            <div className="bg-neutral-950 border border-amber-500/30 p-6 rounded-2xl max-w-sm w-full shadow-[0_0_50px_rgba(212,175,55,0.15)] relative animate-fadeIn">
-              <button 
-                onClick={() => setShowInstructions(false)} 
-                className="absolute top-4 right-4 text-muted-foreground hover:text-foreground"
-              >
-                <X className="w-5 h-5" />
-              </button>
-
-              <div className="flex items-center gap-3 mb-4">
-                <div className="p-2 bg-amber-500/10 rounded-lg">
-                  <Smartphone className="w-6 h-6 text-[#D4AF37]" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-foreground text-base">Instalação Manual</h3>
-                  <p className="text-xs text-muted-foreground">LumiereOS no seu smartphone</p>
-                </div>
-              </div>
-
-              <div className="space-y-4 text-sm text-neutral-300">
-                {isIOS ? (
-                  <div className="space-y-3">
-                    <p>No seu iPhone/iPad com Safari:</p>
-                    <ol className="list-decimal list-inside space-y-2 text-xs pl-1">
-                      <li>Toque no botão de <strong className="text-foreground">Compartilhar</strong> (ícone <Share className="w-3.5 h-3.5 inline mx-0.5 mb-1 text-sky-400" /> na barra do navegador).</li>
-                      <li>Role a lista e escolha <strong className="text-[#D4AF37]">Adicionar à Tela de Início</strong> (ícone <Plus className="w-3.5 h-3.5 inline mx-0.5 mb-1" />).</li>
-                      <li>Toque em <strong className="text-[#D4AF37]">Adicionar</strong> no canto superior direito para confirmar.</li>
-                    </ol>
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    <p>No seu Android com Chrome ou Samsung Internet:</p>
-                    <ol className="list-decimal list-inside space-y-2 text-xs pl-1">
-                      <li>Toque no menu de três pontos do navegador no canto superior direito.</li>
-                      <li>Selecione <strong className="text-[#D4AF37]">Instalar aplicativo</strong> ou <strong className="text-[#D4AF37]">Adicionar à tela inicial</strong>.</li>
-                      <li>Confirme a instalação para fixar o LumiereOS na tela inicial e na gaveta de aplicativos.</li>
-                    </ol>
-                    <p className="text-[11px] text-neutral-400 pt-1">
-                      Se o atalho tiver sumido após atualização do celular, basta repetir este passo no Chrome para restaurá-lo sem perder seus dados.
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              <Button 
-                onClick={() => setShowInstructions(false)} 
-                className="w-full mt-6 bg-[#D4AF37]/10 hover:bg-[#D4AF37]/20 text-[#D4AF37] border border-[#D4AF37]/30 rounded-xl"
-              >
-                Entendi
-              </Button>
-            </div>
-          </div>
-        )}
+        {instructionsModal}
       </div>
     );
   }
