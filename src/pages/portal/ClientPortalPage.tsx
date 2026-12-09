@@ -43,11 +43,7 @@ import { toast } from 'sonner';
 import { ClientReport, ClientContract, ClientApproval, ClientTicket, ClientDeliverable, ClientMission } from '../../types';
 import ApprovalsWorkflowTab from '@/components/portal/ApprovalsWorkflowTab';
 import DeliverablesCalendarTab from '@/components/portal/DeliverablesCalendarTab';
-import SupportTicketsTab from '@/components/portal/SupportTicketsTab';
-import CreativeLibraryTab from '@/components/portal/CreativeLibraryTab';
-import MarketingGlossaryTab from '@/components/portal/MarketingGlossaryTab';
 import AdditionalServicesTab from '@/components/portal/AdditionalServicesTab';
-import AccountTimelineTab from '@/components/portal/AccountTimelineTab';
 import ReportsAnalyticsTab from '@/components/portal/ReportsAnalyticsTab';
 import LocalScoreReportView from '@/components/portal/LocalScoreReportView';
 import LocalScoreEvolutionCard from '@/components/portal/LocalScoreEvolutionCard';
@@ -83,13 +79,29 @@ export default function ClientPortalPage() {
   const { currentUser, userData, logout } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const validTabs = ['reports', 'missions', 'approvals', 'calendar', 'contracts', 'tickets', 'library', 'glossary', 'services', 'timeline'];
+  const validTabs = ['reports', 'missions', 'approvals', 'calendar', 'contracts', 'services'];
   const queryTab = searchParams.get('tab') || 'reports';
   const initialTab = validTabs.includes(queryTab) ? (queryTab as any) : 'reports';
 
   const [activeTab, setActiveTab] = useState<
-    'reports' | 'missions' | 'approvals' | 'calendar' | 'contracts' | 'tickets' | 'library' | 'glossary' | 'services' | 'timeline'
+    'reports' | 'missions' | 'approvals' | 'calendar' | 'contracts' | 'services'
   >(initialTab);
+
+  /** Troca de aba sem perder o link de acesso (?token=) nem a pré-visualização. */
+  const goToTab = (tab: typeof activeTab) => {
+    setActiveTab(tab);
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set('tab', tab);
+        return next;
+      },
+      { replace: true }
+    );
+  };
+  const accessToken = searchParams.get('token') || searchParams.get('invite') || '';
+  const previewClientParam = searchParams.get('previewClient') || '';
+  const previewSalonParam = searchParams.get('previewSalon') || '';
   const [loading, setLoading] = useState(true);
   const [portalData, setPortalData] = useState<ClientPortalData | null>(null);
   const [selectedReport, setSelectedReport] = useState<ClientReport | null>(null);
@@ -131,9 +143,11 @@ export default function ClientPortalPage() {
     }
   };
 
+  // Recarrega só quando muda quem está vendo (não ao trocar de aba).
   useEffect(() => {
     loadPortal();
-  }, [currentUser, searchParams]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser, accessToken, previewClientParam, previewSalonParam]);
 
   const formatCurrency = (val: number) => {
     return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(val);
@@ -292,177 +306,34 @@ export default function ClientPortalPage() {
         </div>
       </div>
 
-      {/* Tabs Navigation */}
+      {/* Tabs Navigation: só o que o cliente usa; abas vazias não aparecem */}
       <div className="border-b border-[#17473A]/60 bg-[#061A14] px-4 sm:px-6 sticky top-[69px] z-30 overflow-x-auto">
-        <div className="max-w-6xl mx-auto flex items-center justify-between min-w-max gap-4">
-          <div className="flex items-center gap-2 sm:gap-6">
+        <div className="max-w-6xl mx-auto flex items-center gap-2 sm:gap-6 min-w-max">
+          {(
+            [
+              { id: 'reports', label: 'Relatórios', icon: <FileText className="w-4 h-4" />, count: reports.length },
+              { id: 'missions', label: 'Plano de ação', icon: <Target className="w-4 h-4" />, badge: pendingMissions },
+              approvals.length > 0 && { id: 'approvals', label: 'Aprovações', icon: <CheckCircle2 className="w-4 h-4" />, badge: pendingApprovalsCount },
+              deliverables.length > 0 && { id: 'calendar', label: 'Cronograma', icon: <Calendar className="w-4 h-4" /> },
+              contracts.length > 0 && { id: 'contracts', label: 'Contratos', icon: <Briefcase className="w-4 h-4" /> },
+              { id: 'services', label: 'Contratar serviços', icon: <Sparkles className="w-4 h-4" /> },
+            ].filter(Boolean) as Array<{ id: typeof activeTab; label: string; icon: React.ReactNode; count?: number; badge?: number }>
+          ).map((t) => (
             <button
-              onClick={() => {
-                setActiveTab('reports');
-                setSearchParams({ tab: 'reports' });
-              }}
+              key={t.id}
+              onClick={() => goToTab(t.id)}
               className={`py-3.5 text-xs sm:text-sm font-semibold border-b-2 flex items-center gap-1.5 transition-all shrink-0 ${
-                activeTab === 'reports'
-                  ? 'border-[#DFC498] text-[#DFC498]'
-                  : 'border-transparent text-[#8FAEA2] hover:text-white'
+                activeTab === t.id ? 'border-[#DFC498] text-[#DFC498]' : 'border-transparent text-[#8FAEA2] hover:text-white'
               }`}
             >
-              <FileText className="w-4 h-4" />
-              Relatórios ({reports.length})
-            </button>
-
-            <button
-              onClick={() => {
-                setActiveTab('missions');
-                setSearchParams({ tab: 'missions' });
-              }}
-              className={`py-3.5 text-xs sm:text-sm font-semibold border-b-2 flex items-center gap-1.5 transition-all shrink-0 ${
-                activeTab === 'missions'
-                  ? 'border-[#DFC498] text-[#DFC498]'
-                  : 'border-transparent text-[#8FAEA2] hover:text-white'
-              }`}
-            >
-              <Target className="w-4 h-4" />
-              Plano de ação
-              {pendingMissions > 0 && (
-                <span className="bg-[#DFC498]/20 text-[#DFC498] text-[10px] px-1.5 rounded-full border border-[#DFC498]/30">
-                  {pendingMissions}
-                </span>
+              {t.icon}
+              {t.label}
+              {typeof t.count === 'number' && <span className="text-[11px] opacity-70">({t.count})</span>}
+              {!!t.badge && (
+                <span className="bg-[#DFC498]/20 text-[#DFC498] text-[10px] px-1.5 rounded-full border border-[#DFC498]/30">{t.badge}</span>
               )}
             </button>
-
-            <button
-              onClick={() => {
-                setActiveTab('approvals');
-                setSearchParams({ tab: 'approvals' });
-              }}
-              className={`py-3.5 text-xs sm:text-sm font-semibold border-b-2 flex items-center gap-1.5 transition-all shrink-0 ${
-                activeTab === 'approvals'
-                  ? 'border-[#DFC498] text-[#DFC498]'
-                  : 'border-transparent text-[#8FAEA2] hover:text-white'
-              }`}
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              Aprovações
-              {pendingApprovalsCount > 0 ? (
-                <span className="bg-amber-500/20 text-amber-300 text-[10px] px-1.5 py-0.2 rounded-full border border-amber-500/30">
-                  {pendingApprovalsCount} pendente(s)
-                </span>
-              ) : (
-                <span className="text-[#8FAEA2] text-[11px]">({approvals.length})</span>
-              )}
-            </button>
-
-            <button
-              onClick={() => {
-                setActiveTab('calendar');
-                setSearchParams({ tab: 'calendar' });
-              }}
-              className={`py-3.5 text-xs sm:text-sm font-semibold border-b-2 flex items-center gap-1.5 transition-all shrink-0 ${
-                activeTab === 'calendar'
-                  ? 'border-[#DFC498] text-[#DFC498]'
-                  : 'border-transparent text-[#8FAEA2] hover:text-white'
-              }`}
-            >
-              <Calendar className="w-4 h-4" />
-              Cronograma ({deliverables.length})
-            </button>
-
-            <button
-              onClick={() => {
-                setActiveTab('contracts');
-                setSearchParams({ tab: 'contracts' });
-              }}
-              className={`py-3.5 text-xs sm:text-sm font-semibold border-b-2 flex items-center gap-1.5 transition-all shrink-0 ${
-                activeTab === 'contracts'
-                  ? 'border-[#DFC498] text-[#DFC498]'
-                  : 'border-transparent text-[#8FAEA2] hover:text-white'
-              }`}
-            >
-              <Briefcase className="w-4 h-4" />
-              Contratos ({contracts.length})
-            </button>
-
-            <button
-              onClick={() => {
-                setActiveTab('tickets');
-                setSearchParams({ tab: 'tickets' });
-              }}
-              className={`py-3.5 text-xs sm:text-sm font-semibold border-b-2 flex items-center gap-1.5 transition-all shrink-0 ${
-                activeTab === 'tickets'
-                  ? 'border-[#DFC498] text-[#DFC498]'
-                  : 'border-transparent text-[#8FAEA2] hover:text-white'
-              }`}
-            >
-              <MessageSquare className="w-4 h-4" />
-              Suporte & Chat
-              {openTicketsCount > 0 && (
-                <span className="bg-blue-500/20 text-blue-300 text-[10px] px-1.5 py-0.2 rounded-full border border-blue-500/30">
-                  {openTicketsCount} ativo(s)
-                </span>
-              )}
-            </button>
-
-            <button
-              onClick={() => {
-                setActiveTab('library');
-                setSearchParams({ tab: 'library' });
-              }}
-              className={`py-3.5 text-xs sm:text-sm font-semibold border-b-2 flex items-center gap-1.5 transition-all shrink-0 ${
-                activeTab === 'library'
-                  ? 'border-[#DFC498] text-[#DFC498]'
-                  : 'border-transparent text-[#8FAEA2] hover:text-white'
-              }`}
-            >
-              <Sparkles className="w-4 h-4" />
-              Criativos
-            </button>
-
-            <button
-              onClick={() => {
-                setActiveTab('glossary');
-                setSearchParams({ tab: 'glossary' });
-              }}
-              className={`py-3.5 text-xs sm:text-sm font-semibold border-b-2 flex items-center gap-1.5 transition-all shrink-0 ${
-                activeTab === 'glossary'
-                  ? 'border-[#DFC498] text-[#DFC498]'
-                  : 'border-transparent text-[#8FAEA2] hover:text-white'
-              }`}
-            >
-              <Target className="w-4 h-4" />
-              Glossário
-            </button>
-
-            <button
-              onClick={() => {
-                setActiveTab('services');
-                setSearchParams({ tab: 'services' });
-              }}
-              className={`py-3.5 text-xs sm:text-sm font-semibold border-b-2 flex items-center gap-1.5 transition-all shrink-0 ${
-                activeTab === 'services'
-                  ? 'border-[#DFC498] text-[#DFC498]'
-                  : 'border-transparent text-[#8FAEA2] hover:text-white'
-              }`}
-            >
-              <DollarSign className="w-4 h-4" />
-              Serviços Adicionais
-            </button>
-
-            <button
-              onClick={() => {
-                setActiveTab('timeline');
-                setSearchParams({ tab: 'timeline' });
-              }}
-              className={`py-3.5 text-xs sm:text-sm font-semibold border-b-2 flex items-center gap-1.5 transition-all shrink-0 ${
-                activeTab === 'timeline'
-                  ? 'border-[#DFC498] text-[#DFC498]'
-                  : 'border-transparent text-[#8FAEA2] hover:text-white'
-              }`}
-            >
-              <Clock className="w-4 h-4" />
-              Histórico & Linha do Tempo
-            </button>
-          </div>
+          ))}
         </div>
       </div>
 
@@ -603,30 +474,6 @@ export default function ClientPortalPage() {
           </div>
         )}
 
-        {/* TAB 5: SUPORTE & CHAT */}
-        {activeTab === 'tickets' && (
-          <SupportTicketsTab
-            tickets={tickets}
-            onTicketUpdated={loadPortal}
-            currentUser={currentUser}
-            agencyName={agency.name}
-            clientName={client.name}
-          />
-        )}
-
-        {/* TAB 6: BIBLIOTECA DE CRIATIVOS */}
-        {activeTab === 'library' && (
-          <CreativeLibraryTab
-            approvals={approvals}
-            agencyName={agency.name}
-          />
-        )}
-
-        {/* TAB 7: GLOSSÁRIO DE MARKETING */}
-        {activeTab === 'glossary' && (
-          <MarketingGlossaryTab />
-        )}
-
         {/* TAB 8: SERVIÇOS ADICIONAIS (UP-SELL) */}
         {activeTab === 'services' && (
           <AdditionalServicesTab
@@ -635,18 +482,6 @@ export default function ClientPortalPage() {
             clientName={client.name}
             clientEmail={client.email}
             clientPhone={client.phone}
-          />
-        )}
-
-        {/* TAB 9: LINHA DO TEMPO & AUDITORIA */}
-        {activeTab === 'timeline' && (
-          <AccountTimelineTab
-            reports={reports}
-            contracts={contracts}
-            approvals={approvals}
-            tickets={tickets}
-            deliverables={deliverables}
-            agencyName={agency.name}
           />
         )}
 
@@ -682,6 +517,17 @@ export default function ClientPortalPage() {
           </div>
         </div>
       </main>
+
+      {/* Botão fixo de WhatsApp da agência */}
+      <button
+        type="button"
+        onClick={handleWhatsAppSupport}
+        className="fixed bottom-5 right-5 z-40 flex items-center gap-2 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white shadow-xl px-4 h-12 text-sm font-semibold"
+        aria-label={`Falar com a ${agency.name} no WhatsApp`}
+      >
+        <Phone className="w-5 h-5" />
+        <span className="hidden sm:inline">Falar com a agência</span>
+      </button>
 
       {/* REPORT DETAILS MODAL */}
       <Dialog open={!!selectedReport} onOpenChange={open => !open && setSelectedReport(null)}>
