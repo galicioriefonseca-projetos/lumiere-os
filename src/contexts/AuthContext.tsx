@@ -1460,7 +1460,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const isTargetDemo = Boolean(currentUser) && !isEssenzaSalon && Boolean(
     DEMO_MODE_ENABLED === true ||
     (DEMO_USER_EMAIL && currentUser?.email?.toLowerCase() === DEMO_USER_EMAIL.toLowerCase()) ||
-    isPlatformAdmin ||
+    // Só o admin "puro" (sem salão próprio) cai no salão demo como vitrine.
+    // Conta híbrida (admin + dono de salão real) nunca pode abrir na demo:
+    // se o salão dela não carregar, mostra o erro real em vez de mascarar.
+    (isPlatformAdmin && userData?.role === 'platform_admin') ||
     isDemoEmailAddress(currentUser?.email)
   );
 
