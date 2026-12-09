@@ -193,6 +193,7 @@ export interface PublicConfirmInfo {
   salonId: string;
   appointmentId: string;
   salonName: string;
+  salonLogoUrl?: string | null;
   salonPhone: string;
   salonAddress: string;
   clientFirstName: string;

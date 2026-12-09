@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
+import SalonLogo from '@/components/brand/SalonLogo';
 import { DEMO_SALON_ID } from '../../lib/seedTutorialSalon';
 import { useAuth } from '../../contexts/AuthContext';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
@@ -456,6 +457,10 @@ export default function DashboardHome() {
 
       {/* Hero Header */}
       <section className="rounded-2xl border border-[#E5E2DC] bg-white p-5 md:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+        <div className="flex items-center gap-4 min-w-0">
+        {salonData.branding?.logoUrl && (
+          <SalonLogo name={salonData.name} logoUrl={salonData.branding.logoUrl} size={64} className="hidden sm:inline-flex" />
+        )}
         <div className="space-y-1.5 min-w-0">
           <p className="text-xs font-medium text-[#6B6B6B]">
             <span className="text-[#8A6D36] font-semibold">
@@ -471,6 +476,7 @@ export default function DashboardHome() {
             Olá, <span className="font-semibold text-[#171717]">{userData?.fullName}</span>.{' '}
             {activeRole.desc}
           </p>
+        </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">

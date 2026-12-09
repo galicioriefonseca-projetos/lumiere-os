@@ -810,6 +810,7 @@ router.get("/public/confirm-info", publicLimiter, async (req: Request, res: Resp
       salonId,
       appointmentId,
       salonName: String(salon.name || "LumièreOS"),
+      salonLogoUrl: typeof salon.branding?.logoUrl === "string" ? salon.branding.logoUrl : null,
       salonPhone: String(salon.phone || ""),
       salonAddress: [salon.address, salon.city, salon.state].filter(Boolean).join(" • "),
       clientFirstName,

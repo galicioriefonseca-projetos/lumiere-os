@@ -106,6 +106,8 @@ export type WorkingHours = {
 export interface Salon {
   id: string;
   name: string;
+  /** Logo do próprio salão (white label do salão). Não substitui a marca LumièreOS. */
+  branding?: { logoUrl?: string | null; logoUpdatedAt?: number };
   ownerName: string;
   ownerId: string;
   ownerEmail: string;

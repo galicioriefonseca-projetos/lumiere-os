@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import SalonLogo from '@/components/brand/SalonLogo';
 import { useParams, useNavigate } from 'react-router-dom';
 import { 
   collection, 
@@ -419,9 +420,15 @@ export default function BookingPage() {
                 id="booking_step_1"
               >
                 {/* Salon Initials Avatar Logo */}
-                <div className="w-20 h-20 bg-white border border-[#B89B5E]/40 text-[#8A6D36] flex items-center justify-center rounded-3xl mx-auto mb-6 text-2xl font-extrabold tracking-tight shadow-sm" id="salon_welcome_logo">
-                  {salon?.name ? salon.name.substring(0, 2).toUpperCase() : 'LM'}
-                </div>
+                {salon?.branding?.logoUrl ? (
+                  <div className="mx-auto mb-6 w-fit" id="salon_welcome_logo">
+                    <SalonLogo name={salon.name} logoUrl={salon.branding.logoUrl} size={96} className="rounded-3xl shadow-sm" />
+                  </div>
+                ) : (
+                  <div className="w-20 h-20 bg-white border border-[#B89B5E]/40 text-[#8A6D36] flex items-center justify-center rounded-3xl mx-auto mb-6 text-2xl font-extrabold tracking-tight shadow-sm" id="salon_welcome_logo">
+                    {salon?.name ? salon.name.substring(0, 2).toUpperCase() : 'LM'}
+                  </div>
+                )}
 
                 <p className="text-[11px] font-bold tracking-widest text-[#8A6D36] uppercase mb-1.5">
                   {salon?.businessType === 'barbershop' ? 'Barbearia' : salon?.businessType === 'clinic' ? 'Clínica de Estética' : 'Salão de Beleza'}

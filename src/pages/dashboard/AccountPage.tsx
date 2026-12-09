@@ -48,6 +48,7 @@ import { useLexicon } from '../../hooks/useLexicon';
 import { SEGMENTS, BusinessSegment } from '../../config/segments';
 import AvatarUpload from '@/components/ui/AvatarUpload';
 import PwaIconSettingsCard from '@/components/pwa/PwaIconSettingsCard';
+import SalonLogoSettingsCard from '@/components/brand/SalonLogoSettingsCard';
 import { PushNotificationSettingsCard } from '@/components/notifications/PushNotificationSettingsCard';
 
 export default function AccountPage() {
@@ -847,6 +848,7 @@ export default function AccountPage() {
           {/* Salon Details Card (Management Only) */}
           {isManagement && (
           <>
+          <SalonLogoSettingsCard />
           <Card className="bg-zinc-950 border-zinc-900">
             <CardHeader className="border-b border-zinc-900/50 pb-5">
               <div className="flex items-start justify-between">
