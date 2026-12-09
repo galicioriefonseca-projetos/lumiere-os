@@ -65,6 +65,14 @@ export default function LocalScoreEvolutionCard({
         </div>
       </div>
 
+      <button
+        type="button"
+        onClick={() => onOpenReport(latest)}
+        className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#DFC498] hover:bg-[#C5A880] text-[#04140F] text-sm font-bold py-2.5 transition-colors"
+      >
+        Ver relatório LocalScore completo <ChevronRight className="w-4 h-4" />
+      </button>
+
       {items.length > 1 && (
         <div className="h-40" aria-label="Gráfico da evolução da nota LocalScore">
           <ResponsiveContainer width="100%" height="100%">
@@ -83,8 +91,10 @@ export default function LocalScoreEvolutionCard({
         </div>
       )}
 
+      {items.length > 1 && (
       <div className="space-y-1.5">
-        {[...items].reverse().map((r) => (
+        <p className="text-[11px] text-[#8FAEA2]">Relatórios anteriores</p>
+        {[...items].reverse().slice(1).map((r) => (
           <button
             key={r.id}
             type="button"
@@ -101,6 +111,7 @@ export default function LocalScoreEvolutionCard({
           </button>
         ))}
       </div>
+      )}
 
       <LocalScoreDisclaimer reportDate={latest.localScoreMetrics!.reportDate} compact />
     </section>

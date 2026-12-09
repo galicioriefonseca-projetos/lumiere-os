@@ -555,7 +555,10 @@ export default function ClientPortalManagementPage() {
       const isGmbReport = reportForm.reportType === 'google_meu_negocio';
 
       const payload = {
-        title: reportForm.title,
+        title:
+          reportForm.reportType === 'local_score' && /^Desempenho Google Meu Negócio/i.test(reportForm.title)
+            ? `Relatório LocalScore - ${reportForm.clientName}`
+            : reportForm.title,
         clientId: reportForm.clientId,
         clientName: reportForm.clientName,
         clientEmail: reportForm.clientEmail,
