@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import SalonLogo from '@/components/brand/SalonLogo';
 import { useSearchParams } from 'react-router-dom';
 import {
   CheckCircle2,
@@ -98,8 +99,9 @@ export default function AppointmentConfirmPage() {
   return (
     <div className="min-h-dvh bg-[#F6F5F2] flex flex-col items-center justify-center p-4 sm:p-6">
       <div className="w-full max-w-md bg-white border border-[#E5E2DC] rounded-3xl shadow-sm overflow-hidden">
-        <div className="bg-[#FAF9F7] border-b border-[#E5E2DC] px-6 py-5 flex items-center justify-between">
-          <div>
+        <div className="bg-[#FAF9F7] border-b border-[#E5E2DC] px-6 py-5 flex items-center justify-between gap-3">
+          {info?.salonLogoUrl && <SalonLogo name={info.salonName} logoUrl={info.salonLogoUrl} size={48} />}
+          <div className="flex-1 min-w-0">
             <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-[0.18em] text-[#8A6D36] font-semibold">
               <Sparkles className="w-3.5 h-3.5" />
               Confirmação de Horário
