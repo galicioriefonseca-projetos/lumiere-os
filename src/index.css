@@ -430,3 +430,11 @@ span[class*="bg-[#171717]"] * {
 [class*="bg-[#171717]"] [class*="text-[#9F844A]"] {
   color: #D8C79F !important;
 }
+
+/* Altura da tela: dvh acompanha a barra do navegador no celular (iPhone/Android).
+   Navegadores sem suporte a dvh (Safari < 15.4) usam 100vh. */
+@supports not (height: 100dvh) {
+  .min-h-dvh { min-height: 100vh; }
+  .h-dvh { height: 100vh; }
+  .max-h-dvh { max-height: 100vh; }
+}

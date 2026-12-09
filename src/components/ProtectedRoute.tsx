@@ -14,7 +14,7 @@ export function ProtectedRoute({ children, requireAdmin = false }: { children: R
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#061A14]">
+      <div className="min-h-dvh flex items-center justify-center bg-[#061A14]">
         <Loader2 className="w-8 h-8 animate-spin text-[#DFC498]" />
       </div>
     );
@@ -23,7 +23,7 @@ export function ProtectedRoute({ children, requireAdmin = false }: { children: R
   if (syncError) {
     const showDiagnostics = isPlatformAdmin;
     return (
-      <div className="min-h-screen bg-[#061A14] text-[#F5F9F7] flex items-center justify-center p-4">
+      <div className="min-h-dvh bg-[#061A14] text-[#F5F9F7] flex items-center justify-center p-4">
         <div className="max-w-md w-full bg-[#0A261E]/95 border border-[#17473A] p-8 rounded-2xl shadow-2xl backdrop-blur-xl text-center">
           <div className="w-16 h-16 bg-red-650/10 border border-red-500/20 rounded-full flex items-center justify-center mx-auto mb-6"><ShieldAlert className="w-8 h-8 text-red-500" /></div>
           <h2 className="text-2xl font-heading font-light text-white mb-2 tracking-tight">Problema de Acesso</h2>
@@ -97,7 +97,7 @@ export function ProtectedRoute({ children, requireAdmin = false }: { children: R
 
   if ((role as string) === 'function_link' || (role && !['platform_admin', 'owner', 'manager', 'receptionist', 'attendant', 'professional', 'pending', 'client'].includes(role))) {
     return (
-      <div className="min-h-screen bg-[#061A14] text-[#F5F9F7] flex items-center justify-center p-4">
+      <div className="min-h-dvh bg-[#061A14] text-[#F5F9F7] flex items-center justify-center p-4">
         <div className="max-w-md w-full bg-[#0A261E]/95 border border-[#17473A] p-8 rounded-2xl shadow-2xl backdrop-blur-xl text-center">
           <div className="w-16 h-16 bg-yellow-600/10 border border-yellow-500/20 rounded-full flex items-center justify-center mx-auto mb-6"><ShieldAlert className="w-8 h-8 text-yellow-500" /></div>
           <h2 className="text-2xl font-heading font-light text-white mb-2 tracking-tight">Configuração Inválida</h2>
@@ -139,7 +139,7 @@ export function ProtectedRoute({ children, requireAdmin = false }: { children: R
 
   if (requireAdmin && !isPlatformAdmin) {
     return (
-      <div className="min-h-screen bg-[#061A14] text-[#F5F9F7] flex items-center justify-center p-4">
+      <div className="min-h-dvh bg-[#061A14] text-[#F5F9F7] flex items-center justify-center p-4">
         <div className="max-w-md w-full bg-[#0A261E]/95 border border-[#17473A] p-8 rounded-2xl shadow-2xl backdrop-blur-xl text-center">
           <div className="w-16 h-16 bg-red-600/10 border border-red-500/20 rounded-full flex items-center justify-center mx-auto mb-6"><ShieldAlert className="w-8 h-8 text-red-500" /></div>
           <h2 className="text-2xl font-heading font-light text-white mb-2 tracking-tight">Painel Master Restrito</h2>
@@ -155,7 +155,7 @@ export function ProtectedRoute({ children, requireAdmin = false }: { children: R
   const isRouteAllowed = !userData ? true : isMasterRouteForAdmin || canAccessRoute(role, location.pathname);
   if (!isRouteAllowed) {
     return (
-      <div className="min-h-screen bg-[#061A14] text-[#F5F9F7] flex items-center justify-center p-4">
+      <div className="min-h-dvh bg-[#061A14] text-[#F5F9F7] flex items-center justify-center p-4">
         <div className="max-w-md w-full bg-[#0A261E]/95 border border-[#17473A] p-8 rounded-2xl shadow-2xl backdrop-blur-xl text-center">
           <div className="w-16 h-16 bg-primary/10 border border-primary/20 rounded-full flex items-center justify-center mx-auto mb-6"><ShieldAlert className="w-8 h-8 text-primary" /></div>
           <h2 className="text-2xl font-heading font-light text-white mb-2 tracking-tight">Acesso Restrito</h2>

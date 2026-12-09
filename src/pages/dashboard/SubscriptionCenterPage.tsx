@@ -417,10 +417,10 @@ export default function SubscriptionCenterPage() {
     ...(canManage ? [{ id: 'lumi' as Tab, label: 'Créditos Lumi IA', icon: <Sparkles className="h-4 w-4" /> }] : []),
   ];
 
-  if (!salonData || plansLoading) return <div className="min-h-screen flex items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-[#D4AF37]" /></div>;
+  if (!salonData || plansLoading) return <div className="min-h-dvh flex items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-[#D4AF37]" /></div>;
 
   return (
-    <div className="min-h-screen bg-background text-white pb-12">
+    <div className="min-h-dvh bg-background text-white pb-12">
       <div className="mx-auto max-w-6xl space-y-6">
         <header className="rounded-3xl border border-zinc-800 bg-gradient-to-br from-zinc-950 via-zinc-950 to-zinc-900 p-6 md:p-8 shadow-2xl">
           <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">

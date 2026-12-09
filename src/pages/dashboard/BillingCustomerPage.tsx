@@ -165,10 +165,10 @@ export default function BillingCustomerPage() {
     }
   };
 
-  if (loading) return <div className="min-h-screen bg-background text-white flex items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-[#D4AF37]" /></div>;
+  if (loading) return <div className="min-h-dvh bg-background text-white flex items-center justify-center"><Loader2 className="w-8 h-8 animate-spin text-[#D4AF37]" /></div>;
 
   return (
-    <div className="min-h-screen bg-background text-white flex items-center justify-center p-4">
+    <div className="min-h-dvh bg-background text-white flex items-center justify-center p-4">
       <div className="w-full max-w-lg rounded-2xl border border-zinc-800 bg-zinc-950 p-6 sm:p-8 shadow-2xl">
         <button type="button" onClick={() => navigate('/dashboard/assinatura')} className="text-xs text-zinc-500 hover:text-white flex items-center gap-2 mb-6"><ArrowLeft className="w-4 h-4" /> Voltar para minha assinatura</button>
         <div className="flex items-start gap-3 mb-6"><div className="p-3 rounded-xl bg-[#D4AF37]/10 text-[#D4AF37]"><CreditCard className="w-6 h-6" /></div><div><h1 className="text-xl font-bold">Complete o cadastro de faturamento</h1><p className="text-sm text-zinc-400 mt-1">Esses dados identificam o responsável pela cobrança na Asaas. O cartão será informado no ambiente seguro da Asaas.</p></div></div>

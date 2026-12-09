@@ -287,7 +287,7 @@ export default function ReportsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F6F5F2] text-[#171717] pb-12">
+    <div className="min-h-dvh bg-[#F6F5F2] text-[#171717] pb-12">
       <div className="max-w-7xl mx-auto space-y-6">
         {/* Top Header */}
         <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#E5E2DC] pb-5">

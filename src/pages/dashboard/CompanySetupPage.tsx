@@ -107,7 +107,7 @@ export default function CompanySetupPage() {
 
   if (validatingToken) {
     return (
-      <div className="min-h-screen bg-[#F6F5F2] text-[#171717] flex items-center justify-center p-4">
+      <div className="min-h-dvh bg-[#F6F5F2] text-[#171717] flex items-center justify-center p-4">
         <div className="flex flex-col items-center gap-4 text-center">
           <Loader2 className="w-8 h-8 animate-spin text-[#B89B5E]" />
           <p className="text-[#6B6B6B] text-sm">Validando link de segurança exclusivo...</p>
@@ -118,7 +118,7 @@ export default function CompanySetupPage() {
 
   if (tokenError) {
     return (
-      <div className="min-h-screen bg-[#F6F5F2] text-[#171717] flex items-center justify-center p-4">
+      <div className="min-h-dvh bg-[#F6F5F2] text-[#171717] flex items-center justify-center p-4">
         <div className="w-full max-w-md bg-white border border-[#E5E2DC] p-8 rounded-3xl shadow-xl text-center">
           <div className="w-14 h-14 bg-amber-500/10 border border-amber-500/20 rounded-2xl flex items-center justify-center mx-auto mb-5 text-[#8A6D36]">
             <AlertCircle className="w-7 h-7" />
@@ -139,7 +139,7 @@ export default function CompanySetupPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F6F5F2] text-[#171717] flex flex-col items-center justify-center p-4 py-10">
+    <div className="min-h-dvh bg-[#F6F5F2] text-[#171717] flex flex-col items-center justify-center p-4 py-10">
       <div className="flex items-center gap-2 mb-6">
         <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#171717] shadow-sm">
           <Sparkles className="h-4 w-4 text-[#D8C79F]" />

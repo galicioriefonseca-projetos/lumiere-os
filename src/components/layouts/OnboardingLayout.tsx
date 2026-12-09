@@ -25,7 +25,7 @@ export default function OnboardingLayout() {
   const currentStepIndex = steps.findIndex(s => location.pathname.includes(s.path));
 
   return (
-    <div className="min-h-screen bg-background flex flex-col">
+    <div className="min-h-dvh bg-background flex flex-col">
       <header className="border-b border-white/5 py-4">
         <div className="max-w-4xl mx-auto px-6 flex justify-between items-center">
           <div className="flex items-center gap-4">

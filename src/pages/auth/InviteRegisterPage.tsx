@@ -260,7 +260,7 @@ export default function InviteRegisterPage() {
 
   if (loadingInvite) {
     return (
-      <div className="min-h-screen bg-background flex flex-col items-center justify-center p-4">
+      <div className="min-h-dvh bg-background flex flex-col items-center justify-center p-4">
         <Loader2 className="w-12 h-12 text-primary animate-spin mb-4" />
         <p className="text-muted-foreground text-sm font-light">Validando link de convite oficial...</p>
       </div>
@@ -269,7 +269,7 @@ export default function InviteRegisterPage() {
 
   if (invalidReason) {
     return (
-      <div className="min-h-screen bg-background flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8 relative overflow-hidden">
+      <div className="min-h-dvh bg-background flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8 relative overflow-hidden">
         <div className="absolute inset-x-0 top-0 h-96 bg-gradient-to-b from-primary/10 to-transparent -z-10" />
         <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
           <div className="flex justify-center mb-6 overflow-hidden">
@@ -300,7 +300,7 @@ export default function InviteRegisterPage() {
   const isPublicLink = inviteData?.inviteType === 'team_public_link';
 
   return (
-    <div className="min-h-screen bg-background flex flex-col justify-center py-8 px-4 sm:px-6 lg:px-8 relative overflow-hidden">
+    <div className="min-h-dvh bg-background flex flex-col justify-center py-8 px-4 sm:px-6 lg:px-8 relative overflow-hidden">
       <div className="absolute inset-x-0 top-0 h-96 bg-gradient-to-b from-primary/10 to-transparent -z-10" />
       
       <div className="sm:mx-auto sm:w-full sm:max-w-xl text-center">

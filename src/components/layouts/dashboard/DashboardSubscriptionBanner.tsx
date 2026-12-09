@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { formatDateBR } from '@/lib/utils';
 import { PaymentSetupModal } from '@/components/billing/PaymentSetupModal';
 import { DEMO_SALON_ID } from '@/lib/seedTutorialSalon';
+import { hasFixedDueDay02 } from '@/lib/fixedDueDay';
 
 interface DashboardSubscriptionBannerProps {
   salonData: any;
@@ -24,7 +25,7 @@ export function DashboardSubscriptionBanner({
   // Conta demonstração: nada a cobrar.
   if (salonData?.id === DEMO_SALON_ID) return null;
 
-  const isEssenza = /essenza/i.test(String(salonData?.name || ''));
+  const isEssenza = hasFixedDueDay02(salonData?.id);
   const isPreview = salonData?.subscriptionStatus === 'preview';
   const plan = salonData?.plan || 'Performance';
   
