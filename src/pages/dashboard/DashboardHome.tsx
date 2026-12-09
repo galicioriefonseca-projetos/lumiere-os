@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
+import { DEMO_SALON_ID } from '../../lib/seedTutorialSalon';
 import { useAuth } from '../../contexts/AuthContext';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -111,7 +112,8 @@ function getAppointmentStatusMeta(status: Appointment['status']): {
 export default function DashboardHome() {
   const { salonData, userData, isPlatformAdmin } = useAuth();
   const { segment, lex, isAgency, isModuleEnabled } = useLexicon();
-  const isPaymentPending = salonData?.billing?.status !== 'ACTIVE';
+  // A conta demonstração não cobra nada: sem aviso de pagamento para quem está conhecendo o sistema.
+  const isPaymentPending = salonData?.billing?.status !== 'ACTIVE' && salonData?.id !== DEMO_SALON_ID && userData?.salonId !== DEMO_SALON_ID;
   const navigate = useNavigate();
   const location = useLocation();
 

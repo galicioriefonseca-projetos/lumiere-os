@@ -4,6 +4,7 @@ import { CreditCard, AlertTriangle, Sparkles, ShieldAlert, ArrowRight, X, Gift, 
 import { Button } from '@/components/ui/button';
 import { formatDateBR } from '@/lib/utils';
 import { PaymentSetupModal } from '@/components/billing/PaymentSetupModal';
+import { DEMO_SALON_ID } from '@/lib/seedTutorialSalon';
 
 interface DashboardSubscriptionBannerProps {
   salonData: any;
@@ -20,6 +21,8 @@ export function DashboardSubscriptionBanner({
 
   // Platform admin não necessita de banner de assinatura
   if (isPlatformAdmin || !salonData) return null;
+  // Conta demonstração: nada a cobrar.
+  if (salonData?.id === DEMO_SALON_ID) return null;
 
   const isEssenza = /essenza/i.test(String(salonData?.name || ''));
   const isPreview = salonData?.subscriptionStatus === 'preview';
