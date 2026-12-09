@@ -51,7 +51,7 @@ import PwaIconSettingsCard from '@/components/pwa/PwaIconSettingsCard';
 import { PushNotificationSettingsCard } from '@/components/notifications/PushNotificationSettingsCard';
 
 export default function AccountPage() {
-  const { salonData, userData, currentUser, refreshUserData } = useAuth();
+  const { salonData, userData, currentUser, refreshUserData, isPlatformAdmin } = useAuth();
   const { segment, segmentConfig, lexicon, t } = useLexicon();
   const isManagement = ['owner', 'manager', 'platform_admin'].includes(userData?.role || '');
 
@@ -1196,8 +1196,8 @@ export default function AccountPage() {
             </CardContent>
           </Card>
 
-          {/* Configuração & Customização do Ícone PWA */}
-          <PwaIconSettingsCard />
+          {/* Ícone do app: é o mesmo para todos os salões, então só o administrador da plataforma vê */}
+          {isPlatformAdmin && <PwaIconSettingsCard />}
           </>
           )}
 

@@ -2,7 +2,7 @@ import { Router, Request, Response } from "express";
 import fs from "fs";
 import path from "path";
 import sharp from "sharp";
-import { verifyIdToken } from "../shared/auth.js";
+import { verifyIdToken, resolvePlatformAdmin } from "../shared/auth.js";
 import { getAdminDb } from "../firebaseAdmin.js";
 
 export const pwaRoutes = Router();
@@ -10,8 +10,10 @@ export const pwaRoutes = Router();
 const publicDir = path.resolve(process.cwd(), "public");
 const iconsDir = path.resolve(publicDir, "icons");
 
-if (!fs.existsSync(iconsDir)) {
-  fs.mkdirSync(iconsDir, { recursive: true });
+try {
+  if (!fs.existsSync(iconsDir)) fs.mkdirSync(iconsDir, { recursive: true });
+} catch {
+  // disco somente leitura (Vercel): ignorar
 }
 
 // 1. Get PWA Icon Status
@@ -61,6 +63,35 @@ pwaRoutes.get("/status", async (req: Request, res: Response) => {
   }
 });
 
+/**
+ * Os ícones do app são os arquivos de public/: valem para TODOS os salões e só mudam por deploy.
+ * Por isso: só o administrador da plataforma, e nunca na Vercel (disco somente leitura).
+ */
+async function guardIconWrite(req: Request, res: Response): Promise<{ email?: string } | null> {
+  let decoded: any = null;
+  try {
+    decoded = await verifyIdToken(req);
+  } catch {
+    res.status(401).json({ success: false, error: "Faça login novamente." });
+    return null;
+  }
+  if (!(await resolvePlatformAdmin(decoded, getAdminDb()))) {
+    res.status(403).json({
+      success: false,
+      error: "O ícone do aplicativo é o mesmo para todos os salões e só pode ser alterado pela equipe LumièreOS.",
+    });
+    return null;
+  }
+  if (process.env.VERCEL) {
+    res.status(400).json({
+      success: false,
+      error: "No servidor publicado os ícones não podem ser trocados por aqui: atualize os arquivos em public/ e faça um novo deploy.",
+    });
+    return null;
+  }
+  return decoded;
+}
+
 // Helper to sanitize base64 input
 function extractBase64Buffer(input: string): Buffer {
   let base64Data = input;
@@ -73,13 +104,8 @@ function extractBase64Buffer(input: string): Buffer {
 // 2. Update PWA Icons with Custom Logo
 pwaRoutes.post("/update-icons", async (req: Request, res: Response) => {
   try {
-    // Verify authentication
-    let decodedToken: any = null;
-    try {
-      decodedToken = await verifyIdToken(req);
-    } catch {
-      // Allow fallback if user is local admin, but check token if present
-    }
+    const decodedToken = await guardIconWrite(req, res);
+    if (!decodedToken) return;
 
     const { imageBase64, backgroundColor = "#050505", paddingPercent = 12 } = req.body;
     if (!imageBase64) {
@@ -183,6 +209,7 @@ pwaRoutes.post("/update-icons", async (req: Request, res: Response) => {
 // 3. Reset to default Lumière icons
 pwaRoutes.post("/reset-default-icons", async (req: Request, res: Response) => {
   try {
+    if (!(await guardIconWrite(req, res))) return;
     const { execSync } = await import("child_process");
     execSync("node scripts/apply-custom-logo.cjs", { cwd: process.cwd() });
     res.json({
