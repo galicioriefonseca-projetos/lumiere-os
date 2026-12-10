@@ -48,7 +48,8 @@ import ReportsAnalyticsTab from '@/components/portal/ReportsAnalyticsTab';
 import LocalScoreReportView from '@/components/portal/LocalScoreReportView';
 import LocalScoreEvolutionCard from '@/components/portal/LocalScoreEvolutionCard';
 import GrowthJourneyView from '@/components/portal/GrowthJourneyView';
-import { buildGrowthReport } from '@/lib/growthReport';
+import { buildGrowthReport, parseYmd } from '@/lib/growthReport';
+import { openContractPdf } from '@/lib/contractFile';
 import GoogleBusinessMap from '@/components/maps/GoogleBusinessMap';
 
 interface ClientPortalData {
@@ -227,6 +228,15 @@ export default function ClientPortalPage() {
 
   const { agency, client, reports, contracts, approvals = [], tickets = [], deliverables = [], missions = [], isPreview } = portalData;
   const pendingMissions = missions.filter((m) => m.owner !== 'agency' && m.status !== 'done').length;
+  /** PDF guardado no sistema tem prioridade; o link externo fica como alternativa. */
+  const openSignedContract = (contract: ClientContract) => {
+    if (contract.signedFile && currentUser) {
+      openContractPdf(contract.id, currentUser.getIdToken(), contract.signedFile.name).catch((err) => toast.error(err.message));
+      return;
+    }
+    if (contract.signedDocumentUrl) window.open(contract.signedDocumentUrl, '_blank');
+  };
+
   // Cálculo leve e puro (sem hook: fica depois dos retornos de carregamento)
   const growthReport = buildGrowthReport({ reports, contracts, deliverables, approvals, missions });
 
@@ -486,9 +496,9 @@ export default function ClientPortalPage() {
                           Ver Escopo Detalhado
                         </Button>
 
-                        {contract.signedDocumentUrl && (
+                        {(contract.signedFile || contract.signedDocumentUrl) && (
                           <Button
-                            onClick={() => window.open(contract.signedDocumentUrl, '_blank')}
+                            onClick={() => openSignedContract(contract)}
                             size="sm"
                             className="bg-[#DFC498] hover:bg-[#C5A880] text-[#04140F] font-bold rounded-xl text-xs h-9 gap-1.5 shadow"
                           >
@@ -860,13 +870,13 @@ export default function ClientPortalPage() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-[#8FAEA2]">Término / Renovação:</span>
-                  <span className="text-white">{selectedContract.endDate || 'Indeterminado'}</span>
+                  <span className="text-white">{parseYmd(selectedContract.endDate) ? parseYmd(selectedContract.endDate)!.toLocaleDateString('pt-BR') : selectedContract.endDate || 'Indeterminado'}</span>
                 </div>
               </div>
 
-              {selectedContract.signedDocumentUrl && (
+              {(selectedContract.signedFile || selectedContract.signedDocumentUrl) && (
                 <Button
-                  onClick={() => window.open(selectedContract.signedDocumentUrl, '_blank')}
+                  onClick={() => openSignedContract(selectedContract)}
                   className="w-full bg-[#DFC498] hover:bg-[#C5A880] text-[#04140F] font-bold rounded-xl h-10 gap-2 shadow"
                 >
                   <Download className="w-4 h-4" /> Baixar Cópia Oficial Assinada

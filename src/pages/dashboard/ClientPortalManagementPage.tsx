@@ -63,6 +63,7 @@ import {
 import { ClientReport, ClientContract, ClientPortalInvite, ClientApproval, ClientTicket, ClientDeliverable, ClientServiceRequest, LumiereSystemUser } from '../../types';
 import { copyTextToClipboard, openExternalUrl } from '@/lib/utils';
 import { RENEWAL_WINDOW_DAYS, addMonthsYmd, parseYmd, toYmd } from '@/lib/growthReport';
+import { formatFileSize, openContractPdf, uploadContractPdf, validateContractPdf } from '@/lib/contractFile';
 
 /** Dias até o fim do contrato, só quando já está na janela de renovação (ou venceu há até 30 dias). */
 function contractRenewalInfo(c: ClientContract): { days: number } | null {
@@ -240,6 +241,7 @@ export default function ClientPortalManagementPage() {
     const comp = selectedAgencyCompanyId !== 'all' ? selectedCompanyObj : null;
     const startDate = toYmd(new Date());
     setEditingContract(null);
+    setContractPdf(null);
     setContractForm({
       title: comp ? `Gestão Google Meu Negócio - ${comp.name}` : '',
       clientId: comp?.id || '',
@@ -310,6 +312,9 @@ export default function ClientPortalManagementPage() {
   const [localScoreMetrics, setLocalScoreMetrics] = useState<LocalScoreMetrics | null>(null);
 
   // Contract Form State
+  // PDF escolhido no formulário (enviado logo depois de salvar o contrato)
+  const [contractPdf, setContractPdf] = useState<File | null>(null);
+  const [pdfBusyId, setPdfBusyId] = useState<string | null>(null);
   const [contractForm, setContractForm] = useState({
     title: '',
     clientId: '' as string,
@@ -720,7 +725,17 @@ export default function ClientPortalManagementPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Erro ao salvar contrato.');
 
+      const savedId = editingContract?.id || data.contract?.id;
+      if (contractPdf && savedId) {
+        try {
+          await uploadContractPdf(savedId, contractPdf, await currentUser.getIdToken());
+        } catch (uploadErr: any) {
+          toast.error(`Contrato salvo, mas o PDF não foi enviado: ${uploadErr.message}`);
+        }
+      }
+
       toast.success(editingContract ? 'Contrato atualizado!' : 'Contrato registrado com sucesso!');
+      setContractPdf(null);
       setIsContractModalOpen(false);
       setEditingContract(null);
       await fetchData();
@@ -2155,24 +2170,61 @@ export default function ClientPortalManagementPage() {
                       </button>
                     )}
 
-                    <div className="flex items-center justify-between pt-1">
-                      {cont.signedDocumentUrl ? (
-                        <a
-                          href={cont.signedDocumentUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-xs text-[#DFC498] hover:underline flex items-center gap-1"
-                        >
-                          Documento Assinado <ExternalLink className="w-3 h-3" />
-                        </a>
-                      ) : (
-                        <span className="text-[11px] text-[#8FAEA2]">Sem anexo</span>
-                      )}
+                    <div className="flex items-center justify-between pt-1 gap-2">
+                      <div className="flex flex-col gap-1 min-w-0">
+                        {cont.signedFile ? (
+                          <button
+                            type="button"
+                            onClick={() => currentUser && openContractPdf(cont.id, currentUser.getIdToken(), cont.signedFile?.name).catch((err) => toast.error(err.message))}
+                            className="text-xs text-[#DFC498] hover:underline flex items-center gap-1 text-left"
+                          >
+                            <FileText className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">PDF assinado · {formatFileSize(cont.signedFile.size)}</span>
+                          </button>
+                        ) : (
+                          <label className={`text-xs flex items-center gap-1 cursor-pointer ${pdfBusyId === cont.id ? 'text-[#8FAEA2]' : 'text-[#DFC498] hover:underline'}`}>
+                            {pdfBusyId === cont.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5" />}
+                            {pdfBusyId === cont.id ? 'Enviando PDF...' : 'Anexar PDF assinado'}
+                            <input
+                              type="file"
+                              accept="application/pdf,.pdf"
+                              className="hidden"
+                              disabled={pdfBusyId === cont.id}
+                              onChange={async e => {
+                                const file = e.target.files?.[0];
+                                e.target.value = '';
+                                if (!file || !currentUser) return;
+                                try {
+                                  setPdfBusyId(cont.id);
+                                  await uploadContractPdf(cont.id, file, await currentUser.getIdToken());
+                                  toast.success('PDF do contrato anexado.');
+                                  await fetchData();
+                                } catch (err: any) {
+                                  toast.error(err.message);
+                                } finally {
+                                  setPdfBusyId(null);
+                                }
+                              }}
+                            />
+                          </label>
+                        )}
+                        {cont.signedDocumentUrl && (
+                          <a
+                            href={cont.signedDocumentUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[11px] text-[#8FAEA2] hover:underline flex items-center gap-1"
+                          >
+                            Link do documento <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
+                      </div>
 
                       <div className="flex items-center gap-1.5">
                         <Button
                           onClick={() => {
                             setEditingContract(cont);
+                            setContractPdf(null);
                             setContractForm({
                               title: cont.title,
                               clientId: cont.clientId || '',
@@ -3017,7 +3069,35 @@ export default function ClientPortalManagementPage() {
             </div>
 
             <div className="space-y-1.5">
-              <Label className="text-xs text-[#8FAEA2]">Link do Documento Assinado (Clicksign/DocuSign/Drive/PDF)</Label>
+              <Label className="text-xs text-[#8FAEA2]">PDF do contrato assinado</Label>
+              <label className="flex items-center gap-3 rounded-xl border border-dashed border-white/15 bg-black/20 px-3 py-3 cursor-pointer hover:border-[#DFC498]/60">
+                <FileText className="w-4 h-4 text-[#DFC498] shrink-0" />
+                <span className="text-xs text-white truncate flex-1">
+                  {contractPdf
+                    ? `${contractPdf.name} · ${formatFileSize(contractPdf.size)}`
+                    : editingContract?.signedFile
+                      ? `Anexado: ${editingContract.signedFile.name} (escolha outro para trocar)`
+                      : 'Escolher PDF (até 3 MB)'}
+                </span>
+                <input
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  className="hidden"
+                  onChange={e => {
+                    const file = e.target.files?.[0] || null;
+                    e.target.value = '';
+                    if (!file) return;
+                    const problem = validateContractPdf(file);
+                    if (problem) { toast.error(problem); return; }
+                    setContractPdf(file);
+                  }}
+                />
+              </label>
+              <p className="text-[11px] text-[#8FAEA2]">Fica guardado no sistema: você e o cliente baixam quando quiserem, sem depender de link.</p>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs text-[#8FAEA2]">Link do documento (opcional: Clicksign, Autentique, Drive)</Label>
               <Input
                 value={contractForm.signedDocumentUrl}
                 onChange={e => setContractForm(prev => ({ ...prev, signedDocumentUrl: e.target.value }))}

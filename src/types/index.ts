@@ -813,6 +813,8 @@ export interface ClientContract {
   status: 'active' | 'pending_signature' | 'signed' | 'review' | 'canceled';
   scope: string;
   signedDocumentUrl?: string;
+  /** PDF do contrato assinado guardado no sistema (baixar por /api/client-portal/contracts/:id/file). */
+  signedFile?: { name: string; size: number; sha256: string; uploadedAt: number; uploadedBy?: string } | null;
   paymentTerms?: string;
   createdBy: string;
   createdAt: number;

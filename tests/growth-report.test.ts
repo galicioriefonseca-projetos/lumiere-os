@@ -37,10 +37,32 @@ describe('Jornada de Crescimento', () => {
     expect(g.totals.calls).toBe(55);
     expect(g.work.posts).toBe(13);
     expect(g.work.photos).toBe(10);
-    // índice: média de ligações (+200%) e rotas (+25%)
-    expect(g.growthIndexPct).toBe(112.5);
+    // índice: média de ligações (+200%), rotas (+25%) e interações (30 → 55: +83,3%)
+    expect(g.growthIndexPct).toBe(102.8);
     const ids = g.milestones.map((m) => m.id);
     expect(ids).toEqual(expect.arrayContaining(['months_6', 'reviews_100', 'rating_48', 'rank_top3', 'calls_x2']));
+  });
+
+  it('caso real do Ruy: campos zerados não viram base e as fontes não se misturam', () => {
+    const g = buildGrowthReport({
+      now,
+      reports: [
+        rep('2026-07', { calls: 1, chatClicks: 5, directionRequests: 37, websiteClicks: 5, searchImpressions: 105, mapsImpressions: 184, rankingPosition: 20 }),
+        rep('2026-08', { calls: 1, chatClicks: 1, directionRequests: 35, websiteClicks: 5, bookings: 0, totalInteractions: 0, peopleViewedProfile: 0, searchImpressions: 120, mapsImpressions: 79 }),
+        rep('2026-11', { calls: 1, chatClicks: 4, directionRequests: 69, websiteClicks: 8, bookings: 0, totalInteractions: 82, peopleViewedProfile: 431 }, { workDone: { posts: 11, photos: 20 } }),
+        rep('2026-12', {}, { localScoreMetrics: { score: 92, competition: { position: 34 }, pillars: { reputation: 90 } } }),
+      ],
+    });
+    const by = (k: string) => g.comparisons.find((c) => c.key === k);
+    // interações = ligações + mensagens + agendamentos + rotas + site (48 → 82), igual ao Google
+    expect(by('totalInteractions')).toMatchObject({ before: 48, after: 82, beforePeriod: 'jul/26' });
+    // visualizações: julho vem das aparições (105 + 184), agosto zerado não é usado como 0
+    expect(by('peopleViewedProfile')).toMatchObject({ before: 289, after: 431 });
+    // agendamentos 0 → 0 não aparece
+    expect(by('bookings')).toBeUndefined();
+    // posição do Local Score (34º) não é comparada com a do mapa (20º)
+    expect(by('rankingPosition')).toBeUndefined();
+    expect(g.work).toMatchObject({ posts: 11, monthsWithWork: 1, workMonths: ['nov/26'] });
   });
 
   it('não inventa: sem dois meses com a métrica, não há comparação nem índice', () => {
