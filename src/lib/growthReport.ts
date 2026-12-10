@@ -60,6 +60,7 @@ export const METRIC_DEFS: MetricDef[] = [
 ];
 
 const SUMMABLE: MetricKey[] = ['calls', 'directionRequests', 'websiteClicks', 'chatClicks', 'bookings'];
+const INTERACTION_PARTS = ['calls', 'chatClicks', 'bookings', 'directionRequests', 'websiteClicks'] as const;
 
 export interface MetricComparison {
   key: MetricKey;
@@ -126,6 +127,8 @@ export interface GrowthReport {
     agencyMissionsDone: number;
     clientMissionsDone: number;
     clientMissionsPending: number;
+    monthsWithWork: number;
+    workMonths: string[];
   };
   localScorePillars: { label: string; before: number; after: number }[] | null;
   milestones: GrowthMilestone[];
@@ -205,7 +208,30 @@ function metricValue(r: ClientReport, key: MetricKey): number | null {
     case 'rating':
       return num(g.rating) ?? (ls ? num(ls.reviews?.rating) : null);
     case 'rankingPosition': {
-      const v = num(g.rankingPosition) ?? (ls?.competition ? num(ls.competition.position) : null);
+      // Só a posição lançada no relatório do Google; a do Local Score mede outra busca e não é comparável
+      const v = num(g.rankingPosition);
+      return v && v > 0 ? v : null;
+    }
+    case 'totalInteractions': {
+      // Mesma regra do Google e da aba Relatórios: soma de ligações, mensagens, agendamentos, rotas e cliques no site
+      const parts = INTERACTION_PARTS.map((k) => num((g as Record<string, unknown>)[k]));
+      if (parts.some((v) => v !== null)) return parts.reduce<number>((sum, v) => sum + (v || 0), 0);
+      const stored = num(g.totalInteractions);
+      return stored && stored > 0 ? stored : null;
+    }
+    case 'peopleViewedProfile': {
+      const stored = num(g.peopleViewedProfile);
+      if (stored && stored > 0) return stored;
+      const impressions = (num(g.searchImpressions) || 0) + (num(g.mapsImpressions) || 0);
+      if (impressions > 0) return impressions;
+      const pb = g.platformBreakdown;
+      const fromDevices = pb ? [pb.searchMobile, pb.mapsMobile, pb.searchDesktop, pb.mapsDesktop].reduce((sum, d) => sum + (num(d?.count) || 0), 0) : 0;
+      return fromDevices > 0 ? fromDevices : null;
+    }
+    case 'searchImpressions':
+    case 'mapsImpressions': {
+      // Zero aqui é campo não preenchido (um perfil com rotas e ligações não tem zero visualizações)
+      const v = num((g as Record<string, unknown>)[key]);
       return v && v > 0 ? v : null;
     }
     default:
@@ -282,6 +308,7 @@ export function buildGrowthReport(input: GrowthInput): GrowthReport {
     const last = points[points.length - 1];
     const before = first.values[def.key] as number;
     const after = last.values[def.key] as number;
+    if (before === 0 && after === 0) continue; // nada a comparar (ex.: agendamentos 0 → 0)
     const diff = after - before;
     const changePct = before !== 0 ? Number((((after - before) / Math.abs(before)) * 100).toFixed(1)) : null;
     const improved = def.lowerIsBetter ? after < before : after > before;
@@ -326,8 +353,16 @@ export function buildGrowthReport(input: GrowthInput): GrowthReport {
     agencyMissionsDone: 0,
     clientMissionsDone: 0,
     clientMissionsPending: 0,
+    /** Meses relatados que trazem o trabalho feito (publicações, fotos…). */
+    monthsWithWork: 0,
+    workMonths: [] as string[],
   };
-  for (const [, r] of months) {
+  for (const [key, r] of months) {
+    const w = r.workDone || {};
+    if ([w.posts, w.photos, w.reviewsAnswered, w.profileUpdates].some((v) => (num(v) || 0) > 0)) {
+      work.monthsWithWork += 1;
+      work.workMonths.push(monthLabel(key, r.period));
+    }
     work.posts += num(r.workDone?.posts) || 0;
     work.photos += num(r.workDone?.photos) || 0;
     work.reviewsAnswered += num(r.workDone?.reviewsAnswered) || 0;

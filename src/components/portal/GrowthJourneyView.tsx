@@ -318,6 +318,11 @@ export default function GrowthJourneyView({ report, agencyName, clientName, vari
               <h4 className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#171717]">
                 <Flag className="w-4 h-4 text-[#8A6D36]" /> Trabalho realizado na parceria
               </h4>
+              {work.monthsWithWork > 0 && work.monthsWithWork < report.reportsCount && (
+                <p className={`text-[11px] ${muted} mt-0.5`}>
+                  Publicações e fotos registradas nos relatórios de {work.workMonths.join(', ')} ({work.monthsWithWork} de {report.reportsCount} meses).
+                </p>
+              )}
               <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3">
                 {workItems.map((w) => (
                   <div key={w.label} className="flex items-baseline gap-2">

@@ -6,6 +6,7 @@ import { verifyIdToken, resolvePlatformAdmin, isAgencyOwnerEmail, isVerifiedAgen
 import { env } from "../config/env.js";
 import { withDeveloperAuth } from "../shared/gemini.js";
 import crypto from "crypto";
+import { FieldValue } from "firebase-admin/firestore";
 
 export const clientPortalRoutes = Router();
 
@@ -1956,6 +1957,7 @@ clientPortalRoutes.put("/contracts/:id", async (req, res) => {
     };
     delete updatePayload.id;
     delete updatePayload.salonId;
+    delete updatePayload.signedFile; // só muda pelo envio do PDF
 
     await contractRef.update(updatePayload);
     return res.json({ success: true });
@@ -1973,10 +1975,143 @@ clientPortalRoutes.delete("/contracts/:id", async (req, res) => {
 
     const adminDb = getAdminDb();
     await adminDb.collection(`salons/${salonId}/contracts`).doc(id).delete();
+    await deleteContractFile(adminDb, salonId, id).catch(() => undefined);
     return res.json({ success: true });
   } catch (error: any) {
     console.error("[ClientPortal delete-contract]", error);
     return res.status(500).json({ error: "Erro ao excluir contrato." });
+  }
+});
+
+// ----------------------------------------------------
+// 8b. PDF DO CONTRATO ASSINADO
+// Guardado no próprio Firestore (em partes de ~700 KB), sem depender de link externo.
+// ----------------------------------------------------
+const CONTRACT_PDF_MAX_BYTES = 3 * 1024 * 1024; // limite do corpo da requisição na Vercel (~4,5 MB em base64)
+const CONTRACT_PDF_CHUNK_CHARS = 700_000;
+
+function contractFileRefs(adminDb: any, salonId: string, contractId: string) {
+  const fileRef = adminDb.collection(`salons/${salonId}/contractFiles`).doc(contractId);
+  return { fileRef, chunksRef: fileRef.collection("chunks") };
+}
+
+async function deleteContractFile(adminDb: any, salonId: string, contractId: string) {
+  const { fileRef, chunksRef } = contractFileRefs(adminDb, salonId, contractId);
+  const chunks = await chunksRef.get();
+  const batch = adminDb.batch();
+  chunks.docs.forEach((d: any) => batch.delete(d.ref));
+  batch.delete(fileRef);
+  await batch.commit();
+}
+
+clientPortalRoutes.post("/contracts/:id/file", async (req, res) => {
+  try {
+    const { salonId, user } = await getAuthenticatedUserAndSalon(req);
+    if (!salonId) return res.status(403).json({ error: "Agência não identificada." });
+    const { id } = req.params;
+    const fileName = String(req.body?.fileName || "contrato.pdf").replace(/[^\p{L}\p{N} ._()-]/gu, "").slice(0, 120) || "contrato.pdf";
+    const dataBase64 = String(req.body?.dataBase64 || "").replace(/^data:application\/pdf;base64,/, "");
+    if (!dataBase64) return res.status(400).json({ error: "Envie o arquivo PDF." });
+
+    const buffer = Buffer.from(dataBase64, "base64");
+    if (buffer.length > CONTRACT_PDF_MAX_BYTES) {
+      return res.status(413).json({ error: "O PDF passa de 3 MB. Comprima o arquivo e tente de novo." });
+    }
+    if (buffer.subarray(0, 5).toString("latin1") !== "%PDF-") {
+      return res.status(400).json({ error: "O arquivo enviado não é um PDF." });
+    }
+
+    const adminDb = getAdminDb();
+    const contractRef = adminDb.collection(`salons/${salonId}/contracts`).doc(id);
+    const contractSnap = await contractRef.get();
+    if (!contractSnap.exists) return res.status(404).json({ error: "Contrato não encontrado." });
+
+    await deleteContractFile(adminDb, salonId, id);
+    const { fileRef, chunksRef } = contractFileRefs(adminDb, salonId, id);
+    const b64 = buffer.toString("base64");
+    const parts: string[] = [];
+    for (let i = 0; i < b64.length; i += CONTRACT_PDF_CHUNK_CHARS) parts.push(b64.slice(i, i + CONTRACT_PDF_CHUNK_CHARS));
+    const sha256 = crypto.createHash("sha256").update(buffer).digest("hex");
+    const meta = { name: fileName.toLowerCase().endsWith(".pdf") ? fileName : `${fileName}.pdf`, size: buffer.length, sha256, uploadedAt: Date.now(), uploadedBy: user.uid };
+
+    // Partes primeiro; o registro principal por último (se algo falhar, o contrato não aponta para arquivo quebrado)
+    for (let i = 0; i < parts.length; i += 1) {
+      await chunksRef.doc(String(i).padStart(3, "0")).set({ index: i, data: parts[i] });
+    }
+    await fileRef.set({ ...meta, chunks: parts.length, contractId: id });
+    await contractRef.update({ signedFile: meta, updatedAt: Date.now() });
+    return res.json({ success: true, signedFile: meta });
+  } catch (error: any) {
+    console.error("[ClientPortal upload-contract-file]", error);
+    return res.status(500).json({ error: "Erro ao salvar o PDF do contrato." });
+  }
+});
+
+clientPortalRoutes.delete("/contracts/:id/file", async (req, res) => {
+  try {
+    const { salonId } = await getAuthenticatedUserAndSalon(req);
+    if (!salonId) return res.status(403).json({ error: "Agência não identificada." });
+    const adminDb = getAdminDb();
+    await deleteContractFile(adminDb, salonId, req.params.id);
+    const contractRef = adminDb.collection(`salons/${salonId}/contracts`).doc(req.params.id);
+    if ((await contractRef.get()).exists) {
+      await contractRef.update({ signedFile: FieldValue.delete(), updatedAt: Date.now() });
+    }
+    return res.json({ success: true });
+  } catch (error: any) {
+    console.error("[ClientPortal delete-contract-file]", error);
+    return res.status(500).json({ error: "Erro ao remover o PDF." });
+  }
+});
+
+/** Baixa o PDF: a agência dona do contrato ou o cliente a quem o contrato pertence. */
+clientPortalRoutes.get("/contracts/:id/file", async (req, res) => {
+  try {
+    const { salonId, user, userData, isAgency } = await getAuthenticatedUserAndSalon(req, false);
+    const adminDb = getAdminDb();
+    const { id } = req.params;
+    const email = String(user.email || "").toLowerCase().trim();
+
+    // Cliente que entrou pelo convite pode estar ligado só pelo e-mail
+    const byEmailSnap = email ? await adminDb.collection("portal_clients_by_email").doc(email).get() : null;
+    const byEmail = byEmailSnap?.exists ? byEmailSnap.data() || {} : {};
+    const candidates = [salonId, userData?.agencySalonId, byEmail.salonId].filter((v, i, a): v is string => Boolean(v) && a.indexOf(v) === i);
+    let ownerSalonId = "";
+    let contract: any = null;
+    for (const sid of candidates) {
+      const snap = await adminDb.collection(`salons/${sid}/contracts`).doc(id).get();
+      if (snap.exists) {
+        ownerSalonId = sid;
+        contract = snap.data();
+        break;
+      }
+    }
+    if (!contract) return res.status(404).json({ error: "Contrato não encontrado." });
+
+    const isAgencyOfContract = Boolean(isAgency) && ownerSalonId === salonId && userData?.role !== "client";
+    const isContractClient =
+      (contract.clientId && (contract.clientId === userData?.clientId || contract.clientId === userData?.agencyClientId)) ||
+      (contract.clientEmail && String(contract.clientEmail).toLowerCase().trim() === email) ||
+      (contract.clientId && byEmail.clientId === contract.clientId && byEmail.salonId === ownerSalonId);
+    if (!isAgencyOfContract && !isContractClient) {
+      return res.status(403).json({ error: "Você não tem acesso a este contrato." });
+    }
+
+    const { fileRef, chunksRef } = contractFileRefs(adminDb, ownerSalonId, id);
+    const fileSnap = await fileRef.get();
+    if (!fileSnap.exists) return res.status(404).json({ error: "Este contrato ainda não tem PDF anexado." });
+    const meta = fileSnap.data() || {};
+    const chunks = await chunksRef.orderBy("index").get();
+    const buffer = Buffer.from(chunks.docs.map((d: any) => d.data().data).join(""), "base64");
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Length", String(buffer.length));
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(meta.name || "contrato.pdf")}`);
+    return res.end(buffer);
+  } catch (error: any) {
+    console.error("[ClientPortal download-contract-file]", error);
+    return res.status(500).json({ error: "Erro ao abrir o PDF." });
   }
 });
 
