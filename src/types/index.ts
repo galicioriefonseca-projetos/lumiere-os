@@ -806,7 +806,10 @@ export interface ClientContract {
   contractType: 'retainer_monthly' | 'project' | 'setup_onboarding' | 'consulting' | 'nda' | string;
   monthlyValue: number;
   startDate: string;
+  /** YYYY-MM-DD, ou texto como "Indeterminado (Recorrente)" quando não há prazo. */
   endDate?: string;
+  /** Duração escolhida no cadastro (3, 6, 12…). null = sem prazo ou data escolhida à mão. */
+  durationMonths?: number | null;
   status: 'active' | 'pending_signature' | 'signed' | 'review' | 'canceled';
   scope: string;
   signedDocumentUrl?: string;

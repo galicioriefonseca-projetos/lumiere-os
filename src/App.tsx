@@ -53,6 +53,7 @@ const AppointmentConfirmPage = React.lazy(() => import('./pages/booking/Appointm
 const ClientPortalInvitePage = React.lazy(() => import('./pages/portal/ClientPortalInvitePage'));
 const ClientPortalPage = React.lazy(() => import('./pages/portal/ClientPortalPage'));
 const ClientPortalLoginPage = React.lazy(() => import('./pages/portal/ClientPortalLoginPage'));
+const ClientGrowthReportPage = React.lazy(() => import('./pages/portal/ClientGrowthReportPage'));
 const ClientPortalManagementPage = React.lazy(() => import('./pages/dashboard/ClientPortalManagementPage'));
 
 const PageLoader = () => (
@@ -118,6 +119,7 @@ function App() {
             <Route path="/portal/cadastro" element={<ClientPortalInvitePage />} />
             <Route path="/portal/entrar" element={<ClientPortalLoginPage />} />
             <Route path="/portal" element={<ProtectedRoute><ClientPortalPage /></ProtectedRoute>} />
+            <Route path="/portal/evolucao" element={<ProtectedRoute><ClientGrowthReportPage /></ProtectedRoute>} />
             <Route path="/area-do-cliente" element={<ProtectedRoute><ClientPortalPage /></ProtectedRoute>} />
             <Route path="/ativar-conta" element={<ActivationPage />} />
             <Route path="/aguardando-pagamento" element={<ProtectedRoute><WaitingPaymentPage /></ProtectedRoute>} />

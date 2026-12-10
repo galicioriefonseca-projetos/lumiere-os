@@ -1,0 +1,497 @@
+/**
+ * Jornada de Crescimento do cliente da agência.
+ *
+ * Função pura: recebe o que o portal já carrega (relatórios publicados, contratos,
+ * entregas, aprovações e missões) e monta o resumo de evolução. Nada é estimado:
+ * métrica sem dado não entra, e cada número vem de um relatório lançado pela agência.
+ */
+import type {
+  ClientApproval,
+  ClientContract,
+  ClientDeliverable,
+  ClientMission,
+  ClientReport,
+} from '@/types';
+
+const DAY = 86_400_000;
+export const RENEWAL_WINDOW_DAYS = 60;
+
+export type MetricKey =
+  | 'calls'
+  | 'directionRequests'
+  | 'websiteClicks'
+  | 'chatClicks'
+  | 'bookings'
+  | 'totalInteractions'
+  | 'peopleViewedProfile'
+  | 'searchImpressions'
+  | 'mapsImpressions'
+  | 'reviewsCount'
+  | 'rating'
+  | 'rankingPosition'
+  | 'localScore';
+
+interface MetricDef {
+  key: MetricKey;
+  label: string;
+  /** "monthly": valor do período (ligações no mês). "level": posição atual (nota, total de avaliações). */
+  kind: 'monthly' | 'level';
+  /** Menor é melhor (posição no mapa). */
+  lowerIsBetter?: boolean;
+  decimals?: number;
+  /** Entra no índice de crescimento (só métricas de resultado mensal). */
+  inIndex?: boolean;
+}
+
+export const METRIC_DEFS: MetricDef[] = [
+  { key: 'calls', label: 'Ligações pelo Google', kind: 'monthly', inIndex: true },
+  { key: 'directionRequests', label: 'Pedidos de rota', kind: 'monthly', inIndex: true },
+  { key: 'websiteClicks', label: 'Cliques no site', kind: 'monthly', inIndex: true },
+  { key: 'chatClicks', label: 'Mensagens pelo perfil', kind: 'monthly', inIndex: true },
+  { key: 'bookings', label: 'Agendamentos pelo perfil', kind: 'monthly', inIndex: true },
+  { key: 'totalInteractions', label: 'Interações no perfil', kind: 'monthly', inIndex: true },
+  { key: 'peopleViewedProfile', label: 'Pessoas que viram o perfil', kind: 'monthly', inIndex: true },
+  { key: 'searchImpressions', label: 'Aparições na Pesquisa', kind: 'monthly' },
+  { key: 'mapsImpressions', label: 'Aparições no Maps', kind: 'monthly' },
+  { key: 'reviewsCount', label: 'Avaliações no Google', kind: 'level' },
+  { key: 'rating', label: 'Nota média', kind: 'level', decimals: 1 },
+  { key: 'rankingPosition', label: 'Posição no mapa', kind: 'level', lowerIsBetter: true },
+  { key: 'localScore', label: 'Local Score', kind: 'level' },
+];
+
+const SUMMABLE: MetricKey[] = ['calls', 'directionRequests', 'websiteClicks', 'chatClicks', 'bookings'];
+
+export interface MetricComparison {
+  key: MetricKey;
+  label: string;
+  before: number;
+  after: number;
+  beforePeriod: string;
+  afterPeriod: string;
+  /** Variação percentual (null quando o "antes" é zero). */
+  changePct: number | null;
+  /** Diferença absoluta. */
+  diff: number;
+  improved: boolean;
+  lowerIsBetter: boolean;
+  decimals: number;
+}
+
+export interface GrowthMilestone {
+  id: string;
+  title: string;
+  detail: string;
+}
+
+export interface GrowthSuggestion {
+  id: string;
+  title: string;
+  detail: string;
+}
+
+export interface MonthlyPoint {
+  key: string;
+  label: string;
+  values: Partial<Record<MetricKey, number>>;
+}
+
+export interface GrowthReport {
+  partnership: {
+    startDate: string | null;
+    endDate: string | null;
+    monthsElapsed: number;
+    monthsTotal: number | null;
+    progressPct: number | null;
+    daysToEnd: number | null;
+    status: 'no_contract' | 'open_ended' | 'active' | 'renewal_window' | 'ended';
+    contractTitle: string | null;
+    monthlyValue: number | null;
+  };
+  reportsCount: number;
+  firstPeriod: string | null;
+  lastPeriod: string | null;
+  comparisons: MetricComparison[];
+  /** Soma dos resultados de todos os meses relatados. */
+  totals: Partial<Record<MetricKey, number>>;
+  /** Média das variações das métricas de resultado mensal (null se não houver base). */
+  growthIndexPct: number | null;
+  growthIndexMetrics: string[];
+  work: {
+    posts: number;
+    photos: number;
+    reviewsAnswered: number;
+    profileUpdates: number;
+    deliverablesDone: number;
+    approvalsApproved: number;
+    agencyMissionsDone: number;
+    clientMissionsDone: number;
+    clientMissionsPending: number;
+  };
+  localScorePillars: { label: string; before: number; after: number }[] | null;
+  milestones: GrowthMilestone[];
+  suggestions: GrowthSuggestion[];
+  series: MonthlyPoint[];
+  hasData: boolean;
+}
+
+const MONTHS_PT = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+
+function num(v: unknown): number | null {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Converte "YYYY-MM-DD" em data local; textos como "Indeterminado" viram null. */
+export function parseYmd(value: unknown): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || '').trim());
+  if (!m) return null;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+export function toYmd(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/** Soma meses a uma data YYYY-MM-DD (usado para "contrato de 12 meses"). */
+export function addMonthsYmd(ymd: string, months: number): string | null {
+  const d = parseYmd(ymd);
+  if (!d) return null;
+  const target = new Date(d.getFullYear(), d.getMonth() + months, d.getDate());
+  // Dia 31 em mês curto: termina no último dia do mês certo
+  if (target.getDate() !== d.getDate()) {
+    target.setDate(0);
+    return toYmd(target);
+  }
+  target.setDate(target.getDate() - 1);
+  return toYmd(target);
+}
+
+function monthsBetween(a: Date, b: Date): number {
+  let months = (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth());
+  if (b.getDate() < a.getDate()) months -= 1;
+  return Math.max(0, months);
+}
+
+/** Chave do mês do relatório (YYYY-MM) para ordenar e não contar o mesmo mês duas vezes. */
+function reportMonthKey(r: ClientReport): string {
+  if (r.periodKey && /^\d{4}-\d{2}/.test(r.periodKey)) return r.periodKey.slice(0, 7);
+  if (r.year && r.month) return `${r.year}-${String(r.month).padStart(2, '0')}`;
+  const start = parseYmd(r.startDate) || parseYmd(r.endDate);
+  if (start) return toYmd(start).slice(0, 7);
+  const t = r.publishedAt || r.createdAt;
+  if (t) {
+    const d = new Date(t);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }
+  return '0000-00';
+}
+
+function monthLabel(key: string, fallback?: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(key);
+  if (!m) return fallback || key;
+  return `${MONTHS_PT[Number(m[2]) - 1]}/${m[1].slice(2)}`;
+}
+
+function metricValue(r: ClientReport, key: MetricKey): number | null {
+  const g = r.gmbMetrics || {};
+  const ls = r.localScoreMetrics || null;
+  switch (key) {
+    case 'localScore':
+      return ls ? num(ls.score) : null;
+    case 'reviewsCount':
+      return num(g.reviewsCount) ?? (ls ? num(ls.reviews?.count) : null);
+    case 'rating':
+      return num(g.rating) ?? (ls ? num(ls.reviews?.rating) : null);
+    case 'rankingPosition': {
+      const v = num(g.rankingPosition) ?? (ls?.competition ? num(ls.competition.position) : null);
+      return v && v > 0 ? v : null;
+    }
+    default:
+      return num((g as Record<string, unknown>)[key]);
+  }
+}
+
+function pickContract(contracts: ClientContract[]): ClientContract | null {
+  const valid = (contracts || []).filter((c) => c && c.status !== 'canceled');
+  if (!valid.length) return null;
+  const rank = (c: ClientContract) => (c.status === 'active' || c.status === 'signed' ? 1 : 0);
+  return [...valid].sort((a, b) => {
+    const r = rank(b) - rank(a);
+    if (r !== 0) return r;
+    return String(b.startDate || '').localeCompare(String(a.startDate || ''));
+  })[0];
+}
+
+function contractEnd(c: ClientContract): Date | null {
+  const end = parseYmd(c.endDate);
+  if (end) return end;
+  const months = num(c.durationMonths);
+  if (months && c.startDate) {
+    const ymd = addMonthsYmd(c.startDate, months);
+    return ymd ? parseYmd(ymd) : null;
+  }
+  return null;
+}
+
+export interface GrowthInput {
+  reports: ClientReport[];
+  contracts?: ClientContract[];
+  deliverables?: ClientDeliverable[];
+  approvals?: ClientApproval[];
+  missions?: ClientMission[];
+  now?: Date;
+}
+
+export function buildGrowthReport(input: GrowthInput): GrowthReport {
+  const now = input.now || new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+  // 1) Um relatório por mês (o mais recente daquele mês), do mais antigo ao mais novo
+  const byMonth = new Map<string, ClientReport>();
+  for (const r of input.reports || []) {
+    if (!r || (r.status && r.status !== 'published')) continue;
+    const key = reportMonthKey(r);
+    const prev = byMonth.get(key);
+    if (!prev || (r.updatedAt || r.createdAt || 0) >= (prev.updatedAt || prev.createdAt || 0)) {
+      // Mantém os dados do mês somando o que faltar no outro relatório (ex.: um GMN e um Local Score)
+      byMonth.set(key, prev ? mergeReports(prev, r) : r);
+    } else {
+      byMonth.set(key, mergeReports(r, prev));
+    }
+  }
+  const months = [...byMonth.entries()].sort(([a], [b]) => a.localeCompare(b));
+
+  // 2) Série mensal
+  const series: MonthlyPoint[] = months.map(([key, r]) => {
+    const values: Partial<Record<MetricKey, number>> = {};
+    for (const def of METRIC_DEFS) {
+      const v = metricValue(r, def.key);
+      if (v !== null) values[def.key] = v;
+    }
+    return { key, label: monthLabel(key, r.period), values };
+  });
+
+  // 3) Antes x agora: para cada métrica, o primeiro e o último mês que têm o dado
+  const comparisons: MetricComparison[] = [];
+  for (const def of METRIC_DEFS) {
+    const points = series.filter((p) => p.values[def.key] !== undefined);
+    if (points.length < 2) continue;
+    const first = points[0];
+    const last = points[points.length - 1];
+    const before = first.values[def.key] as number;
+    const after = last.values[def.key] as number;
+    const diff = after - before;
+    const changePct = before !== 0 ? Number((((after - before) / Math.abs(before)) * 100).toFixed(1)) : null;
+    const improved = def.lowerIsBetter ? after < before : after > before;
+    comparisons.push({
+      key: def.key,
+      label: def.label,
+      before,
+      after,
+      beforePeriod: first.label,
+      afterPeriod: last.label,
+      changePct,
+      diff,
+      improved,
+      lowerIsBetter: Boolean(def.lowerIsBetter),
+      decimals: def.decimals || 0,
+    });
+  }
+
+  // 4) Índice de crescimento: média das variações das métricas de resultado mensal com base > 0
+  const indexParts = comparisons.filter(
+    (c) => METRIC_DEFS.find((d) => d.key === c.key)?.inIndex && c.before > 0 && c.changePct !== null
+  );
+  const growthIndexPct = indexParts.length
+    ? Number((indexParts.reduce((s, c) => s + (c.changePct as number), 0) / indexParts.length).toFixed(1))
+    : null;
+
+  // 5) Totais acumulados (soma dos meses relatados)
+  const totals: Partial<Record<MetricKey, number>> = {};
+  for (const key of SUMMABLE) {
+    const vals = series.map((p) => p.values[key]).filter((v): v is number => typeof v === 'number');
+    if (vals.length) totals[key] = vals.reduce((s, v) => s + v, 0);
+  }
+
+  // 6) Trabalho entregue
+  const work = {
+    posts: 0,
+    photos: 0,
+    reviewsAnswered: 0,
+    profileUpdates: 0,
+    deliverablesDone: (input.deliverables || []).filter((d) => d.status === 'completed').length,
+    approvalsApproved: (input.approvals || []).filter((a) => a.status === 'approved').length,
+    agencyMissionsDone: 0,
+    clientMissionsDone: 0,
+    clientMissionsPending: 0,
+  };
+  for (const [, r] of months) {
+    work.posts += num(r.workDone?.posts) || 0;
+    work.photos += num(r.workDone?.photos) || 0;
+    work.reviewsAnswered += num(r.workDone?.reviewsAnswered) || 0;
+    work.profileUpdates += num(r.workDone?.profileUpdates) || 0;
+  }
+  for (const m of input.missions || []) {
+    const isClient = m.owner === 'client' || m.owner === 'both';
+    if (m.status === 'done') {
+      if (m.owner === 'agency' || (m.owner === 'both' && m.doneBy === 'agency')) work.agencyMissionsDone += 1;
+      else work.clientMissionsDone += 1;
+    } else if (isClient) {
+      work.clientMissionsPending += 1;
+    }
+  }
+
+  // 7) Pilares do Local Score (primeiro x último relatório com Local Score)
+  const lsMonths = months.filter(([, r]) => r.localScoreMetrics?.pillars);
+  let localScorePillars: GrowthReport['localScorePillars'] = null;
+  if (lsMonths.length >= 1) {
+    const firstP = lsMonths[0][1].localScoreMetrics!.pillars;
+    const lastP = lsMonths[lsMonths.length - 1][1].localScoreMetrics!.pillars;
+    const labels: Record<string, string> = {
+      reputation: 'Reputação',
+      optimization: 'Otimização',
+      media: 'Fotos e vídeos',
+      registry: 'Cadastros',
+    };
+    localScorePillars = (Object.keys(labels) as Array<keyof typeof firstP>)
+      .filter((k) => num(lastP?.[k]) !== null)
+      .map((k) => ({ label: labels[k], before: num(firstP?.[k]) ?? 0, after: num(lastP?.[k]) ?? 0 }));
+  }
+
+  // 8) Parceria e contrato
+  const contract = pickContract(input.contracts || []);
+  const contractStart = contract ? parseYmd(contract.startDate) : null;
+  const firstReportMonth = months.length ? parseYmd(`${months[0][0]}-01`) : null;
+  const start =
+    contractStart && firstReportMonth
+      ? (contractStart < firstReportMonth ? contractStart : firstReportMonth)
+      : contractStart || firstReportMonth;
+  const end = contract ? contractEnd(contract) : null;
+  const monthsElapsed = start ? monthsBetween(start, today) : 0;
+  const monthsTotal = contractStart && end ? Math.max(1, monthsBetween(contractStart, new Date(end.getTime() + DAY))) : null;
+  const daysToEnd = end ? Math.round((end.getTime() - today.getTime()) / DAY) : null;
+  let status: GrowthReport['partnership']['status'] = 'no_contract';
+  if (contract) {
+    if (!end) status = 'open_ended';
+    else if (daysToEnd !== null && daysToEnd < 0) status = 'ended';
+    else if (daysToEnd !== null && daysToEnd <= RENEWAL_WINDOW_DAYS) status = 'renewal_window';
+    else status = 'active';
+  }
+  const progressPct =
+    contractStart && end
+      ? Math.max(0, Math.min(100, Math.round(((today.getTime() - contractStart.getTime()) / (end.getTime() - contractStart.getTime() || 1)) * 100)))
+      : null;
+
+  // 9) Marcos conquistados (só com dado real)
+  const milestones: GrowthMilestone[] = [];
+  const cmp = (k: MetricKey) => comparisons.find((c) => c.key === k);
+  for (const m of [24, 12, 6, 3]) {
+    if (monthsElapsed >= m) {
+      milestones.push({
+        id: `months_${m}`,
+        title: m >= 12 ? `${m / 12} ${m === 12 ? 'ano' : 'anos'} de parceria` : `${m} meses de parceria`,
+        detail: `Trabalhando juntos desde ${start ? start.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }) : ''}.`,
+      });
+      break;
+    }
+  }
+  const reviews = cmp('reviewsCount');
+  if (reviews) {
+    const crossed = [1000, 500, 300, 200, 100, 50].find((t) => reviews.before < t && reviews.after >= t);
+    if (crossed) {
+      milestones.push({ id: `reviews_${crossed}`, title: `${crossed} avaliações no Google`, detail: `Eram ${reviews.before} em ${reviews.beforePeriod}; agora são ${reviews.after}.` });
+    } else if (reviews.diff > 0) {
+      milestones.push({ id: 'reviews_growth', title: `+${reviews.diff} avaliações`, detail: `De ${reviews.before} para ${reviews.after} desde ${reviews.beforePeriod}.` });
+    }
+  }
+  const rating = cmp('rating');
+  if (rating && rating.after >= 4.8 && rating.before < 4.8) {
+    milestones.push({ id: 'rating_48', title: `Nota ${formatMetric(rating.after, 1)} no Google`, detail: `Subiu de ${formatMetric(rating.before, 1)} para ${formatMetric(rating.after, 1)}.` });
+  }
+  const rank = cmp('rankingPosition');
+  if (rank && rank.after <= 3 && rank.before > 3) {
+    milestones.push({ id: 'rank_top3', title: `Top ${rank.after} no mapa`, detail: `Saiu da posição ${rank.before} para a ${rank.after}.` });
+  }
+  const ls = cmp('localScore');
+  if (ls && ls.diff >= 10) {
+    milestones.push({ id: 'localscore_up', title: `Local Score +${Math.round(ls.diff)} pontos`, detail: `De ${Math.round(ls.before)} para ${Math.round(ls.after)}.` });
+  }
+  const calls = cmp('calls');
+  if (calls && calls.before > 0 && calls.after >= calls.before * 2) {
+    milestones.push({ id: 'calls_x2', title: 'Ligações dobraram', detail: `De ${calls.before} para ${calls.after} por mês.` });
+  }
+  const clientMissions = (input.missions || []).filter((m) => m.owner === 'client' || m.owner === 'both');
+  if (clientMissions.length >= 3 && clientMissions.every((m) => m.status === 'done')) {
+    milestones.push({ id: 'missions_all', title: 'Todas as missões concluídas', detail: 'Você fez a sua parte em todas as tarefas combinadas.' });
+  }
+
+  // 10) Próximo capítulo: o que trabalhar a seguir, a partir dos próprios dados
+  const suggestions: GrowthSuggestion[] = [];
+  if (localScorePillars?.length) {
+    const weakest = [...localScorePillars].sort((a, b) => a.after - b.after)[0];
+    if (weakest && weakest.after < 80) {
+      suggestions.push({ id: 'pillar', title: `Fortalecer ${weakest.label.toLowerCase()}`, detail: `É o pilar mais baixo do Local Score hoje (${Math.round(weakest.after)}/100).` });
+    }
+  }
+  const dropped = comparisons
+    .filter((c) => METRIC_DEFS.find((d) => d.key === c.key)?.kind === 'monthly' && !c.improved && c.changePct !== null && c.changePct <= -10)
+    .sort((a, b) => (a.changePct as number) - (b.changePct as number))[0];
+  if (dropped) {
+    suggestions.push({ id: `recover_${dropped.key}`, title: `Recuperar ${dropped.label.toLowerCase()}`, detail: `Caiu ${formatMetric(Math.abs(dropped.changePct as number), 0)}% entre ${dropped.beforePeriod} e ${dropped.afterPeriod}.` });
+  }
+  if (work.clientMissionsPending > 0) {
+    suggestions.push({ id: 'missions', title: `Concluir ${work.clientMissionsPending} ${work.clientMissionsPending === 1 ? 'missão' : 'missões'} da sua parte`, detail: 'Cada missão feita acelera o resultado do trabalho da agência.' });
+  }
+  if (rank && rank.after > 3) {
+    suggestions.push({ id: 'rank', title: 'Chegar ao top 3 do mapa', detail: `Hoje a posição é ${rank.after}. O top 3 concentra a maior parte dos cliques.` });
+  }
+
+  return {
+    partnership: {
+      startDate: start ? toYmd(start) : null,
+      endDate: end ? toYmd(end) : null,
+      monthsElapsed,
+      monthsTotal,
+      progressPct,
+      daysToEnd,
+      status,
+      contractTitle: contract?.title || null,
+      monthlyValue: contract ? num(contract.monthlyValue) : null,
+    },
+    reportsCount: months.length,
+    firstPeriod: series[0]?.label || null,
+    lastPeriod: series[series.length - 1]?.label || null,
+    comparisons,
+    totals,
+    growthIndexPct,
+    growthIndexMetrics: indexParts.map((c) => c.label),
+    work,
+    localScorePillars,
+    milestones,
+    suggestions: suggestions.slice(0, 3),
+    series,
+    hasData: months.length > 0,
+  };
+}
+
+/** Junta dois relatórios do mesmo mês: o mais novo manda, o outro completa o que faltar. */
+function mergeReports(older: ClientReport, newer: ClientReport): ClientReport {
+  return {
+    ...older,
+    ...newer,
+    gmbMetrics: { ...(older.gmbMetrics || {}), ...(newer.gmbMetrics || {}) },
+    localScoreMetrics: newer.localScoreMetrics || older.localScoreMetrics || null,
+    workDone: {
+      posts: (num(older.workDone?.posts) || 0) + (num(newer.workDone?.posts) || 0),
+      photos: (num(older.workDone?.photos) || 0) + (num(newer.workDone?.photos) || 0),
+      reviewsAnswered: (num(older.workDone?.reviewsAnswered) || 0) + (num(newer.workDone?.reviewsAnswered) || 0),
+      profileUpdates: (num(older.workDone?.profileUpdates) || 0) + (num(newer.workDone?.profileUpdates) || 0),
+    },
+  };
+}
+
+export function formatMetric(value: number, decimals = 0): string {
+  return value.toLocaleString('pt-BR', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+}

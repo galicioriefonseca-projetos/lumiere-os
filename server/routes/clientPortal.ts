@@ -1898,7 +1898,8 @@ clientPortalRoutes.post("/contracts", async (req, res) => {
       status,
       scope,
       signedDocumentUrl,
-      paymentTerms
+      paymentTerms,
+      durationMonths
     } = req.body || {};
 
     if (!title) {
@@ -1921,6 +1922,7 @@ clientPortalRoutes.post("/contracts", async (req, res) => {
       startDate: startDate || new Date().toISOString().slice(0, 10),
       endDate: endDate || "Indeterminado (Recorrente)",
       status: status || "active",
+      durationMonths: Number.isFinite(Number(durationMonths)) && Number(durationMonths) > 0 ? Math.min(120, Math.round(Number(durationMonths))) : null,
       scope: scope || "",
       signedDocumentUrl: signedDocumentUrl || "",
       paymentTerms: paymentTerms || "Mensal via Pix / Boleto",
