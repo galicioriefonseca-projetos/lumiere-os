@@ -211,7 +211,7 @@ clientPortalRoutes.get("/resolve-invite", publicLimiter, async (req, res) => {
       return res.status(410).json({ error: "Este convite foi cancelado pela agência." });
     }
 
-    if (inviteData.expiresAt && Date.now() > inviteData.expiresAt) {
+    if (inviteData.status !== "accepted" && inviteExpired(inviteData.expiresAt)) {
       return res.status(410).json({ error: "Este convite expirou. Solicite um novo link à agência." });
     }
 
@@ -936,104 +936,18 @@ clientPortalRoutes.get("/client-view", publicLimiter, async (req, res) => {
     const adminDb = getAdminDb();
     const guestToken = String(req.query.token || "").trim();
 
-    // ACESSO DIRETO POR LINK (sem senha). Só mostra dados do cliente ligado ao convite.
-    if (guestToken) {
-      const inviteSnap = await adminDb.collection("invites").doc(guestToken).get();
-      if (!inviteSnap.exists) {
-        return res.status(404).json({ error: "Link de acesso não encontrado." });
-      }
-      const inviteData = inviteSnap.data() || {};
-
-      if (inviteData.inviteType !== "client" && inviteData.role !== "client") {
-        return res.status(403).json({ error: "Este link não dá acesso à Área do Cliente." });
-      }
-      if (inviteData.status === "canceled") {
-        return res.status(410).json({ error: "Este link foi cancelado pela agência. Solicite um novo." });
-      }
-      // Convite nunca aceito e vencido não abre mais o portal
-      if (inviteData.status !== "accepted" && inviteExpired(inviteData.expiresAt)) {
-        return res.status(410).json({ error: "Este link expirou. Solicite um novo à agência." });
-      }
-
-      const finalSalonId = String(inviteData.salonId || "");
-      if (!finalSalonId) {
-        return res.status(404).json({ error: "Agência do link não encontrada." });
-      }
-
-      // Cliente do link: pelo clientId do convite ou pelo e-mail exato cadastrado no convite
-      let finalClientId: string = inviteData.clientId ? String(inviteData.clientId) : "";
-      const inviteEmail = String(inviteData.clientEmail || "").toLowerCase().trim();
-      if (!finalClientId && inviteEmail) {
-        const byEmail = await adminDb.collection(`salons/${finalSalonId}/clients`).where("email", "==", inviteEmail).limit(1).get();
-        if (!byEmail.empty) finalClientId = byEmail.docs[0].id;
-      }
-      if (!finalClientId) {
-        return res.status(409).json({ error: "Este link ainda não está ligado a um cliente. Peça um novo link à agência." });
-      }
-
-      const salonSnap = await adminDb.collection("salons").doc(finalSalonId).get();
-      const salonData = salonSnap.exists ? salonSnap.data() || {} : {};
-      const clientSnap = await adminDb.collection(`salons/${finalSalonId}/clients`).doc(finalClientId).get();
-      const clientInfo: any = clientSnap.exists ? clientSnap.data() : null;
-      const clientEmail = String(clientInfo?.email || inviteEmail || "").toLowerCase().trim();
-
-      // Consultas filtradas no banco (antes lia tudo da agência e filtrava depois)
-      const listByClient = async (collectionName: string) => {
-        const snap = await adminDb.collection(`salons/${finalSalonId}/${collectionName}`).where("clientId", "==", finalClientId).get();
-        return snap.docs.map((d) => ({ id: d.id, ...d.data() } as any));
-      };
-
-      const reportsById = new Map<string, any>();
-      for (const r of await listByClient("reports")) reportsById.set(r.id, r);
-      if (clientEmail) {
-        const byEmailReports = await adminDb.collection(`salons/${finalSalonId}/reports`).where("clientEmail", "==", clientEmail).get();
-        byEmailReports.docs.forEach((d) => {
-          const data = d.data() || {};
-          if (!data.clientId || String(data.clientId) === finalClientId) reportsById.set(d.id, { id: d.id, ...data });
+    // O portal agora exige login. O link antigo (?token=) serve só para criar o acesso:
+    // sem sessão, devolvemos o caminho do convite em vez dos dados do cliente.
+    const hasSession = String(req.headers.authorization || "").startsWith("Bearer ");
+    if (!hasSession) {
+      if (guestToken) {
+        return res.status(401).json({
+          error: "Para ver sua Área do Cliente, crie seu acesso ou entre com seu e-mail.",
+          requiresLogin: true,
+          inviteUrl: `/portal/convite?token=${encodeURIComponent(guestToken)}`,
         });
       }
-      const reports = Array.from(reportsById.values()).filter((r) => r.status === "published");
-      reports.sort((a, b) => {
-        const timeA = a.startDate ? new Date(a.startDate).getTime() : (a.year && a.month ? new Date(a.year, a.month - 1, 1).getTime() : (a.createdAt || 0));
-        const timeB = b.startDate ? new Date(b.startDate).getTime() : (b.year && b.month ? new Date(b.year, b.month - 1, 1).getTime() : (b.createdAt || 0));
-        return timeB - timeA;
-      });
-
-      const [contracts, approvals, tickets, deliverables, missions] = await Promise.all([
-        listByClient("contracts"),
-        listByClient("approvals"),
-        listByClient("tickets"),
-        listByClient("deliverables"),
-        listByClient("clientMissions"),
-      ]);
-      missions.sort((a: any, b: any) => (a.order ?? 0) - (b.order ?? 0));
-
-      return res.json({
-        agency: {
-          id: finalSalonId,
-          name: salonData.name || "Agência de Marketing",
-          ownerName: salonData.ownerName || "",
-          phone: salonData.phone || "",
-          email: salonData.ownerEmail || salonData.email || "",
-          city: salonData.city || "",
-          state: salonData.state || ""
-        },
-        client: {
-          id: finalClientId,
-          name: clientInfo?.name || inviteData.companyName || inviteData.clientName || "Cliente",
-          contactName: clientInfo?.contactName || inviteData.clientName || "",
-          email: clientEmail,
-          phone: clientInfo?.phone || inviteData.clientPhone || ""
-        },
-        reports,
-        contracts,
-        approvals,
-        tickets,
-        deliverables,
-        missions,
-        isPreview: false,
-        isGuestTokenAccess: true
-      });
+      return res.status(401).json({ error: "Entre com sua conta para ver a Área do Cliente.", requiresLogin: true });
     }
 
     const { salonId: authenticatedSalonId, user, userData, isAgency, isGfAgency } = await getAuthenticatedUserAndSalon(req, false);
@@ -3049,26 +2963,9 @@ clientPortalRoutes.delete("/missions/:id", async (req, res) => {
  */
 async function resolvePortalClient(req: any): Promise<{ salonId: string; clientId: string }> {
   const adminDb = getAdminDb();
-  const token = String(req.body?.token || req.query?.token || "").trim();
-  if (token) {
-    const inv = await adminDb.collection("invites").doc(token).get();
-    const d = inv.data() || {};
-    if (!inv.exists || (d.inviteType !== "client" && d.role !== "client") || d.status === "canceled") {
-      throw Object.assign(new Error("Link de acesso inválido."), { status: 403 });
-    }
-    let clientId = d.clientId ? String(d.clientId) : "";
-    const email = String(d.clientEmail || "").toLowerCase().trim();
-    if (!clientId && email && d.salonId) {
-      const byEmail = await adminDb.collection(`salons/${d.salonId}/clients`).where("email", "==", email).limit(1).get();
-      if (!byEmail.empty) clientId = byEmail.docs[0].id;
-    }
-    if (!d.salonId || !clientId) throw Object.assign(new Error("Link sem cliente vinculado."), { status: 403 });
-    return { salonId: String(d.salonId), clientId };
-  }
-
   const { user, userData } = await getAuthenticatedUserAndSalon(req, false);
   const email = String(user.email || "").toLowerCase().trim();
-  let salonId = String(userData?.agencySalonId || "");
+  let salonId = String(userData?.agencySalonId || (userData?.role === "client" ? userData?.salonId : "") || "");
   let clientId = String(userData?.clientId || "");
   if (!salonId || !clientId) {
     const p = await adminDb.collection("portal_clients_by_email").doc(email).get();

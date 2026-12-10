@@ -77,30 +77,40 @@ beforeAll(async () => {
 afterAll(() => server?.close());
 
 const view = (token: string) => fetch(`${baseUrl}/client-view?token=${token}`);
+const resolve = (token: string) => fetch(`${baseUrl}/resolve-invite?token=${token}`);
 
-describe('Portal do Cliente: acesso por link direto', () => {
-  it('mostra só relatórios publicados e contratos do próprio cliente', async () => {
+describe('Portal do Cliente: o link não abre mais os dados (exige login)', () => {
+  it('link sem sessão não devolve relatórios nem contratos, só o caminho do convite', async () => {
     const res = await view('tok_essenza');
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(401);
     const body = await res.json();
-    expect(body.reports.map((r: any) => r.id).sort()).toEqual(['r1', 'r5']);
-    expect(body.contracts.map((c: any) => c.id)).toEqual(['k1']);
-    expect(body.approvals).toEqual([]);
+    expect(body.requiresLogin).toBe(true);
+    expect(body.inviteUrl).toBe('/portal/convite?token=tok_essenza');
+    expect(body.reports).toBeUndefined();
+    expect(body.contracts).toBeUndefined();
   });
 
-  it('bloqueia link cancelado', async () => {
-    expect((await view('tok_canceled')).status).toBe(410);
+  it('sem token e sem sessão também pede login', async () => {
+    const res = await fetch(`${baseUrl}/client-view`);
+    expect(res.status).toBe(401);
+    expect((await res.json()).requiresLogin).toBe(true);
   });
 
-  it('bloqueia link vencido que nunca foi aceito', async () => {
-    expect((await view('tok_expired')).status).toBe(410);
+  it('convite já aceito continua válido para entrar, mesmo depois do prazo', async () => {
+    const res = await resolve('tok_essenza');
+    expect(res.status).toBe(200);
+    expect((await res.json()).status).toBe('accepted');
   });
 
-  it('não mostra nada se o link não está ligado a um cliente', async () => {
-    expect((await view('tok_noclient')).status).toBe(409);
+  it('convite cancelado não abre', async () => {
+    expect((await resolve('tok_canceled')).status).toBe(410);
   });
 
-  it('não aceita convite de equipe como acesso ao portal', async () => {
-    expect((await view('tok_team')).status).toBe(403);
+  it('convite vencido que nunca foi aceito não abre', async () => {
+    expect((await resolve('tok_expired')).status).toBe(410);
+  });
+
+  it('convite de equipe não serve para o portal', async () => {
+    expect((await resolve('tok_team')).status).toBe(400);
   });
 });

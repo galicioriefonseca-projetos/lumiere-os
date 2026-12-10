@@ -88,6 +88,8 @@ export default function ClientPortalInvitePage() {
         }
 
         setInviteDetails(data);
+        // Convite já usado: a pessoa só precisa entrar com a conta que criou
+        if (data.status === 'accepted') setMode('login');
         if (data.clientName) setFullName(data.clientName);
         if (data.companyName) setCompanyName(data.companyName);
         if (data.clientEmail) setEmail(data.clientEmail);
@@ -249,10 +251,10 @@ export default function ClientPortalInvitePage() {
             <p>• Solicite um novo link de acesso à sua Área do Cliente.</p>
           </div>
           <Button
-            onClick={() => navigate('/login')}
+            onClick={() => navigate('/portal/entrar')}
             className="w-full bg-[#DFC498] hover:bg-[#C5A880] text-[#04140F] font-semibold h-11 rounded-xl"
           >
-            Ir para Login
+            Já tenho acesso: entrar
           </Button>
         </div>
       </div>
@@ -349,14 +351,21 @@ export default function ClientPortalInvitePage() {
                 </div>
                 <CardDescription className="text-xs text-[#8FAEA2]">
                   {mode === 'register' 
-                    ? `Preencha os dados abaixo para vincular sua conta à agência ${inviteDetails.agencyName}.` 
+                    ? `Crie seu acesso uma vez. Depois é só entrar com seu e-mail quando quiser, sem precisar deste link.` 
                     : 'Informe seu e-mail e senha cadastrados para acessar seus relatórios.'}
                 </CardDescription>
+                {inviteDetails.status === 'accepted' && (
+                  <p className="text-xs text-[#DFC498] pt-1">
+                    Este convite já foi usado para criar um acesso. Entre com a mesma conta.
+                  </p>
+                )}
               </CardHeader>
 
               <CardContent className="space-y-4">
                 <form onSubmit={handleRegisterOrLogin} className="space-y-4">
                   <div className="space-y-3.5">
+                    {mode === 'register' && (
+                    <>
                     <div className="space-y-1.5">
                       <Label className="text-xs text-[#8FAEA2]">Nome Completo</Label>
                       <div className="relative">
@@ -384,6 +393,8 @@ export default function ClientPortalInvitePage() {
                         />
                       </div>
                     </div>
+                    </>
+                    )}
 
                     <div className="space-y-1.5">
                       <Label className="text-xs text-[#8FAEA2]">E-mail de Acesso</Label>
@@ -474,6 +485,13 @@ export default function ClientPortalInvitePage() {
                   </svg>
                   Continuar com Google
                 </Button>
+
+                <p className="text-[11px] text-center text-[#8FAEA2] leading-relaxed pt-1">
+                  Próximos acessos: entre direto em{' '}
+                  <Link to="/portal/entrar" className="text-[#DFC498] hover:underline">
+                    {window.location.host}/portal/entrar
+                  </Link>
+                </p>
               </CardContent>
             </Card>
           </div>

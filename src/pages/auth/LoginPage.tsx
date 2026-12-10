@@ -200,6 +200,8 @@ export default function LoginPage() {
       targetPath = '/dashboard/meu-painel';
     } else if (resolvedRole === 'owner') {
       targetPath = '/dashboard';
+    } else if (resolvedRole === 'client') {
+      targetPath = '/portal';
     } else {
       targetPath = from.startsWith('/dashboard') ? from : '/dashboard';
     }
@@ -588,6 +590,13 @@ export default function LoginPage() {
                 </svg>
                 <span>Entrar com Google</span>
               </button>
+
+              <p className="mt-4 text-center text-[11px] text-[#77746D]">
+                É cliente de uma agência?{' '}
+                <Link to="/portal/entrar" className="font-medium text-[#8A6D36] hover:underline">
+                  Acessar a Área do Cliente
+                </Link>
+              </p>
 
               {/* Active Real Session Confirmation when arriving via ?demo=1 */}
               {demoQuery && isRealLoggedSession && (

@@ -7,7 +7,6 @@ interface Props {
   missions: ClientMission[];
   agencyName: string;
   /** Token do link de acesso (quando o cliente entrou sem senha). */
-  guestToken?: string;
   /** Token de login (quando o cliente está logado). */
   getIdToken?: () => Promise<string | null>;
   readOnly?: boolean;
@@ -22,7 +21,7 @@ const SEVERITY_LABEL: Record<string, string> = {
 };
 
 /** Cliente: plano de ação com as missões dele e o que a agência está fazendo. */
-export function ClientMissionsPanel({ missions, agencyName, guestToken, getIdToken, readOnly, onChanged }: Props) {
+export function ClientMissionsPanel({ missions, agencyName, getIdToken, readOnly, onChanged }: Props) {
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState('');
@@ -43,7 +42,7 @@ export function ClientMissionsPanel({ missions, agencyName, guestToken, getIdTok
       const res = await fetch(`/api/client-portal/client-missions/${m.id}/status`, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ status: next, ...(guestToken ? { token: guestToken } : {}), ...(next === 'done' && note.trim() ? { clientNote: note.trim() } : {}) }),
+        body: JSON.stringify({ status: next, ...(next === 'done' && note.trim() ? { clientNote: note.trim() } : {}) }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Não foi possível atualizar.');
