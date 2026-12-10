@@ -14,6 +14,10 @@ interface AuthLayoutProps {
   backTo?: string;
   backText?: string;
   onBackClick?: () => void;
+  /** Título do painel da marca (desktop). Padrão: mensagem para salões. */
+  heading?: React.ReactNode;
+  subheading?: string;
+  highlights?: { icon: React.ComponentType<{ className?: string }>; title: string; text: string }[];
 }
 
 /** O que o sistema faz hoje (sem números nem promessas inventadas). */
@@ -29,6 +33,9 @@ export default function AuthLayout({
   backTo = '/',
   backText = 'Voltar para a página inicial',
   onBackClick,
+  heading,
+  subheading,
+  highlights = HIGHLIGHTS,
 }: AuthLayoutProps) {
   const [isSyncing, setIsSyncing] = useState(false);
 
@@ -81,14 +88,18 @@ export default function AuthLayout({
         <div className="relative space-y-8 max-w-md">
           <div className="space-y-3">
             <h1 className="text-3xl xl:text-4xl font-semibold leading-tight">
-              A gestão do seu salão, <span className="text-[#C9A45C]">em um só lugar.</span>
+              {heading ?? (
+                <>
+                  A gestão do seu salão, <span className="text-[#C9A45C]">em um só lugar.</span>
+                </>
+              )}
             </h1>
             <p className="text-sm text-[#BDB7AA] leading-relaxed">
-              Feito para salões de beleza, barbearias, clínicas de estética e spas.
+              {subheading ?? 'Feito para salões de beleza, barbearias, clínicas de estética e spas.'}
             </p>
           </div>
           <ul className="space-y-4">
-            {HIGHLIGHTS.map(({ icon: Icon, title, text }) => (
+            {highlights.map(({ icon: Icon, title, text }) => (
               <li key={title} className="flex items-start gap-3">
                 <span className="w-9 h-9 rounded-xl bg-[#C9A45C]/10 border border-[#C9A45C]/25 flex items-center justify-center shrink-0">
                   <Icon className="w-4 h-4 text-[#C9A45C]" />

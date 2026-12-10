@@ -62,6 +62,15 @@ import {
 import { ClientReport, ClientContract, ClientPortalInvite, ClientApproval, ClientTicket, ClientDeliverable, ClientServiceRequest, LumiereSystemUser } from '../../types';
 import { copyTextToClipboard, openExternalUrl } from '@/lib/utils';
 
+/** Link de primeiro acesso: o cliente cria a conta (Google ou e-mail e senha) e depois entra quando quiser. */
+const buildPortalInviteLink = (token: string) => `${window.location.origin}/portal/convite?token=${encodeURIComponent(token)}`;
+const PORTAL_LOGIN_URL = () => `${window.location.origin}/portal/entrar`;
+const buildPortalWhatsAppMessage = (name: string, agencyName: string, link: string, isFirstAccess: boolean) =>
+  isFirstAccess
+    ? `Olá, ${name}! Sua Área do Cliente da ${agencyName} está pronta.\n\n1) Crie seu acesso (leva 1 minuto, pode ser com sua conta Google):\n${link}\n\n2) Depois é só entrar quando quiser em:\n${PORTAL_LOGIN_URL()}\n\nLá ficam seus relatórios, entregas, aprovações e contratos.`
+    : `Olá, ${name}! Para acessar sua Área do Cliente da ${agencyName}, entre com seu e-mail em:\n${link}\n\nLá ficam seus relatórios, entregas, aprovações e contratos.`;
+
+
 export default function ClientPortalManagementPage() {
   const { currentUser, salonData, isPlatformAdmin } = useAuth();
   const [activeTab, setActiveTab] = useState<'systemUsers' | 'invites' | 'reports' | 'comparison' | 'contracts' | 'approvals' | 'deliverables' | 'tickets' | 'serviceRequests' | 'missions'>('systemUsers');
@@ -423,7 +432,7 @@ export default function ClientPortalManagementPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Erro ao cadastrar cliente e gerar convite.');
 
-      const directPortalLink = `${window.location.origin}/portal?token=${data.inviteToken}`;
+      const directPortalLink = buildPortalInviteLink(data.inviteToken);
       setCreatedInviteModal({
         clientName: inviteForm.clientName || inviteForm.companyName,
         companyName: inviteForm.companyName || inviteForm.clientName,
@@ -454,14 +463,14 @@ export default function ClientPortalManagementPage() {
     }
   };
 
-  // Copy Direct Client Portal Link (Sem necessidade de cadastro do cliente)
+  // Copia o link de primeiro acesso ao portal (o cliente cria a conta e depois entra com login)
   const handleCopyPortalLink = async (companyId: string, companyName?: string) => {
     const comp = availableCompanies.find(c => c.id === companyId);
     let link = '';
     if (comp?.inviteToken) {
-      link = `${window.location.origin}/portal?token=${comp.inviteToken}`;
+      link = buildPortalInviteLink(comp.inviteToken);
     } else {
-      link = `${window.location.origin}/portal?previewClient=${companyId}&previewSalon=${salonData?.id || ''}`;
+      link = PORTAL_LOGIN_URL();
     }
     const copied = await copyTextToClipboard(link);
     if (copied) {
@@ -475,16 +484,9 @@ export default function ClientPortalManagementPage() {
 
   // Send Direct Portal Link via WhatsApp
   const handleSendPortalWhatsApp = (company: { name: string; phone?: string; inviteToken?: string; id: string }) => {
-    let link = '';
-    if (company.inviteToken) {
-      link = `${window.location.origin}/portal?token=${company.inviteToken}`;
-    } else {
-      link = `${window.location.origin}/portal?previewClient=${company.id}&previewSalon=${salonData?.id || ''}`;
-    }
+    const link = company.inviteToken ? buildPortalInviteLink(company.inviteToken) : PORTAL_LOGIN_URL();
     const agencyName = salonData?.name || 'nossa agência';
-    const message = encodeURIComponent(
-      `Olá! Segue o link de acesso exclusivo ao Portal da ${company.name} na ${agencyName}:\n\n${link}\n\nVocê pode acompanhar todos os relatórios de desempenho, métricas do Google Meu Negócio e campanhas em tempo real.`
-    );
+    const message = encodeURIComponent(buildPortalWhatsAppMessage(company.name, agencyName, link, Boolean(company.inviteToken)));
     const cleanPhone = (company.phone || '').replace(/\D/g, '');
     const url = cleanPhone ? `https://wa.me/55${cleanPhone}?text=${message}` : `https://wa.me/?text=${message}`;
     openExternalUrl(url, '_blank');
@@ -492,7 +494,7 @@ export default function ClientPortalManagementPage() {
 
   // Copy Link to Clipboard
   const handleCopyInviteLink = async (token: string) => {
-    const fullLink = `${window.location.origin}/portal?token=${token}`;
+    const fullLink = buildPortalInviteLink(token);
     const copied = await copyTextToClipboard(fullLink);
     if (copied) {
       setCopiedToken(token);
@@ -505,13 +507,12 @@ export default function ClientPortalManagementPage() {
 
   // Send via WhatsApp
   const handleSendWhatsApp = (invite: ClientPortalInvite) => {
-    const fullLink = `${window.location.origin}/portal?token=${invite.token}`;
+    const fullLink = buildPortalInviteLink(invite.token);
     const agencyName = salonData?.name || 'nossa agência';
-    const message = encodeURIComponent(
-      `Olá ${invite.clientName || 'Cliente'}! Segue o link de acesso exclusivo à sua Área do Cliente da ${agencyName}:\n\n${fullLink}\n\nAli você encontrará seus relatórios de desempenho, métricas de campanhas e contratos de serviços.`
-    );
+    const message = encodeURIComponent(buildPortalWhatsAppMessage(invite.clientName || 'Cliente', agencyName, fullLink, true));
     const cleanPhone = (invite.clientPhone || '').replace(/\D/g, '');
     const url = cleanPhone ? `https://wa.me/55${cleanPhone}?text=${message}` : `https://wa.me/?text=${message}`;
+    openExternalUrl(url, '_blank');
   };
 
   // Delete / Cancel Invite
@@ -1773,8 +1774,8 @@ export default function ClientPortalManagementPage() {
 
                   <Button
                     onClick={() => {
-                      const token = selectedCompanyObj?.inviteToken;
-                      const url = token ? `/portal?token=${token}` : `/portal?previewClient=${selectedAgencyCompanyId}&previewSalon=${salonData?.id || ''}`;
+                      // Pré-visualização da agência: sempre pela sessão dela, nunca pelo link do cliente
+                      const url = `/portal?previewClient=${selectedAgencyCompanyId}&previewSalon=${salonData?.id || ''}`;
                       window.open(url, '_blank');
                     }}
                     variant="outline"
@@ -3201,7 +3202,7 @@ export default function ClientPortalManagementPage() {
                   onClick={() => {
                     const agencyName = salonData?.name || 'nossa agência';
                     const message = encodeURIComponent(
-                      `Olá! Segue o link de acesso exclusivo ao Portal da ${createdInviteModal.companyName} na ${agencyName}:\n\n${createdInviteModal.link}\n\nVocê pode acompanhar todos os relatórios de desempenho, métricas do Google Meu Negócio e campanhas em tempo real sem precisar de cadastro prévio!`
+                      buildPortalWhatsAppMessage(createdInviteModal.companyName, agencyName, createdInviteModal.link, true)
                     );
                     const cleanPhone = (createdInviteModal.clientPhone || '').replace(/\D/g, '');
                     const url = cleanPhone ? `https://wa.me/55${cleanPhone}?text=${message}` : `https://wa.me/?text=${message}`;

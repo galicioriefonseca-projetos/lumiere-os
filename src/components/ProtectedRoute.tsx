@@ -60,11 +60,18 @@ export function ProtectedRoute({ children, requireAdmin = false }: { children: R
 
   if (!currentUser) {
     const searchParams = new URLSearchParams(location.search);
-    if (
-      (location.pathname === '/dashboard/configurar-empresa' && searchParams.get('token')) ||
-      ((location.pathname === '/portal' || location.pathname === '/area-do-cliente') && (searchParams.get('token') || searchParams.get('invite') || searchParams.get('previewClient')))
-    ) {
+    if (location.pathname === '/dashboard/configurar-empresa' && searchParams.get('token')) {
       return <>{children}</>;
+    }
+    // Área do Cliente exige login. Link antigo com ?token= vira o convite de primeiro acesso.
+    if (location.pathname === '/portal' || location.pathname === '/area-do-cliente') {
+      const portalToken = searchParams.get('token') || searchParams.get('invite');
+      if (portalToken) {
+        return <Navigate to={`/portal/convite?token=${encodeURIComponent(portalToken)}`} replace />;
+      }
+      if (!searchParams.get('previewClient')) {
+        return <Navigate to="/portal/entrar" state={{ from: location }} replace />;
+      }
     }
     return <Navigate to="/login" state={{ from: location }} replace />;
   }

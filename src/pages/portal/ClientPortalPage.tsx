@@ -87,7 +87,7 @@ export default function ClientPortalPage() {
     'reports' | 'missions' | 'approvals' | 'calendar' | 'contracts' | 'services'
   >(initialTab);
 
-  /** Troca de aba sem perder o link de acesso (?token=) nem a pré-visualização. */
+  /** Troca de aba sem perder a pré-visualização da agência. */
   const goToTab = (tab: typeof activeTab) => {
     setActiveTab(tab);
     setSearchParams(
@@ -99,7 +99,6 @@ export default function ClientPortalPage() {
       { replace: true }
     );
   };
-  const accessToken = searchParams.get('token') || searchParams.get('invite') || '';
   const previewClientParam = searchParams.get('previewClient') || '';
   const previewSalonParam = searchParams.get('previewSalon') || '';
   const [loading, setLoading] = useState(true);
@@ -109,14 +108,13 @@ export default function ClientPortalPage() {
 
   const loadPortal = async () => {
     try {
-      const token = searchParams.get('token') || searchParams.get('invite') || '';
-      if (!currentUser && !token) return;
+      // O portal só abre com login; o ?token= antigo não dá mais acesso aos dados
+      if (!currentUser) return;
 
-      const idToken = currentUser ? await currentUser.getIdToken() : '';
+      const idToken = await currentUser.getIdToken();
       const previewClientId = searchParams.get('previewClient') || '';
       const previewSalonId = searchParams.get('previewSalon') || '';
       const queryParams = new URLSearchParams();
-      if (token) queryParams.set('token', token);
       if (previewClientId) queryParams.set('clientId', previewClientId);
       if (previewSalonId) queryParams.set('salonId', previewSalonId);
 
@@ -143,11 +141,23 @@ export default function ClientPortalPage() {
     }
   };
 
+  // Logado, o ?token= do link antigo não serve mais: tira da barra de endereço
+  useEffect(() => {
+    if (!currentUser) return;
+    if (searchParams.get('token') || searchParams.get('invite')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('token');
+      next.delete('invite');
+      setSearchParams(next, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser]);
+
   // Recarrega só quando muda quem está vendo (não ao trocar de aba).
   useEffect(() => {
     loadPortal();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentUser, accessToken, previewClientParam, previewSalonParam]);
+  }, [currentUser, previewClientParam, previewSalonParam]);
 
   const formatCurrency = (val: number) => {
     return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(val);
@@ -344,7 +354,6 @@ export default function ClientPortalPage() {
           <ClientMissionsPanel
             missions={missions}
             agencyName={agency.name}
-            guestToken={searchParams.get('token') || searchParams.get('invite') || undefined}
             getIdToken={async () => (currentUser ? currentUser.getIdToken() : null)}
             readOnly={isPreview}
             onChanged={(m) =>
