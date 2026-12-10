@@ -15,8 +15,8 @@
     "test:webhook": "vitest run tests/webhook/webhook-security.test.ts",
     "test:billing": "vitest run tests/billing/billing-security.test.ts tests/billing/subscription-idempotency.test.ts tests/billing/asaas-config.test.ts tests/billing/asaas-callback-fallback.test.ts",
     "test:cross-platform": "vitest run tests/cross-platform/device-and-date.test.ts",
-    "test": "npm run test:webhook && npm run test:billing && npm run test:cross-platform && vitest run tests/portal-guest-access.test.ts tests/portal-localscore.test.ts tests/platform-admin-email.test.ts tests/whatsapp-cloud.test.ts tests/lumi-credits.test.ts tests/report-form.test.ts tests/demo-readonly.test.ts",
-    "test:security": "npm run test:webhook && npm run test:billing && vitest run tests/portal-guest-access.test.ts tests/portal-localscore.test.ts tests/platform-admin-email.test.ts tests/whatsapp-cloud.test.ts tests/lumi-credits.test.ts tests/report-form.test.ts tests/demo-readonly.test.ts",
+    "test": "npm run test:webhook && npm run test:billing && npm run test:cross-platform && vitest run tests/portal-guest-access.test.ts tests/portal-localscore.test.ts tests/platform-admin-email.test.ts tests/whatsapp-cloud.test.ts tests/lumi-credits.test.ts tests/report-form.test.ts tests/demo-readonly.test.ts tests/growth-report.test.ts",
+    "test:security": "npm run test:webhook && npm run test:billing && vitest run tests/portal-guest-access.test.ts tests/portal-localscore.test.ts tests/platform-admin-email.test.ts tests/whatsapp-cloud.test.ts tests/lumi-credits.test.ts tests/report-form.test.ts tests/demo-readonly.test.ts tests/growth-report.test.ts",
     "check:release": "node scripts/verify-release.mjs",
     "verify": "npm run lint && npm run test:security && npm run build && npm run check:release"
   },

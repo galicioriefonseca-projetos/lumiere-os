@@ -29,6 +29,7 @@ import {
   ExternalLink, 
   Users, 
   TrendingUp, 
+  CalendarClock,
   DollarSign, 
   Calendar, 
   Sparkles, 
@@ -61,6 +62,22 @@ import {
 } from 'lucide-react';
 import { ClientReport, ClientContract, ClientPortalInvite, ClientApproval, ClientTicket, ClientDeliverable, ClientServiceRequest, LumiereSystemUser } from '../../types';
 import { copyTextToClipboard, openExternalUrl } from '@/lib/utils';
+import { RENEWAL_WINDOW_DAYS, addMonthsYmd, parseYmd, toYmd } from '@/lib/growthReport';
+
+/** Dias até o fim do contrato, só quando já está na janela de renovação (ou venceu há até 30 dias). */
+function contractRenewalInfo(c: ClientContract): { days: number } | null {
+  if (!c || c.status === 'canceled') return null;
+  const end = parseYmd(c.endDate);
+  if (!end) return null;
+  const today = new Date();
+  const days = Math.round((end.getTime() - new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) / 86_400_000);
+  return days <= RENEWAL_WINDOW_DAYS && days >= -30 ? { days } : null;
+}
+
+const formatYmdBr = (ymd: string) => {
+  const d = parseYmd(ymd);
+  return d ? d.toLocaleDateString('pt-BR') : ymd;
+};
 
 /** Link de primeiro acesso: o cliente cria a conta (Google ou e-mail e senha) e depois entra quando quiser. */
 const buildPortalInviteLink = (token: string) => `${window.location.origin}/portal/convite?token=${encodeURIComponent(token)}`;
@@ -212,6 +229,39 @@ export default function ClientPortalManagementPage() {
     return c.clientId === selectedAgencyCompanyId;
   });
 
+  // Contratos para renovar (todas as empresas): vencem em até 60 dias ou já venceram há até 30
+  const renewalsDue = contracts
+    .map((c) => ({ contract: c, info: contractRenewalInfo(c) }))
+    .filter((x): x is { contract: ClientContract; info: { days: number } } => Boolean(x.info))
+    .map(({ contract, info }) => ({ contract, days: info.days }))
+    .sort((a, b) => a.days - b.days);
+
+  const openNewContract = () => {
+    const comp = selectedAgencyCompanyId !== 'all' ? selectedCompanyObj : null;
+    const startDate = toYmd(new Date());
+    setEditingContract(null);
+    setContractForm({
+      title: comp ? `Gestão Google Meu Negócio - ${comp.name}` : '',
+      clientId: comp?.id || '',
+      durationMonths: 12,
+      clientName: comp?.name || '',
+      clientEmail: comp?.email || '',
+      contractType: 'retainer_monthly',
+      monthlyValue: 2500,
+      startDate,
+      endDate: addMonthsYmd(startDate, 12) || '',
+      status: 'active',
+      scope: '',
+      signedDocumentUrl: '',
+      paymentTerms: 'Vencimento dia 10 via Pix'
+    });
+    setIsContractModalOpen(true);
+  };
+
+  const openGrowthReport = (clientId: string) => {
+    window.open(`/portal/evolucao?previewClient=${encodeURIComponent(clientId)}&previewSalon=${encodeURIComponent(salonData?.id || '')}`, '_blank');
+  };
+
   const filteredApprovals = approvals.filter(a => {
     if (selectedAgencyCompanyId === 'all') return true;
     return a.clientId === selectedAgencyCompanyId;
@@ -262,6 +312,8 @@ export default function ClientPortalManagementPage() {
   // Contract Form State
   const [contractForm, setContractForm] = useState({
     title: '',
+    clientId: '' as string,
+    durationMonths: 12 as number | null,
     clientName: '',
     clientEmail: '',
     contractType: 'retainer_monthly',
@@ -638,6 +690,8 @@ export default function ClientPortalManagementPage() {
 
       const payload = {
         title: contractForm.title,
+        clientId: contractForm.clientId || null,
+        durationMonths: contractForm.durationMonths || null,
         clientName: contractForm.clientName || 'Geral',
         clientEmail: contractForm.clientEmail,
         contractType: contractForm.contractType,
@@ -981,6 +1035,19 @@ export default function ClientPortalManagementPage() {
           </Button>
         </div>
       </div>
+
+      {renewalsDue.length > 0 && activeTab !== 'contracts' && (
+        <button
+          type="button"
+          onClick={() => setActiveTab('contracts')}
+          className="w-full text-left rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-400 font-semibold flex items-center gap-2"
+        >
+          <CalendarClock className="w-4 h-4 shrink-0" />
+          {renewalsDue.length === 1
+            ? `1 contrato para renovar: ${renewalsDue[0].contract.clientName}. Ver e gerar o relatório de evolução.`
+            : `${renewalsDue.length} contratos para renovar nos próximos ${RENEWAL_WINDOW_DAYS} dias. Ver e gerar os relatórios de evolução.`}
+        </button>
+      )}
 
       {/* Seletor Global de Empresa para Evitar Portais Misturados */}
       <div className="bg-[#0A261E] border border-[#DFC498]/30 p-4 rounded-2xl shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -1970,21 +2037,7 @@ export default function ClientPortalManagementPage() {
             </div>
             <Button
               onClick={() => {
-                setEditingContract(null);
-                setContractForm({
-                  title: '',
-                  clientName: '',
-                  clientEmail: '',
-                  contractType: 'retainer_monthly',
-                  monthlyValue: 2500,
-                  startDate: new Date().toISOString().slice(0, 10),
-                  endDate: 'Indeterminado (Recorrente)',
-                  status: 'active',
-                  scope: '',
-                  signedDocumentUrl: '',
-                  paymentTerms: 'Vencimento dia 10 via Pix'
-                });
-                setIsContractModalOpen(true);
+                openNewContract();
               }}
               size="sm"
               className="bg-[#DFC498] hover:bg-[#C5A880] text-[#04140F] font-bold text-xs rounded-xl h-9 gap-1.5"
@@ -1992,6 +2045,28 @@ export default function ClientPortalManagementPage() {
               <Plus className="w-3.5 h-3.5" /> Novo Contrato
             </Button>
           </div>
+
+          {renewalsDue.length > 0 && (
+            <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 space-y-2">
+              <p className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
+                <CalendarClock className="w-4 h-4" /> Renovações nos próximos {RENEWAL_WINDOW_DAYS} dias
+              </p>
+              <ul className="space-y-1.5">
+                {renewalsDue.map(({ contract: c, days }) => (
+                  <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="text-white">
+                      <strong>{c.clientName}</strong> · {c.title} · {days < 0 ? `venceu há ${Math.abs(days)} dia(s)` : days === 0 ? 'vence hoje' : `vence em ${days} dia(s)`}
+                    </span>
+                    {c.clientId && (
+                      <button type="button" onClick={() => openGrowthReport(c.clientId as string)} className="font-semibold text-amber-400 underline underline-offset-2">
+                        Gerar relatório de renovação
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {loading ? (
             <div className="p-12 text-center text-[#8FAEA2]">
@@ -2009,7 +2084,7 @@ export default function ClientPortalManagementPage() {
                   Adicione contratos de retainer mensal ou projetos pontuais para consulta do cliente.
                 </p>
                 <Button
-                  onClick={() => setIsContractModalOpen(true)}
+                  onClick={openNewContract}
                   className="bg-[#DFC498] text-[#04140F] font-bold text-xs h-9 rounded-xl"
                 >
                   Registrar Primeiro Contrato
@@ -2045,9 +2120,40 @@ export default function ClientPortalManagementPage() {
                       </div>
                       <div className="flex justify-between">
                         <span className="text-[#8FAEA2]">Início:</span>
-                        <span className="text-white">{cont.startDate}</span>
+                        <span className="text-white">{formatYmdBr(cont.startDate)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-[#8FAEA2]">Término:</span>
+                        <span className="text-white">{parseYmd(cont.endDate) ? formatYmdBr(cont.endDate as string) : 'Sem prazo'}</span>
                       </div>
                     </div>
+
+                    {(() => {
+                      const info = contractRenewalInfo(cont);
+                      if (!info) return null;
+                      return (
+                        <div className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${info.days < 0 ? 'border-red-500/30 bg-red-500/10 text-red-400' : 'border-amber-500/30 bg-amber-500/10 text-amber-400'}`}>
+                          <span className="font-semibold">
+                            {info.days < 0 ? `Venceu há ${Math.abs(info.days)} dia(s)` : info.days === 0 ? 'Vence hoje' : `Renovação em ${info.days} dia(s)`}
+                          </span>
+                          {cont.clientId && (
+                            <button type="button" onClick={() => openGrowthReport(cont.clientId as string)} className="font-semibold underline underline-offset-2">
+                              Relatório de renovação
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                    {cont.clientId && !contractRenewalInfo(cont) && (
+                      <button
+                        type="button"
+                        onClick={() => openGrowthReport(cont.clientId as string)}
+                        className="w-full text-left text-xs text-[#DFC498] hover:underline flex items-center gap-1"
+                      >
+                        <TrendingUp className="w-3.5 h-3.5" /> Ver relatório de evolução do cliente
+                      </button>
+                    )}
 
                     <div className="flex items-center justify-between pt-1">
                       {cont.signedDocumentUrl ? (
@@ -2069,6 +2175,8 @@ export default function ClientPortalManagementPage() {
                             setEditingContract(cont);
                             setContractForm({
                               title: cont.title,
+                              clientId: cont.clientId || '',
+                              durationMonths: cont.durationMonths ?? (parseYmd(cont.endDate) ? 0 : null),
                               clientName: cont.clientName,
                               clientEmail: cont.clientEmail || '',
                               contractType: cont.contractType,
@@ -2846,21 +2954,56 @@ export default function ClientPortalManagementPage() {
                 <Input
                   type="date"
                   value={contractForm.startDate}
-                  onChange={e => setContractForm(prev => ({ ...prev, startDate: e.target.value }))}
+                  onChange={e => setContractForm(prev => ({
+                    ...prev,
+                    startDate: e.target.value,
+                    endDate: prev.durationMonths ? (addMonthsYmd(e.target.value, prev.durationMonths) || prev.endDate) : prev.endDate,
+                  }))}
                   className="bg-black/30 border-white/10 text-white rounded-xl h-10 text-sm focus:border-[#DFC498]"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <Label className="text-xs text-[#8FAEA2]">Vigência / Término</Label>
-                <Input
-                  value={contractForm.endDate}
-                  onChange={e => setContractForm(prev => ({ ...prev, endDate: e.target.value }))}
-                  placeholder="Ex: 12 meses (Renovável)"
-                  className="bg-black/30 border-white/10 text-white rounded-xl h-10 text-sm focus:border-[#DFC498]"
-                />
+                <Label className="text-xs text-[#8FAEA2]">Tempo de contrato</Label>
+                <select
+                  value={contractForm.durationMonths === null ? 'open' : String(contractForm.durationMonths)}
+                  onChange={e => {
+                    const v = e.target.value;
+                    setContractForm(prev => {
+                      if (v === 'open') return { ...prev, durationMonths: null, endDate: 'Indeterminado (Recorrente)' };
+                      if (v === '0') return { ...prev, durationMonths: 0, endDate: parseYmd(prev.endDate) ? prev.endDate : '' };
+                      const months = Number(v);
+                      return { ...prev, durationMonths: months, endDate: addMonthsYmd(prev.startDate, months) || '' };
+                    });
+                  }}
+                  className="w-full bg-black/30 border border-white/10 text-white rounded-xl h-10 px-3 text-sm focus:border-[#DFC498]"
+                >
+                  <option value="3">3 meses</option>
+                  <option value="6">6 meses</option>
+                  <option value="12">12 meses</option>
+                  <option value="18">18 meses</option>
+                  <option value="24">24 meses</option>
+                  <option value="0">Escolher data de término</option>
+                  <option value="open">Sem prazo (recorrente)</option>
+                </select>
               </div>
             </div>
+
+            {contractForm.durationMonths !== null && (
+              <div className="space-y-1.5">
+                <Label className="text-xs text-[#8FAEA2]">Data de término</Label>
+                <Input
+                  type="date"
+                  value={parseYmd(contractForm.endDate) ? contractForm.endDate : ''}
+                  disabled={!!contractForm.durationMonths}
+                  onChange={e => setContractForm(prev => ({ ...prev, endDate: e.target.value }))}
+                  className="bg-black/30 border-white/10 text-white rounded-xl h-10 text-sm focus:border-[#DFC498]"
+                />
+                <p className="text-[11px] text-[#8FAEA2]">
+                  Com a data de término, o portal mostra ao cliente em que mês da parceria ele está e você recebe o aviso de renovação 60 dias antes.
+                </p>
+              </div>
+            )}
 
             <div className="space-y-1.5">
               <Label className="text-xs text-[#8FAEA2]">Escopo dos Serviços / Entregáveis</Label>

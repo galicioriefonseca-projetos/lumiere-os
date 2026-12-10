@@ -47,6 +47,8 @@ import AdditionalServicesTab from '@/components/portal/AdditionalServicesTab';
 import ReportsAnalyticsTab from '@/components/portal/ReportsAnalyticsTab';
 import LocalScoreReportView from '@/components/portal/LocalScoreReportView';
 import LocalScoreEvolutionCard from '@/components/portal/LocalScoreEvolutionCard';
+import GrowthJourneyView from '@/components/portal/GrowthJourneyView';
+import { buildGrowthReport } from '@/lib/growthReport';
 import GoogleBusinessMap from '@/components/maps/GoogleBusinessMap';
 
 interface ClientPortalData {
@@ -79,12 +81,13 @@ export default function ClientPortalPage() {
   const { currentUser, userData, logout } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const validTabs = ['reports', 'missions', 'approvals', 'calendar', 'contracts', 'services'];
-  const queryTab = searchParams.get('tab') || 'reports';
-  const initialTab = validTabs.includes(queryTab) ? (queryTab as any) : 'reports';
+  const validTabs = ['growth', 'reports', 'missions', 'approvals', 'calendar', 'contracts', 'services'];
+  // A Evolução é a porta de entrada: o cliente vê primeiro o quanto cresceu
+  const queryTab = searchParams.get('tab') || 'growth';
+  const initialTab = validTabs.includes(queryTab) ? (queryTab as any) : 'growth';
 
   const [activeTab, setActiveTab] = useState<
-    'reports' | 'missions' | 'approvals' | 'calendar' | 'contracts' | 'services'
+    'growth' | 'reports' | 'missions' | 'approvals' | 'calendar' | 'contracts' | 'services'
   >(initialTab);
 
   /** Troca de aba sem perder a pré-visualização da agência. */
@@ -224,6 +227,8 @@ export default function ClientPortalPage() {
 
   const { agency, client, reports, contracts, approvals = [], tickets = [], deliverables = [], missions = [], isPreview } = portalData;
   const pendingMissions = missions.filter((m) => m.owner !== 'agency' && m.status !== 'done').length;
+  // Cálculo leve e puro (sem hook: fica depois dos retornos de carregamento)
+  const growthReport = buildGrowthReport({ reports, contracts, deliverables, approvals, missions });
 
   const pendingApprovalsCount = approvals.filter((a: any) => a.status === 'pending').length;
   const openTicketsCount = tickets.filter((t: any) => t.status === 'open' || t.status === 'in_progress').length;
@@ -321,6 +326,7 @@ export default function ClientPortalPage() {
         <div className="max-w-6xl mx-auto flex items-center gap-2 sm:gap-6 min-w-max">
           {(
             [
+              { id: 'growth', label: 'Evolução', icon: <TrendingUp className="w-4 h-4" /> },
               { id: 'reports', label: 'Relatórios', icon: <FileText className="w-4 h-4" />, count: reports.length },
               { id: 'missions', label: 'Plano de ação', icon: <Target className="w-4 h-4" />, badge: pendingMissions },
               approvals.length > 0 && { id: 'approvals', label: 'Aprovações', icon: <CheckCircle2 className="w-4 h-4" />, badge: pendingApprovalsCount },
@@ -350,6 +356,21 @@ export default function ClientPortalPage() {
       {/* Main Body */}
       <main className="max-w-6xl w-full mx-auto p-4 sm:p-6 flex-1 space-y-6">
         
+        {activeTab === 'growth' && (
+          <GrowthJourneyView
+            report={growthReport}
+            agencyName={agency.name}
+            clientName={client.name}
+            showRenewal={isPreview}
+            onOpenFullReport={() => {
+              const qs = new URLSearchParams();
+              if (previewClientParam) qs.set('previewClient', previewClientParam);
+              if (previewSalonParam) qs.set('previewSalon', previewSalonParam);
+              navigate(`/portal/evolucao${qs.toString() ? `?${qs.toString()}` : ''}`);
+            }}
+          />
+        )}
+
         {activeTab === 'missions' && (
           <ClientMissionsPanel
             missions={missions}
