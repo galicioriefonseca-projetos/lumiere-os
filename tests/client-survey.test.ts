@@ -50,3 +50,26 @@ describe('Pesquisa de satisfação', () => {
     expect(o.interestCounts[0]).toMatchObject({ label: 'Site profissional', count: 3, clients: ['A', 'B', 'C'] });
   });
 });
+
+import { buildSurveyWhatsAppMessage, waNumber } from '../src/lib/clientSurvey';
+
+describe('Pesquisa no WhatsApp', () => {
+  const origin = 'https://lumiere-os.vercel.app';
+  it('quem já tem acesso recebe o link direto da pesquisa', () => {
+    const msg = buildSurveyWhatsAppMessage({ origin, agencyName: 'GF', company: { id: 'r', name: 'Ruy Advogados', contactName: 'Jéssica Souza', portalAccess: 'active', inviteToken: 'tok' } });
+    expect(msg).toContain('Oi, Jéssica!');
+    expect(msg).toContain(`${origin}/portal/pesquisa`);
+    expect(msg).not.toContain('convite');
+  });
+  it('quem ainda não tem acesso recebe o convite de primeiro acesso', () => {
+    const msg = buildSurveyWhatsAppMessage({ origin, agencyName: 'GF', company: { id: 'r', name: 'X', portalAccess: 'invited', inviteToken: 'a b' }, reminder: true });
+    expect(msg).toContain(`${origin}/portal/convite?token=a%20b`);
+    expect(msg).toContain('lembrar');
+    expect(msg.startsWith('Oi! Tudo bem?')).toBe(true);
+  });
+  it('monta o número do WhatsApp com 55', () => {
+    expect(waNumber('(17) 99614-0963')).toBe('5517996140963');
+    expect(waNumber('+55 61 99228-0123')).toBe('5561992280123');
+    expect(waNumber('123')).toBe('');
+  });
+});

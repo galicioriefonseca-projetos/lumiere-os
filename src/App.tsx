@@ -119,6 +119,7 @@ function App() {
             <Route path="/portal/cadastro" element={<ClientPortalInvitePage />} />
             <Route path="/portal/entrar" element={<ClientPortalLoginPage />} />
             <Route path="/portal" element={<ProtectedRoute><ClientPortalPage /></ProtectedRoute>} />
+            <Route path="/portal/pesquisa" element={<Navigate to="/portal?tab=survey" replace />} />
             <Route path="/portal/evolucao" element={<ProtectedRoute><ClientGrowthReportPage /></ProtectedRoute>} />
             <Route path="/area-do-cliente" element={<ProtectedRoute><ClientPortalPage /></ProtectedRoute>} />
             <Route path="/ativar-conta" element={<ActivationPage />} />

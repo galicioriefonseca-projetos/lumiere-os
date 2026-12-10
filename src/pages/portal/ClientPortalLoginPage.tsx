@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { signInWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/auth';
 import { ArrowRight, CheckCircle2, ClipboardCheck, Eye, EyeOff, FileText, KeyRound, Mail, TrendingUp } from 'lucide-react';
 import { auth } from '@/lib/firebase';
@@ -21,7 +21,11 @@ const inputClass =
 /** Entrada da Área do Cliente: o cliente da agência entra com a conta criada no convite, quando quiser. */
 export default function ClientPortalLoginPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { currentUser, userData, refreshUserData } = useAuth();
+  // Volta para onde a pessoa queria ir (ex.: link da pesquisa enviado no WhatsApp)
+  const from = (location.state as { from?: { pathname?: string; search?: string } } | null)?.from;
+  const target = from?.pathname?.startsWith('/portal') && !from.pathname.startsWith('/portal/entrar') ? `${from.pathname}${from.search || ''}` : '/portal';
   const [mode, setMode] = useState<'login' | 'recovery'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -34,9 +38,9 @@ export default function ClientPortalLoginPage() {
   // Já logado como cliente: vai direto ao portal
   useEffect(() => {
     if (currentUser && userData?.role === 'client') {
-      navigate('/portal', { replace: true });
+      navigate(target, { replace: true });
     }
-  }, [currentUser, userData, navigate]);
+  }, [currentUser, userData, navigate, target]);
 
   /** Confere no servidor se a conta tem Área do Cliente antes de abrir o portal. */
   const openPortalOrExplain = async () => {
@@ -55,7 +59,7 @@ export default function ClientPortalLoginPage() {
     }
     await refreshUserData().catch(() => undefined);
     setLoading(false);
-    navigate('/portal', { replace: true });
+    navigate(target, { replace: true });
   };
 
   const handleLogin = async (e: React.FormEvent) => {

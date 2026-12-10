@@ -152,6 +152,8 @@ export default function ClientPortalManagementPage() {
       phone?: string;
       reportsCount: number;
       inviteToken?: string;
+      /** active = já criou o acesso; invited = tem convite esperando; none = sem convite */
+      portalAccess?: 'active' | 'invited' | 'none';
       source: 'client' | 'systemUser';
     }> = [];
 
@@ -172,6 +174,9 @@ export default function ClientPortalManagementPage() {
         phone: c.phone,
         reportsCount: repCount,
         inviteToken: invite?.token || c.lastInviteToken,
+        portalAccess: invites.some(i => (i.clientId === c.id || (i.clientEmail && c.email && i.clientEmail.toLowerCase() === c.email.toLowerCase())) && i.status === 'accepted')
+          ? 'active'
+          : (invite?.token || c.lastInviteToken) ? 'invited' : 'none',
         source: 'client'
       });
     });
