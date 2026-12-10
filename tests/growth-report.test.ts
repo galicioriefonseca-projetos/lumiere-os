@@ -65,6 +65,42 @@ describe('Jornada de Crescimento', () => {
     expect(g.work).toMatchObject({ posts: 11, monthsWithWork: 1, workMonths: ['nov/26'] });
   });
 
+  it('otimização única: compara ANTES com DEPOIS, sem totais nem marcos de meses', () => {
+    const g = buildGrowthReport({
+      now,
+      contracts: [{ id: 'p', title: 'Otimização do Perfil no Google', contractType: 'project', startDate: '2026-10-05', endDate: '2026-11-04', status: 'active' } as any],
+      reports: [
+        rep('2026-09', { calls: 2, directionRequests: 10, websiteClicks: 1 }, { projectStage: 'before', updatedAt: 1 }),
+        rep('2026-09', {}, { id: 'ls1', projectStage: 'before', updatedAt: 2, localScoreMetrics: { score: 41, pillars: { reputation: 40, optimization: 30, media: 20, registry: 50 } } }),
+        rep('2026-10', { calls: 3, directionRequests: 12 }), // mensal no meio: não entra no antes e depois
+        rep('2026-11', { calls: 6, directionRequests: 25, websiteClicks: 4 }, { projectStage: 'after', workDone: { posts: 4, photos: 15, notes: 'Categorias, descrição, 15 fotos e produtos cadastrados.' } }),
+        rep('2026-11', {}, { id: 'ls2', projectStage: 'after', updatedAt: 3, localScoreMetrics: { score: 78, pillars: { reputation: 60, optimization: 95, media: 70, registry: 85 } } }),
+      ],
+    });
+    expect(g.mode).toBe('project');
+    expect(g.project).toMatchObject({ hasBefore: true, hasAfter: true, hasFollowup: false, beforeLabel: 'set/26', afterLabel: 'nov/26' });
+    expect(g.project?.deliveryNotes).toContain('15 fotos');
+    const calls = g.comparisons.find((c) => c.key === 'calls')!;
+    expect(calls).toMatchObject({ before: 2, after: 6, beforePeriod: 'Antes', afterPeriod: 'Depois' });
+    expect(g.comparisons.find((c) => c.key === 'localScore')).toMatchObject({ before: 41, after: 78 });
+    expect(g.milestones.some((m) => m.id.startsWith('months_'))).toBe(false);
+    expect(g.suggestions[0].id).toBe('followup');
+  });
+
+  it('otimização com acompanhamento: o depois passa a ser o acompanhamento mais recente', () => {
+    const g = buildGrowthReport({
+      now,
+      reports: [
+        rep('2026-06', { calls: 2 }, { projectStage: 'before' }),
+        rep('2026-08', { calls: 5 }, { projectStage: 'after' }),
+        rep('2026-10', { calls: 7 }, { projectStage: 'followup' }),
+        rep('2026-11', { calls: 9 }, { projectStage: 'followup' }),
+      ],
+    });
+    expect(g.comparisons.find((c) => c.key === 'calls')).toMatchObject({ before: 2, after: 9, afterPeriod: 'Acompanhamento (nov/26)' });
+    expect(g.suggestions.some((s) => s.id === 'followup')).toBe(false);
+  });
+
   it('não inventa: sem dois meses com a métrica, não há comparação nem índice', () => {
     const g = buildGrowthReport({ now, reports: [rep('2026-11', { calls: 30 })] });
     expect(g.comparisons).toEqual([]);

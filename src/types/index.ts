@@ -738,6 +738,8 @@ export interface ClientReport {
   workDone?: { posts?: number; photos?: number; reviewsAnswered?: number; profileUpdates?: number; notes?: string };
   /** Próximos passos combinados com o cliente. */
   nextSteps?: string;
+  /** Otimização única: momento do relatório no projeto (antes da otimização, entrega, acompanhamento). */
+  projectStage?: 'before' | 'after' | 'followup' | null;
   metrics: {
     leads?: number;
     reach?: number;

@@ -1228,6 +1228,11 @@ clientPortalRoutes.get("/reports", async (req, res) => {
   }
 });
 
+/** Otimização única: momento do relatório. Qualquer outro valor vira relatório mensal (null). */
+function normalizeProjectStage(v: unknown): "before" | "after" | "followup" | null {
+  return v === "before" || v === "after" || v === "followup" ? v : null;
+}
+
 clientPortalRoutes.post("/reports", async (req, res) => {
   try {
     const { salonId, user } = await getAuthenticatedUserAndSalon(req);
@@ -1253,6 +1258,7 @@ clientPortalRoutes.post("/reports", async (req, res) => {
       status
     } = req.body || {};
     const isLocalScoreReport = reportType === "local_score";
+    const projectStage = normalizeProjectStage(req.body?.projectStage);
 
     if (!title || !period) {
       return res.status(400).json({ error: "Título e período são obrigatórios." });
@@ -1315,8 +1321,11 @@ clientPortalRoutes.post("/reports", async (req, res) => {
         .get();
       // Um relatório por tipo por mês: o LocalScore de outubro não pode sobrescrever o de desempenho de outubro.
       const wantedType = reportType || (gmbMetrics ? "google_meu_negocio" : "general");
+      // ...e o "Antes" de uma otimização não pode sobrescrever o "Depois" do mesmo mês
       const sameType = existingReportSnap.docs.find(
-        (d: any) => (d.data()?.reportType || (d.data()?.gmbMetrics ? "google_meu_negocio" : "general")) === wantedType
+        (d: any) =>
+          (d.data()?.reportType || (d.data()?.gmbMetrics ? "google_meu_negocio" : "general")) === wantedType &&
+          (d.data()?.projectStage || null) === projectStage
       );
 
       if (sameType) {
@@ -1398,6 +1407,7 @@ clientPortalRoutes.post("/reports", async (req, res) => {
         notes: String(req.body.workDone.notes || "").slice(0, 1000)
       } : undefined,
       nextSteps: typeof req.body?.nextSteps === "string" ? req.body.nextSteps.slice(0, 1500) : undefined,
+      projectStage,
       externalUrl: externalUrl || "",
       fileUrl: fileUrl || "",
       status: status === "draft" ? "draft" : "published",
@@ -1432,6 +1442,7 @@ clientPortalRoutes.put("/reports/:id", async (req, res) => {
     };
     delete updatePayload.id;
     delete updatePayload.salonId;
+    if ("projectStage" in updatePayload) updatePayload.projectStage = normalizeProjectStage(updatePayload.projectStage);
     if ("localScoreMetrics" in updatePayload) {
       const isLocalScoreUpdate = (updatePayload.reportType || snap.data()?.reportType) === "local_score";
       updatePayload.localScoreMetrics = isLocalScoreUpdate ? sanitizeLocalScoreMetrics(updatePayload.localScoreMetrics) : null;

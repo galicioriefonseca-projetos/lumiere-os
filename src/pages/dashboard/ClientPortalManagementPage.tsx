@@ -653,6 +653,7 @@ export default function ClientPortalManagementPage() {
         gmbMetrics: isGmbReport ? buildGmbMetrics(reportForm) : undefined,
         workDone: isGmbReport ? buildWorkDone(reportForm) : undefined,
         nextSteps: isGmbReport ? reportForm.nextSteps.trim() : undefined,
+        projectStage: reportForm.projectStage || null,
         externalUrl: reportForm.externalUrl,
         status: reportForm.status
       };
@@ -2844,6 +2845,25 @@ export default function ClientPortalManagementPage() {
             </div>
 
             <div className="space-y-1.5">
+              <Label className="text-xs text-[#8FAEA2]">Momento do relatório</Label>
+              <select
+                value={reportForm.projectStage}
+                onChange={e => setReportForm(prev => ({ ...prev, projectStage: e.target.value as typeof prev.projectStage }))}
+                className="w-full bg-black/30 border border-white/10 text-white rounded-xl h-10 px-3 text-sm focus:border-[#DFC498]"
+              >
+                <option value="">Mensal (gestão recorrente)</option>
+                <option value="before">Otimização única · ANTES (diagnóstico inicial)</option>
+                <option value="after">Otimização única · DEPOIS (entrega)</option>
+                <option value="followup">Otimização única · Acompanhamento (meses depois)</option>
+              </select>
+              {reportForm.projectStage && (
+                <p className="text-[11px] text-[#8FAEA2]">
+                  O portal do cliente mostra o "Antes e depois" comparando o relatório ANTES com o DEPOIS (ou com o acompanhamento mais recente). Pode ser de desempenho ou LocalScore.
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
               <Label className="text-xs text-[#8FAEA2]">Título do Relatório *</Label>
               <Input
                 required
@@ -3005,6 +3025,43 @@ export default function ClientPortalManagementPage() {
 
           <form onSubmit={handleSaveContract} className="space-y-3.5 pt-2">
             <div className="space-y-1.5">
+              <Label className="text-xs text-[#8FAEA2]">Tipo de trabalho</Label>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { value: 'retainer_monthly', label: 'Gestão mensal', hint: 'recorrente: evolução mês a mês' },
+                  { value: 'project', label: 'Otimização única', hint: 'projeto de 30 dias: antes e depois' },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() =>
+                      setContractForm(prev => {
+                        if (opt.value === prev.contractType) return prev;
+                        const months = opt.value === 'project' ? 1 : 12;
+                        return {
+                          ...prev,
+                          contractType: opt.value,
+                          durationMonths: months,
+                          endDate: addMonthsYmd(prev.startDate, months) || prev.endDate,
+                          title:
+                            !prev.title || /^(Gestão Google Meu Negócio|Otimização do Perfil no Google) - /.test(prev.title)
+                              ? `${opt.value === 'project' ? 'Otimização do Perfil no Google' : 'Gestão Google Meu Negócio'} - ${prev.clientName || ''}`.trim()
+                              : prev.title,
+                        };
+                      })
+                    }
+                    className={`rounded-xl border p-2.5 text-left transition-all ${
+                      contractForm.contractType === opt.value ? 'border-[#DFC498] bg-[#DFC498]/15' : 'border-white/10 bg-black/20 hover:border-white/20'
+                    }`}
+                  >
+                    <span className={`block text-xs font-semibold ${contractForm.contractType === opt.value ? 'text-[#DFC498]' : 'text-white'}`}>{opt.label}</span>
+                    <span className="block text-[11px] text-[#8FAEA2]">{opt.hint}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
               <Label className="text-xs text-[#8FAEA2]">Título do Contrato *</Label>
               <Input
                 required
@@ -3028,7 +3085,7 @@ export default function ClientPortalManagementPage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label className="text-xs text-[#8FAEA2]">Honorário Mensal / Fee (R$)</Label>
+                <Label className="text-xs text-[#8FAEA2]">{contractForm.contractType === 'project' ? 'Valor do projeto (R$)' : 'Honorário Mensal / Fee (R$)'}</Label>
                 <Input
                   type="number"
                   value={contractForm.monthlyValue}
@@ -3068,6 +3125,7 @@ export default function ClientPortalManagementPage() {
                   }}
                   className="w-full bg-black/30 border border-white/10 text-white rounded-xl h-10 px-3 text-sm focus:border-[#DFC498]"
                 >
+                  <option value="1">1 mês (30 dias)</option>
                   <option value="3">3 meses</option>
                   <option value="6">6 meses</option>
                   <option value="12">12 meses</option>

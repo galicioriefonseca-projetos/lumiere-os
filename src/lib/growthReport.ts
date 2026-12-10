@@ -96,7 +96,20 @@ export interface MonthlyPoint {
   values: Partial<Record<MetricKey, number>>;
 }
 
+export type ProjectStage = 'before' | 'after' | 'followup';
+
 export interface GrowthReport {
+  /** recurring = gestão mensal; project = otimização única (antes e depois). */
+  mode: 'recurring' | 'project';
+  project: {
+    hasBefore: boolean;
+    hasAfter: boolean;
+    hasFollowup: boolean;
+    beforeLabel: string | null;
+    afterLabel: string | null;
+    /** Resumo do que foi feito, escrito pela agência no relatório "Depois". */
+    deliveryNotes: string;
+  } | null;
   partnership: {
     startDate: string | null;
     endDate: string | null;
@@ -289,6 +302,26 @@ export function buildGrowthReport(input: GrowthInput): GrowthReport {
   }
   const months = [...byMonth.entries()].sort(([a], [b]) => a.localeCompare(b));
 
+  // Projeto de otimização única: relatórios marcados como Antes / Depois / Acompanhamento
+  const published = (input.reports || []).filter((r) => r && (!r.status || r.status === 'published'));
+  const byTime = (a: ClientReport, b: ClientReport) => (a.updatedAt || a.createdAt || 0) - (b.updatedAt || b.createdAt || 0);
+  const mergeStage = (stage: ProjectStage) => {
+    const list = published.filter((r) => r.projectStage === stage).sort(byTime);
+    if (!list.length) return null;
+    if (stage === 'followup') {
+      // vários acompanhamentos: fica o mês mais recente (juntando os relatórios daquele mês)
+      const lastKey = list.map(reportMonthKey).sort().pop();
+      return list.filter((r) => reportMonthKey(r) === lastKey).reduce((acc, r) => mergeReports(acc, r));
+    }
+    return list.reduce((acc, r) => mergeReports(acc, r));
+  };
+  const stageBefore = mergeStage('before');
+  const stageAfter = mergeStage('after');
+  const stageFollowup = mergeStage('followup');
+  const contractForMode = pickContract(input.contracts || []);
+  const mode: GrowthReport['mode'] =
+    contractForMode?.contractType === 'project' || published.some((r) => r.projectStage) ? 'project' : 'recurring';
+
   // 2) Série mensal
   const series: MonthlyPoint[] = months.map(([key, r]) => {
     const values: Partial<Record<MetricKey, number>> = {};
@@ -299,10 +332,26 @@ export function buildGrowthReport(input: GrowthInput): GrowthReport {
     return { key, label: monthLabel(key, r.period), values };
   });
 
-  // 3) Antes x agora: para cada métrica, o primeiro e o último mês que têm o dado
+  // 3) Antes x agora: para cada métrica, o primeiro e o último mês que têm o dado.
+  //    No projeto: o relatório "Antes" contra o "Depois" (ou o acompanhamento mais recente).
   const comparisons: MetricComparison[] = [];
+  const stageEnd = stageFollowup || stageAfter;
+  const stagePoint = (r: ClientReport | null, label: string): MonthlyPoint | null => {
+    if (!r) return null;
+    const values: Partial<Record<MetricKey, number>> = {};
+    for (const def of METRIC_DEFS) {
+      const v = metricValue(r, def.key);
+      if (v !== null) values[def.key] = v;
+    }
+    return { key: label, label, values };
+  };
+  const pairStart = mode === 'project' ? stagePoint(stageBefore, 'Antes') : null;
+  const pairEnd = mode === 'project' ? stagePoint(stageEnd, stageFollowup ? `Acompanhamento (${monthLabel(reportMonthKey(stageFollowup))})` : 'Depois') : null;
   for (const def of METRIC_DEFS) {
-    const points = series.filter((p) => p.values[def.key] !== undefined);
+    const points =
+      pairStart && pairEnd
+        ? [pairStart, pairEnd].filter((p) => p.values[def.key] !== undefined)
+        : series.filter((p) => p.values[def.key] !== undefined);
     if (points.length < 2) continue;
     const first = points[0];
     const last = points[points.length - 1];
@@ -399,7 +448,8 @@ export function buildGrowthReport(input: GrowthInput): GrowthReport {
   const contract = pickContract(input.contracts || []);
   const contractStart = contract ? parseYmd(contract.startDate) : null;
   const firstReportMonth = months.length ? parseYmd(`${months[0][0]}-01`) : null;
-  const start =
+  // Projeto: começa no início do contrato (o relatório "Antes" costuma ser do mês anterior)
+  const start = mode === 'project' && contractStart ? contractStart :
     contractStart && firstReportMonth
       ? (contractStart < firstReportMonth ? contractStart : firstReportMonth)
       : contractStart || firstReportMonth;
@@ -422,7 +472,7 @@ export function buildGrowthReport(input: GrowthInput): GrowthReport {
   // 9) Marcos conquistados (só com dado real)
   const milestones: GrowthMilestone[] = [];
   const cmp = (k: MetricKey) => comparisons.find((c) => c.key === k);
-  for (const m of [24, 12, 6, 3]) {
+  for (const m of mode === 'project' ? [] : [24, 12, 6, 3]) {
     if (monthsElapsed >= m) {
       milestones.push({
         id: `months_${m}`,
@@ -436,9 +486,9 @@ export function buildGrowthReport(input: GrowthInput): GrowthReport {
   if (reviews) {
     const crossed = [1000, 500, 300, 200, 100, 50].find((t) => reviews.before < t && reviews.after >= t);
     if (crossed) {
-      milestones.push({ id: `reviews_${crossed}`, title: `${crossed} avaliações no Google`, detail: `Eram ${reviews.before} em ${reviews.beforePeriod}; agora são ${reviews.after}.` });
+      milestones.push({ id: `reviews_${crossed}`, title: `${crossed} avaliações no Google`, detail: mode === 'project' ? `Eram ${reviews.before} antes da otimização; agora são ${reviews.after}.` : `Eram ${reviews.before} em ${reviews.beforePeriod}; agora são ${reviews.after}.` });
     } else if (reviews.diff > 0) {
-      milestones.push({ id: 'reviews_growth', title: `+${reviews.diff} avaliações`, detail: `De ${reviews.before} para ${reviews.after} desde ${reviews.beforePeriod}.` });
+      milestones.push({ id: 'reviews_growth', title: `+${reviews.diff} avaliações`, detail: mode === 'project' ? `De ${reviews.before} para ${reviews.after}.` : `De ${reviews.before} para ${reviews.after} desde ${reviews.beforePeriod}.` });
     }
   }
   const rating = cmp('rating');
@@ -483,7 +533,27 @@ export function buildGrowthReport(input: GrowthInput): GrowthReport {
     suggestions.push({ id: 'rank', title: 'Chegar ao top 3 do mapa', detail: `Hoje a posição é ${rank.after}. O top 3 concentra a maior parte dos cliques.` });
   }
 
+  if (mode === 'project' && stageAfter && !stageFollowup) {
+    suggestions.unshift({
+      id: 'followup',
+      title: 'Medir de novo em 60 a 90 dias',
+      detail: 'Um relatório de acompanhamento mostra como o perfil continuou depois da entrega da otimização.',
+    });
+  }
+
   return {
+    mode,
+    project:
+      mode === 'project'
+        ? {
+            hasBefore: Boolean(stageBefore),
+            hasAfter: Boolean(stageAfter),
+            hasFollowup: Boolean(stageFollowup),
+            beforeLabel: stageBefore ? monthLabel(reportMonthKey(stageBefore), stageBefore.period) : null,
+            afterLabel: stageEnd ? monthLabel(reportMonthKey(stageEnd), stageEnd.period) : null,
+            deliveryNotes: String(stageAfter?.workDone?.notes || '').trim(),
+          }
+        : null,
     partnership: {
       startDate: start ? toYmd(start) : null,
       endDate: end ? toYmd(end) : null,
@@ -523,6 +593,7 @@ function mergeReports(older: ClientReport, newer: ClientReport): ClientReport {
       photos: (num(older.workDone?.photos) || 0) + (num(newer.workDone?.photos) || 0),
       reviewsAnswered: (num(older.workDone?.reviewsAnswered) || 0) + (num(newer.workDone?.reviewsAnswered) || 0),
       profileUpdates: (num(older.workDone?.profileUpdates) || 0) + (num(newer.workDone?.profileUpdates) || 0),
+      notes: newer.workDone?.notes || older.workDone?.notes || '',
     },
   };
 }

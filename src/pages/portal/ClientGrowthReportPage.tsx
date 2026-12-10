@@ -71,8 +71,8 @@ export default function ClientGrowthReportPage() {
   );
 
   useEffect(() => {
-    if (data) document.title = `Relatório de evolução · ${data.client.name}`;
-  }, [data]);
+    if (data) document.title = `${report?.mode === 'project' ? 'Antes e depois' : 'Relatório de evolução'} · ${data.client.name}`;
+  }, [data, report]);
 
   const backToPortal = () => {
     const qs = new URLSearchParams(searchParams);
@@ -110,7 +110,7 @@ export default function ClientGrowthReportPage() {
 
       <main className="max-w-4xl mx-auto px-4 sm:px-6 py-8 print:p-0 space-y-6">
         <header className="rounded-2xl border border-[#E5E2DC] p-6 sm:p-8" style={{ background: 'linear-gradient(150deg,#FFFFFF 40%,#F6F1E6)' }}>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#8A6D36]">Relatório de evolução</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#8A6D36]">{report.mode === 'project' ? 'Relatório antes e depois' : 'Relatório de evolução'}</p>
           <h1 className="mt-2 text-3xl sm:text-4xl font-semibold tracking-tight text-[#171717]">{data.client.name}</h1>
           <p className="mt-2 text-sm text-[#6B6B6B]">
             Preparado por <strong className="text-[#171717]">{data.agency.name}</strong> · {generatedAt}

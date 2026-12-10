@@ -64,6 +64,8 @@ export interface ReportFormState {
   workProfileUpdates: Num;
   workNotes: string;
   nextSteps: string;
+  /** Otimização única: '' = relatório mensal normal. */
+  projectStage: '' | 'before' | 'after' | 'followup';
   externalUrl: string;
   status: string;
 }
@@ -105,6 +107,7 @@ export function emptyReportForm(overrides: Partial<ReportFormState> = {}): Repor
     workProfileUpdates: '',
     workNotes: '',
     nextSteps: '',
+    projectStage: '',
     externalUrl: '',
     status: 'published',
     ...overrides,
@@ -231,6 +234,7 @@ export function reportToForm(rep: ClientReport): ReportFormState {
     workProfileUpdates: opt(rep.workDone?.profileUpdates),
     workNotes: rep.workDone?.notes || '',
     nextSteps: rep.nextSteps || '',
+    projectStage: rep.projectStage || '',
     externalUrl: rep.externalUrl || '',
     status: rep.status,
   });
