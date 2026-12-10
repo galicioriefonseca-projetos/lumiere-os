@@ -409,7 +409,8 @@ export default function ClientPortalPage() {
           />
         )}
 
-        {activeTab === 'growth' && (
+        {/* Link da pesquisa já respondida/cancelada cai na Evolução */}
+        {(activeTab === 'growth' || (activeTab === 'survey' && !shownSurvey)) && (
           <GrowthJourneyView
             report={growthReport}
             agencyName={agency.name}

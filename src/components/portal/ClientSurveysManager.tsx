@@ -7,6 +7,7 @@ import {
   Lightbulb,
   Link2,
   Loader2,
+  MessageCircle,
   MessageSquareQuote,
   Send,
   Star,
@@ -19,13 +20,14 @@ import { copyTextToClipboard } from '@/lib/utils';
 import {
   ClientSurvey,
   DEFAULT_SURVEY_QUESTIONS,
+  SurveyCompany,
   SurveyTestimonialAnswer,
   buildSurveyOverview,
+  buildSurveyWhatsAppMessage,
+  waNumber,
 } from '@/lib/clientSurvey';
 
-interface Company {
-  id: string;
-  name: string;
+interface Company extends SurveyCompany {
   source?: string;
 }
 
@@ -104,6 +106,18 @@ export default function ClientSurveysManager({ companies, selectedCompanyId, age
     [eligible, surveys]
   );
 
+  const openWhatsApp = (clientId: string, reminder = false) => {
+    const company = companies.find((c) => c.id === clientId);
+    if (!company) return;
+    const text = encodeURIComponent(buildSurveyWhatsAppMessage({ company, agencyName, origin: window.location.origin, reminder }));
+    const number = waNumber(company.phone);
+    window.open(number ? `https://wa.me/${number}?text=${text}` : `https://wa.me/?text=${text}`, '_blank', 'noopener');
+    if (!number) toast.info('Esta empresa não tem telefone cadastrado: escolha o contato no WhatsApp.');
+    if (company.portalAccess === 'none' && !company.inviteToken) {
+      toast.info('Esta empresa ainda não tem acesso ao portal. Gere um convite na aba Convites para ela conseguir responder.');
+    }
+  };
+
   const send = async (clientId: string) => {
     if (!clientId) return toast.error('Escolha a empresa.');
     setBusy(`send-${clientId}`);
@@ -116,7 +130,11 @@ export default function ClientSurveysManager({ companies, selectedCompanyId, age
       const body = await res.json();
       if (!res.ok) throw new Error(body.error || 'Erro ao enviar.');
       setSurveys((prev) => [body.survey, ...prev]);
-      toast.success(`Pesquisa enviada para ${body.survey.clientName}. Ela aparece na Área do Cliente.`);
+      // O WhatsApp abre pelo botão do aviso (clique do usuário), senão o navegador bloqueia a janela
+      toast.success(`Pesquisa criada para ${body.survey.clientName}. Agora avise pelo WhatsApp.`, {
+        duration: 12000,
+        action: { label: 'Enviar no WhatsApp', onClick: () => openWhatsApp(clientId) },
+      });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Erro ao enviar.');
     } finally {
@@ -176,7 +194,7 @@ export default function ClientSurveysManager({ companies, selectedCompanyId, age
               <MessageSquareQuote className="w-5 h-5 text-[#8A6D36]" /> Pesquisa de satisfação + briefing
             </h3>
             <p className={`text-xs ${muted} mt-1 max-w-xl`}>
-              {DEFAULT_SURVEY_QUESTIONS.length} perguntas, uma por tela (~2 min). O cliente vê o aviso na Área do Cliente; quando responder, você recebe no sino, no celular e por e-mail.
+              {DEFAULT_SURVEY_QUESTIONS.length} perguntas, uma por tela (~2 min). Depois de criar, avise o cliente pelo WhatsApp com a mensagem pronta; quando ele responder, você recebe no sino, no celular e por e-mail.
             </p>
           </div>
           <div className="flex flex-col sm:flex-row gap-2 w-full lg:w-auto">
@@ -362,7 +380,8 @@ export default function ClientSurveysManager({ companies, selectedCompanyId, age
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-[#171717] truncate">{s.clientName}</p>
                     <p className={`text-xs ${muted}`}>
-                      {s.status === 'answered' ? `Respondida em ${fmtDate(s.answeredAt)}` : `Enviada em ${fmtDate(s.sentAt)} · aguardando resposta (${daysSince(s.sentAt)} dia(s))`}
+                      {s.status === 'answered' ? `Respondida em ${fmtDate(s.answeredAt)}` : `Criada em ${fmtDate(s.sentAt)} · aguardando resposta (${plural(daysSince(s.sentAt) || 0, 'dia', 'dias')})`}
+                      {s.status === 'pending' && companies.find((c) => c.id === s.clientId)?.portalAccess !== 'active' && ' · ainda sem acesso ao portal: a mensagem leva o convite'}
                     </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
@@ -372,6 +391,15 @@ export default function ClientSurveysManager({ companies, selectedCompanyId, age
                         <Eye className="w-3.5 h-3.5" /> Ver respostas
                       </button>
                     ) : (
+                      <>
+                      <button
+                        type="button"
+                        onClick={() => openWhatsApp(s.clientId, (daysSince(s.sentAt) || 0) >= 1)}
+                        className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold"
+                        style={{ backgroundColor: '#25D366', color: '#FFFFFF' }}
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" /> {(daysSince(s.sentAt) || 0) >= 1 ? 'Lembrar no WhatsApp' : 'Enviar no WhatsApp'}
+                      </button>
                       <button
                         type="button"
                         onClick={() => cancel(s)}
@@ -380,6 +408,7 @@ export default function ClientSurveysManager({ companies, selectedCompanyId, age
                       >
                         <Trash2 className="w-3.5 h-3.5" /> Cancelar
                       </button>
+                      </>
                     )}
                   </div>
                 </li>

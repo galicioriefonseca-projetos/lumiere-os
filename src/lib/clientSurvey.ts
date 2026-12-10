@@ -327,3 +327,42 @@ export function buildSurveyOverview(surveys: ClientSurvey[]): SurveyOverview {
       .map((s) => ({ surveyId: s.id, clientName: s.clientName, nps: s.summary!.nps as number, improve: s.summary!.improve, answeredAt: s.answeredAt || 0 })),
   };
 }
+
+/** Empresa que recebe a pesquisa, com o que a mensagem de WhatsApp precisa. */
+export interface SurveyCompany {
+  id: string;
+  name: string;
+  contactName?: string;
+  phone?: string;
+  inviteToken?: string;
+  /** active = já criou o acesso ao portal; invited = convite esperando; none = sem convite */
+  portalAccess?: 'active' | 'invited' | 'none';
+}
+
+/** Número no formato do WhatsApp (55 + DDD + número). Sem número: abre o WhatsApp para escolher o contato. */
+export function waNumber(phone?: string): string {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('55') && digits.length >= 12) return digits;
+  return digits.length >= 10 ? `55${digits}` : '';
+}
+
+/**
+ * Mensagem da pesquisa para o WhatsApp. Quem já tem acesso vai direto para a pesquisa;
+ * quem ainda não tem recebe o link de primeiro acesso (depois de criar, a pesquisa aparece no topo do portal).
+ */
+export function buildSurveyWhatsAppMessage(params: { company: SurveyCompany; agencyName: string; origin: string; reminder?: boolean }) {
+  const { company, agencyName, origin, reminder } = params;
+  const firstName = String(company.contactName || '').trim().split(/\s+/)[0] || '';
+  const hello = firstName ? `Oi, ${firstName}! Tudo bem?` : 'Oi! Tudo bem?';
+  const surveyLink = `${origin}/portal/pesquisa`;
+  const opening = reminder
+    ? `${hello} Passando para lembrar da nossa pesquisa rápida sobre o trabalho da ${agencyName} com a ${company.name}. 😊`
+    : `${hello} Queremos ouvir você sobre o trabalho da ${agencyName} com a ${company.name}. 😊`;
+  const body = 'São 2 minutinhos, uma pergunta por tela, pelo celular mesmo. Sua resposta vai direto para a nossa equipe e ajuda a gente a planejar os próximos meses com você.';
+  if (company.portalAccess === 'active' || !company.inviteToken) {
+    return `${opening}\n\n${body}\n\n👉 Responda aqui (entre com o seu e-mail de acesso):\n${surveyLink}\n\nObrigado pela parceria! 🙏`;
+  }
+  return `${opening}\n\n${body}\n\n1️⃣ Crie seu acesso à Área do Cliente (1 minuto, pode ser com sua conta Google):\n${origin}/portal/convite?token=${encodeURIComponent(company.inviteToken)}\n\n2️⃣ A pesquisa aparece logo no topo. Depois, é só entrar quando quiser em:\n${origin}/portal/entrar\n\nObrigado pela parceria! 🙏`;
+}
+
