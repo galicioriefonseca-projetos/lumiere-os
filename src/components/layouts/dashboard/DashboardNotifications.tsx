@@ -6,6 +6,7 @@ import {
   CalendarPlus,
   CalendarX2,
   CheckCheck,
+  MessageSquareQuote,
   Sparkles,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
@@ -125,6 +126,12 @@ export function DashboardNotifications() {
           icon: CalendarPlus,
           iconColor: 'text-[#8A6D36]',
           bgColor: 'bg-[#F5F1E9] border-[#E5E2DC]',
+        };
+      case 'client_survey_answered':
+        return {
+          icon: MessageSquareQuote,
+          iconColor: 'text-[#8A6D36]',
+          bgColor: 'bg-[#F6F1E6] border-[#E9DCC0]',
         };
       default:
         return {

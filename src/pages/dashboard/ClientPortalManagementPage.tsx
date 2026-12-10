@@ -1,5 +1,6 @@
 import { ClientMissionsManager } from '@/components/portal/ClientMissionsManager';
 import React, { useState, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import { GmbPerformanceFields } from '@/components/portal/GmbPerformanceFields';
 import { buildGmbMetrics, buildWorkDone, emptyReportForm, findPreviousReport, reportToForm, type ReportFormState } from '@/components/portal/reportForm';
 import { useAuth } from '../../contexts/AuthContext';
@@ -30,6 +31,7 @@ import {
   Users, 
   TrendingUp, 
   CalendarClock,
+  MessageSquareQuote,
   DollarSign, 
   Calendar, 
   Sparkles, 
@@ -64,6 +66,7 @@ import { ClientReport, ClientContract, ClientPortalInvite, ClientApproval, Clien
 import { copyTextToClipboard, openExternalUrl } from '@/lib/utils';
 import { RENEWAL_WINDOW_DAYS, addMonthsYmd, parseYmd, toYmd } from '@/lib/growthReport';
 import { formatFileSize, openContractPdf, uploadContractPdf, validateContractPdf } from '@/lib/contractFile';
+import ClientSurveysManager from '@/components/portal/ClientSurveysManager';
 
 /** Dias até o fim do contrato, só quando já está na janela de renovação (ou venceu há até 30 dias). */
 function contractRenewalInfo(c: ClientContract): { days: number } | null {
@@ -91,7 +94,17 @@ const buildPortalWhatsAppMessage = (name: string, agencyName: string, link: stri
 
 export default function ClientPortalManagementPage() {
   const { currentUser, salonData, isPlatformAdmin } = useAuth();
-  const [activeTab, setActiveTab] = useState<'systemUsers' | 'invites' | 'reports' | 'comparison' | 'contracts' | 'approvals' | 'deliverables' | 'tickets' | 'serviceRequests' | 'missions'>('systemUsers');
+  type ManagementTab = 'systemUsers' | 'invites' | 'reports' | 'comparison' | 'contracts' | 'approvals' | 'deliverables' | 'tickets' | 'serviceRequests' | 'missions' | 'surveys';
+  // Abre direto numa aba pelo link (ex.: notificação de pesquisa respondida → ?tab=surveys)
+  const [activeTab, setActiveTab] = useState<ManagementTab>(() => {
+    const fromUrl = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('tab') : null;
+    return fromUrl === 'surveys' || fromUrl === 'contracts' || fromUrl === 'missions' ? fromUrl : 'systemUsers';
+  });
+  const location = useLocation();
+  useEffect(() => {
+    const fromUrl = new URLSearchParams(location.search).get('tab');
+    if (fromUrl === 'surveys' || fromUrl === 'contracts' || fromUrl === 'missions') setActiveTab(fromUrl);
+  }, [location.search]);
 
   // Loading states
   const [loading, setLoading] = useState(true);
@@ -1194,6 +1207,18 @@ export default function ClientPortalManagementPage() {
         >
           <CheckCircle2 className="w-4 h-4" />
           Aprovações ({filteredApprovals.length})
+        </button>
+
+        <button
+          onClick={() => setActiveTab('surveys')}
+          className={`px-4 py-2.5 text-xs font-semibold rounded-t-xl transition-all flex items-center gap-2 border-b-2 shrink-0 ${
+            activeTab === 'surveys'
+              ? 'border-[#DFC498] text-[#DFC498] bg-[#0A261E]'
+              : 'border-transparent text-[#8FAEA2] hover:text-white'
+          }`}
+        >
+          <MessageSquareQuote className="w-4 h-4" />
+          Pesquisas
         </button>
 
         <button
@@ -2369,6 +2394,14 @@ export default function ClientPortalManagementPage() {
             </div>
           )}
         </div>
+      )}
+
+      {activeTab === 'surveys' && (
+        <ClientSurveysManager
+          companies={availableCompanies}
+          selectedCompanyId={selectedAgencyCompanyId}
+          agencyName={salonData?.name || 'nossa agência'}
+        />
       )}
 
       {/* TAB 5: CRONOGRAMA / ENTREGÁVEIS */}

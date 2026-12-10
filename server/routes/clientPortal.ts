@@ -7,6 +7,17 @@ import { env } from "../config/env.js";
 import { withDeveloperAuth } from "../shared/gemini.js";
 import crypto from "crypto";
 import { FieldValue } from "firebase-admin/firestore";
+import { notifySalonManagers } from "../services/fcmNotifications.js";
+import { sendEmail } from "../shared/email.js";
+import {
+  DEFAULT_SURVEY_QUESTIONS,
+  DEFAULT_SURVEY_TITLE,
+  SURVEY_TEMPLATE_VERSION,
+  defaultSurveyIntro,
+  sanitizeSurveyAnswers,
+  summarizeSurvey,
+  type SurveyQuestion,
+} from "../../src/lib/clientSurvey.js";
 
 export const clientPortalRoutes = Router();
 
@@ -1175,6 +1186,8 @@ clientPortalRoutes.get("/client-view", publicLimiter, async (req, res) => {
             .docs.map((d: any) => ({ id: d.id, ...d.data() }))
             .sort((a: any, b: any) => (a.order ?? 0) - (b.order ?? 0))
         : [],
+      surveys: await listClientSurveys(adminDb, finalSalonId, finalClientId || null, userEmail, isPreview),
+      agencyReviewUrl: String(salonData?.portalSettings?.agencyReviewUrl || ""),
       isPreview
     });
   } catch (error: any) {
@@ -2112,6 +2125,214 @@ clientPortalRoutes.get("/contracts/:id/file", async (req, res) => {
   } catch (error: any) {
     console.error("[ClientPortal download-contract-file]", error);
     return res.status(500).json({ error: "Erro ao abrir o PDF." });
+  }
+});
+
+// ----------------------------------------------------
+// 8c. PESQUISA DE SATISFAÇÃO + BRIEFING
+// ----------------------------------------------------
+function escapeHtml(v: unknown) {
+  return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
+}
+
+/** Pesquisas visíveis ao cliente (ou na pré-visualização): pendentes e respondidas, sem as canceladas. */
+async function listClientSurveys(adminDb: any, salonId: string, clientId: string | null, email: string, isPreview: boolean) {
+  try {
+    const col = adminDb.collection(`salons/${salonId}/clientSurveys`);
+    const snap = clientId ? await col.where("clientId", "==", clientId).get() : email && !isPreview ? await col.where("clientEmail", "==", email).get() : null;
+    if (!snap) return [];
+    return snap.docs
+      .map((d: any) => ({ id: d.id, ...d.data() }))
+      .filter((s: any) => s.status !== "canceled")
+      .sort((a: any, b: any) => (b.sentAt || 0) - (a.sentAt || 0));
+  } catch (err) {
+    console.warn("[ClientPortal surveys] leitura ignorada:", err);
+    return [];
+  }
+}
+
+clientPortalRoutes.get("/surveys", async (req, res) => {
+  try {
+    const { salonId } = await getAuthenticatedUserAndSalon(req);
+    if (!salonId) return res.status(403).json({ error: "Agência não identificada." });
+    const snap = await getAdminDb().collection(`salons/${salonId}/clientSurveys`).get();
+    const surveys = snap.docs.map((d: any) => ({ id: d.id, ...d.data() })).sort((a: any, b: any) => (b.sentAt || 0) - (a.sentAt || 0));
+    const salonSnap = await getAdminDb().collection("salons").doc(salonId).get();
+    return res.json({ surveys, agencyReviewUrl: String(salonSnap.data()?.portalSettings?.agencyReviewUrl || "") });
+  } catch (error: any) {
+    console.error("[ClientPortal surveys list]", error);
+    return res.status(500).json({ error: "Erro ao carregar pesquisas." });
+  }
+});
+
+clientPortalRoutes.post("/surveys", async (req, res) => {
+  try {
+    const { salonId, user } = await getAuthenticatedUserAndSalon(req);
+    if (!salonId) return res.status(403).json({ error: "Agência não identificada." });
+    const clientId = String(req.body?.clientId || "").trim();
+    if (!clientId) return res.status(400).json({ error: "Escolha a empresa que vai receber a pesquisa." });
+
+    const adminDb = getAdminDb();
+    const clientSnap = await adminDb.collection(`salons/${salonId}/clients`).doc(clientId).get();
+    if (!clientSnap.exists) return res.status(404).json({ error: "Empresa não encontrada." });
+    const client = clientSnap.data() || {};
+    const salonSnap = await adminDb.collection("salons").doc(salonId).get();
+    const agencyName = salonSnap.data()?.name || "nossa agência";
+
+    const col = adminDb.collection(`salons/${salonId}/clientSurveys`);
+    const pending = await col.where("clientId", "==", clientId).where("status", "==", "pending").limit(1).get();
+    if (!pending.empty) {
+      return res.status(409).json({ error: "Esta empresa já tem uma pesquisa esperando resposta." });
+    }
+
+    const ref = col.doc();
+    const now = Date.now();
+    const survey = {
+      id: ref.id,
+      salonId,
+      clientId,
+      clientName: String(client.name || client.companyName || "Cliente"),
+      clientEmail: String(client.email || "").toLowerCase().trim(),
+      title: String(req.body?.title || "").trim().slice(0, 120) || DEFAULT_SURVEY_TITLE,
+      intro: String(req.body?.intro || "").trim().slice(0, 600) || defaultSurveyIntro(agencyName),
+      questions: DEFAULT_SURVEY_QUESTIONS,
+      templateVersion: SURVEY_TEMPLATE_VERSION,
+      status: "pending",
+      sentAt: now,
+      sentBy: user.uid,
+      answeredAt: null,
+      answers: null,
+      summary: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await ref.set(survey);
+    return res.json({ success: true, survey });
+  } catch (error: any) {
+    console.error("[ClientPortal surveys create]", error);
+    return res.status(500).json({ error: "Erro ao enviar a pesquisa." });
+  }
+});
+
+clientPortalRoutes.delete("/surveys/:id", async (req, res) => {
+  try {
+    const { salonId } = await getAuthenticatedUserAndSalon(req);
+    if (!salonId) return res.status(403).json({ error: "Agência não identificada." });
+    const ref = getAdminDb().collection(`salons/${salonId}/clientSurveys`).doc(req.params.id);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: "Pesquisa não encontrada." });
+    // Respondida fica guardada como histórico; pendente é cancelada (some do portal do cliente)
+    if (snap.data()?.status === "answered") return res.status(409).json({ error: "Pesquisa já respondida fica no histórico." });
+    await ref.update({ status: "canceled", updatedAt: Date.now() });
+    return res.json({ success: true });
+  } catch (error: any) {
+    console.error("[ClientPortal surveys cancel]", error);
+    return res.status(500).json({ error: "Erro ao cancelar a pesquisa." });
+  }
+});
+
+/** Link de avaliação da agência no Google, mostrado a quem dá nota 9 ou 10. */
+clientPortalRoutes.put("/surveys-settings", async (req, res) => {
+  try {
+    const { salonId } = await getAuthenticatedUserAndSalon(req);
+    if (!salonId) return res.status(403).json({ error: "Agência não identificada." });
+    const url = String(req.body?.agencyReviewUrl || "").trim();
+    if (url && !/^https:\/\/[^\s]+$/i.test(url)) return res.status(400).json({ error: "Cole um link que comece com https://" });
+    await getAdminDb().collection("salons").doc(salonId).set({ portalSettings: { agencyReviewUrl: url } }, { merge: true });
+    return res.json({ success: true, agencyReviewUrl: url });
+  } catch (error: any) {
+    console.error("[ClientPortal surveys settings]", error);
+    return res.status(500).json({ error: "Erro ao salvar o link." });
+  }
+});
+
+/** O cliente responde. Só quem é o cliente da pesquisa; a pré-visualização da agência não responde. */
+clientPortalRoutes.post("/surveys/:id/answer", async (req, res) => {
+  try {
+    const user = await verifyIdToken(req);
+    const adminDb = getAdminDb();
+    const salonId = String(req.body?.salonId || "").trim();
+    if (!salonId) return res.status(400).json({ error: "Agência não informada." });
+
+    const ref = adminDb.collection(`salons/${salonId}/clientSurveys`).doc(req.params.id);
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: "Pesquisa não encontrada." });
+    const survey = snap.data() || {};
+    if (survey.status === "answered") return res.status(409).json({ error: "Esta pesquisa já foi respondida. Obrigado!" });
+    if (survey.status !== "pending") return res.status(410).json({ error: "Esta pesquisa não está mais disponível." });
+
+    const email = String(user.email || "").toLowerCase().trim();
+    const userSnap = await adminDb.collection("users").doc(user.uid).get();
+    const userData = userSnap.exists ? userSnap.data() || {} : {};
+    let allowed =
+      (survey.clientEmail && survey.clientEmail === email) ||
+      (userData.clientId && userData.clientId === survey.clientId && [userData.salonId, userData.agencySalonId].includes(salonId));
+    if (!allowed && email) {
+      const byEmail = await adminDb.collection("portal_clients_by_email").doc(email).get();
+      const b = byEmail.exists ? byEmail.data() || {} : {};
+      allowed = b.clientId === survey.clientId && b.salonId === salonId;
+    }
+    if (!allowed) {
+      const clientDoc = await adminDb.collection(`salons/${salonId}/clients`).doc(survey.clientId).get();
+      allowed = clientDoc.exists && String(clientDoc.data()?.email || "").toLowerCase().trim() === email && Boolean(email);
+    }
+    if (!allowed) return res.status(403).json({ error: "Só a empresa que recebeu a pesquisa pode responder." });
+
+    const questions: SurveyQuestion[] = Array.isArray(survey.questions) && survey.questions.length ? survey.questions : DEFAULT_SURVEY_QUESTIONS;
+    const result = sanitizeSurveyAnswers(questions, req.body?.answers);
+    if ("error" in result) return res.status(400).json({ error: result.error });
+    const summary = summarizeSurvey(questions, result.answers);
+    const now = Date.now();
+
+    await ref.update({ status: "answered", answers: result.answers, summary, answeredAt: now, answeredByEmail: email, answeredByUid: user.uid, updatedAt: now });
+
+    // Avisos para a agência (não bloqueiam a resposta do cliente)
+    const clientName = String(survey.clientName || "Cliente");
+    const isAlert = summary.npsGroup === "detractor";
+    const npsText = summary.nps !== null ? `nota ${summary.nps}/10` : "sem nota";
+    const title = isAlert ? `⚠️ ${clientName} deu ${npsText} na pesquisa` : `${clientName} respondeu a pesquisa (${npsText})`;
+    const body = isAlert
+      ? (summary.improve ? `"${summary.improve.slice(0, 120)}". Vale ligar hoje.` : "Vale ligar hoje para entender o que aconteceu.")
+      : summary.interests.length
+        ? `Interesse em: ${summary.interests.join(", ")}.`
+        : "Veja as respostas no painel.";
+    const actionUrl = "/dashboard/portal-clientes?tab=surveys";
+    await notifySalonManagers({ salonId, title, body, type: "client_survey_answered", actionUrl, tag: `survey-${req.params.id}`, urgent: isAlert, extra: { surveyId: req.params.id, clientName } }).catch((err) =>
+      console.warn("[ClientPortal surveys notify]", err)
+    );
+
+    const salonSnap = await adminDb.collection("salons").doc(salonId).get();
+    const salon = salonSnap.data() || {};
+    const to = String(salon.ownerEmail || salon.email || "");
+    if (to) {
+      const rows = [
+        ["Nota de indicação", summary.nps !== null ? `${summary.nps}/10` : "—"],
+        ["Média das áreas", summary.ratingAvg !== null ? `${summary.ratingAvg} de 5` : "—"],
+        ["Prioridade", summary.priorities.join(", ") || "—"],
+        ["Interesse em", summary.interests.join(", ") || "—"],
+        ["O que mais valoriza", summary.valued || "—"],
+        ["O que melhorar", summary.improve || "—"],
+      ];
+      const appUrl = String(env.app?.url || process.env.APP_URL || "https://lumiere-os.vercel.app").replace(/\/$/, "");
+      await sendEmail({
+        to,
+        subject: title.replace("⚠️ ", "Atenção: "),
+        html: `<div style="font-family:Arial,sans-serif;color:#171717;max-width:560px">
+          <h2 style="margin:0 0 4px">${escapeHtml(clientName)} respondeu a pesquisa</h2>
+          <p style="color:#6B6B6B;margin:0 0 16px">${escapeHtml(survey.title || "Pesquisa de satisfação")}</p>
+          ${isAlert ? '<p style="background:#FEF2F2;border:1px solid #FECACA;color:#991B1B;padding:10px 12px;border-radius:8px">Nota baixa: vale ligar hoje para entender o que aconteceu.</p>' : ""}
+          <table style="border-collapse:collapse;width:100%;font-size:14px">${rows
+            .map(([k, v]) => `<tr><td style="padding:8px;border-bottom:1px solid #EEE;color:#6B6B6B;width:42%">${escapeHtml(k)}</td><td style="padding:8px;border-bottom:1px solid #EEE">${escapeHtml(v)}</td></tr>`)
+            .join("")}</table>
+          <p style="margin-top:20px"><a href="${appUrl}${actionUrl}" style="background:#171717;color:#fff;padding:10px 16px;border-radius:8px;text-decoration:none">Ver respostas completas</a></p>
+        </div>`,
+      }).catch((err: unknown) => console.warn("[ClientPortal surveys email]", err));
+    }
+
+    return res.json({ success: true, summary, agencyReviewUrl: String(salon?.portalSettings?.agencyReviewUrl || "") });
+  } catch (error: any) {
+    console.error("[ClientPortal surveys answer]", error);
+    return res.status(500).json({ error: "Erro ao enviar suas respostas. Tente de novo." });
   }
 });
 
