@@ -4,6 +4,8 @@ import { formatMetric } from '@/lib/growthReport';
 interface Point {
   label: string;
   value: number;
+  /** Mês de reorganização do perfil: marcado no gráfico. */
+  transition?: boolean;
 }
 
 interface Props {
@@ -31,7 +33,7 @@ export default function GrowthLineChart({ points, decimals = 0, invert = false, 
   }, []);
   if (points.length < 2) return null;
   const padX = 28;
-  const padTop = 24;
+  const padTop = points.some((p) => p.transition) ? 34 : 24;
   const padBottom = 28;
   const values = points.map((p) => p.value);
   const min = Math.min(...values);
@@ -58,10 +60,20 @@ export default function GrowthLineChart({ points, decimals = 0, invert = false, 
       </defs>
       <line x1={padX} x2={width - padX} y1={height - padBottom} y2={height - padBottom} stroke="#E5E2DC" />
       <path d={area} fill="url(#growthArea)" />
+      {points.map((p, i) =>
+        p.transition ? (
+          <g key={`t-${i}`}>
+            <line x1={x(i)} x2={x(i)} y1={padTop - 6} y2={height - padBottom} stroke="#D97706" strokeDasharray="4 4" strokeOpacity={0.7} />
+            <text x={x(i)} y={padTop - 10} textAnchor="middle" fontSize="10" fontWeight={600} fill="#B45309">
+              reorganização
+            </text>
+          </g>
+        ) : null
+      )}
       <path d={path} fill="none" stroke="#B89B5E" strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" />
       {points.map((p, i) => (
         <g key={`${p.label}-${i}`}>
-          <circle cx={x(i)} cy={y(p.value)} r={3.5} fill="#FFFFFF" stroke="#8A6D36" strokeWidth={2} />
+          <circle cx={x(i)} cy={y(p.value)} r={3.5} fill="#FFFFFF" stroke={p.transition ? '#D97706' : '#8A6D36'} strokeWidth={2} />
           {(i === 0 || i === points.length - 1 || i % showEvery === 0) && (
             <>
               <text x={x(i)} y={y(p.value) - 9} textAnchor="middle" fontSize="11" fontWeight={600} fill="#171717">

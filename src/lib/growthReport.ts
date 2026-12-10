@@ -94,6 +94,9 @@ export interface MonthlyPoint {
   key: string;
   label: string;
   values: Partial<Record<MetricKey, number>>;
+  /** Mês de reorganização do perfil: aparece no gráfico, mas não entra nas comparações. */
+  transition?: boolean;
+  transitionNote?: string;
 }
 
 export type ProjectStage = 'before' | 'after' | 'followup';
@@ -109,7 +112,15 @@ export interface GrowthReport {
     afterLabel: string | null;
     /** Resumo do que foi feito, escrito pela agência no relatório "Depois". */
     deliveryNotes: string;
+    /** O "depois" disponível é de um mês de reorganização (resultado real vem no próximo relatório). */
+    afterIsTransition: boolean;
   } | null;
+  /** Perfil criado do zero: o "antes" é zero (o perfil não existia). */
+  newProfile: boolean;
+  /** Meses de reorganização marcados pela agência. */
+  transitionMonths: { label: string; note: string }[];
+  /** Mês mais recente deixado fora das comparações por ser de reorganização. */
+  excludedTransitionLabel: string | null;
   partnership: {
     startDate: string | null;
     endDate: string | null;
@@ -321,6 +332,7 @@ export function buildGrowthReport(input: GrowthInput): GrowthReport {
   const contractForMode = pickContract(input.contracts || []);
   const mode: GrowthReport['mode'] =
     contractForMode?.contractType === 'project' || published.some((r) => r.projectStage) ? 'project' : 'recurring';
+  const newProfile = Boolean((input.contracts || []).some((c) => c && c.status !== 'canceled' && c.newProfile));
 
   // 2) Série mensal
   const series: MonthlyPoint[] = months.map(([key, r]) => {
@@ -329,7 +341,14 @@ export function buildGrowthReport(input: GrowthInput): GrowthReport {
       const v = metricValue(r, def.key);
       if (v !== null) values[def.key] = v;
     }
-    return { key, label: monthLabel(key, r.period), values };
+    const monthReports = published.filter((x) => reportMonthKey(x) === key);
+    const flagged = monthReports.find((x) => x.transitionMonth);
+    return {
+      key,
+      label: monthLabel(key, r.period),
+      values,
+      ...(flagged ? { transition: true, transitionNote: String(flagged.transitionNote || '').trim() } : {}),
+    };
   });
 
   // 3) Antes x agora: para cada métrica, o primeiro e o último mês que têm o dado.
@@ -345,19 +364,31 @@ export function buildGrowthReport(input: GrowthInput): GrowthReport {
     }
     return { key: label, label, values };
   };
-  const pairStart = mode === 'project' ? stagePoint(stageBefore, 'Antes') : null;
+  // Perfil criado do zero: o "antes" é zero em tudo que se mede (o perfil não existia)
+  const zeroPoint: MonthlyPoint = {
+    key: 'antes',
+    label: 'Antes (não existia)',
+    values: { calls: 0, directionRequests: 0, websiteClicks: 0, chatClicks: 0, bookings: 0, totalInteractions: 0, peopleViewedProfile: 0, searchImpressions: 0, mapsImpressions: 0, reviewsCount: 0 },
+  };
+  const pairStart = mode === 'project' ? (newProfile && !stageBefore ? zeroPoint : stagePoint(stageBefore, 'Antes')) : null;
   const pairEnd = mode === 'project' ? stagePoint(stageEnd, stageFollowup ? `Acompanhamento (${monthLabel(reportMonthKey(stageFollowup))})` : 'Depois') : null;
+  // Gestão mensal: meses de reorganização ficam fora (a queda é esperada e passageira)
+  const comparableSeries = series.filter((p) => !p.transition);
+  const lastPoint = series[series.length - 1];
+  const excludedTransitionLabel = mode === 'recurring' && lastPoint?.transition ? lastPoint.label : null;
+  const recurringBase = newProfile && mode === 'recurring' ? [zeroPoint, ...comparableSeries] : comparableSeries;
   for (const def of METRIC_DEFS) {
     const points =
       pairStart && pairEnd
         ? [pairStart, pairEnd].filter((p) => p.values[def.key] !== undefined)
-        : series.filter((p) => p.values[def.key] !== undefined);
+        : recurringBase.filter((p) => p.values[def.key] !== undefined);
     if (points.length < 2) continue;
     const first = points[0];
     const last = points[points.length - 1];
     const before = first.values[def.key] as number;
     const after = last.values[def.key] as number;
     if (before === 0 && after === 0) continue; // nada a comparar (ex.: agendamentos 0 → 0)
+    if (first === zeroPoint && def.key === 'rating') continue;
     const diff = after - before;
     const changePct = before !== 0 ? Number((((after - before) / Math.abs(before)) * 100).toFixed(1)) : null;
     const improved = def.lowerIsBetter ? after < before : after > before;
@@ -482,11 +513,36 @@ export function buildGrowthReport(input: GrowthInput): GrowthReport {
       break;
     }
   }
+  if (newProfile) {
+    milestones.unshift({
+      id: 'new_profile',
+      title: 'Perfil criado do zero',
+      detail: start ? `A empresa passou a existir no Google em ${start.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}.` : 'A empresa passou a existir no Google com a nossa parceria.',
+    });
+  }
+  // Reorganização: o mês seguinte superou o mês anterior à mudança
+  for (let i = 1; i < series.length - 1; i += 1) {
+    if (!series[i].transition) continue;
+    const beforeT = series[i - 1].values.totalInteractions;
+    const afterT = series.slice(i + 1).find((p) => !p.transition)?.values.totalInteractions;
+    if (typeof beforeT === 'number' && typeof afterT === 'number' && afterT > beforeT) {
+      milestones.push({
+        id: `recovered_${series[i].key}`,
+        title: 'Voltou mais forte depois da reorganização',
+        detail: `Interações: ${beforeT} antes da mudança, ${series[i].values.totalInteractions ?? '—'} no mês da reorganização (${series[i].label}) e ${afterT} depois.`,
+      });
+      break;
+    }
+  }
   const reviews = cmp('reviewsCount');
   if (reviews) {
     const crossed = [1000, 500, 300, 200, 100, 50].find((t) => reviews.before < t && reviews.after >= t);
-    if (crossed) {
+    if (crossed && reviews.before === 0) {
+      milestones.push({ id: `reviews_first_${crossed}`, title: `Primeiras ${reviews.after} avaliações`, detail: 'Começou do zero e já tem avaliações de clientes reais.' });
+    } else if (crossed) {
       milestones.push({ id: `reviews_${crossed}`, title: `${crossed} avaliações no Google`, detail: mode === 'project' ? `Eram ${reviews.before} antes da otimização; agora são ${reviews.after}.` : `Eram ${reviews.before} em ${reviews.beforePeriod}; agora são ${reviews.after}.` });
+    } else if (reviews.diff > 0 && reviews.before === 0) {
+      milestones.push({ id: 'reviews_first', title: `Primeiras ${reviews.after} avaliações`, detail: 'Começou do zero e já tem avaliações de clientes reais.' });
     } else if (reviews.diff > 0) {
       milestones.push({ id: 'reviews_growth', title: `+${reviews.diff} avaliações`, detail: mode === 'project' ? `De ${reviews.before} para ${reviews.after}.` : `De ${reviews.before} para ${reviews.after} desde ${reviews.beforePeriod}.` });
     }
@@ -520,7 +576,8 @@ export function buildGrowthReport(input: GrowthInput): GrowthReport {
       suggestions.push({ id: 'pillar', title: `Fortalecer ${weakest.label.toLowerCase()}`, detail: `É o pilar mais baixo do Local Score hoje (${Math.round(weakest.after)}/100).` });
     }
   }
-  const dropped = comparisons
+  const afterIsTransitionFlag = Boolean(mode === 'project' && !stageFollowup && stageAfter && (stageAfter.transitionMonth || series.find((p) => p.key === reportMonthKey(stageAfter))?.transition));
+  const dropped = afterIsTransitionFlag ? undefined : comparisons
     .filter((c) => METRIC_DEFS.find((d) => d.key === c.key)?.kind === 'monthly' && !c.improved && c.changePct !== null && c.changePct <= -10)
     .sort((a, b) => (a.changePct as number) - (b.changePct as number))[0];
   if (dropped) {
@@ -534,11 +591,19 @@ export function buildGrowthReport(input: GrowthInput): GrowthReport {
   }
 
   if (mode === 'project' && stageAfter && !stageFollowup) {
-    suggestions.unshift({
-      id: 'followup',
-      title: 'Medir de novo em 60 a 90 dias',
-      detail: 'Um relatório de acompanhamento mostra como o perfil continuou depois da entrega da otimização.',
-    });
+    suggestions.unshift(
+      afterIsTransitionFlag
+        ? {
+            id: 'followup',
+            title: 'Ver o resultado no próximo relatório',
+            detail: 'O mês da entrega teve a reorganização do perfil. O relatório de acompanhamento do mês seguinte mostra o efeito real da otimização.',
+          }
+        : {
+            id: 'followup',
+            title: 'Medir de novo em 60 a 90 dias',
+            detail: 'Um relatório de acompanhamento mostra como o perfil continuou depois da entrega da otimização.',
+          }
+    );
   }
 
   return {
@@ -552,8 +617,12 @@ export function buildGrowthReport(input: GrowthInput): GrowthReport {
             beforeLabel: stageBefore ? monthLabel(reportMonthKey(stageBefore), stageBefore.period) : null,
             afterLabel: stageEnd ? monthLabel(reportMonthKey(stageEnd), stageEnd.period) : null,
             deliveryNotes: String(stageAfter?.workDone?.notes || '').trim(),
+            afterIsTransition: afterIsTransitionFlag,
           }
         : null,
+    newProfile,
+    transitionMonths: series.filter((p) => p.transition).map((p) => ({ label: p.label, note: p.transitionNote || '' })),
+    excludedTransitionLabel,
     partnership: {
       startDate: start ? toYmd(start) : null,
       endDate: end ? toYmd(end) : null,

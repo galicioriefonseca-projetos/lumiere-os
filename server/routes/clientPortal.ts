@@ -1408,6 +1408,8 @@ clientPortalRoutes.post("/reports", async (req, res) => {
       } : undefined,
       nextSteps: typeof req.body?.nextSteps === "string" ? req.body.nextSteps.slice(0, 1500) : undefined,
       projectStage,
+      transitionMonth: req.body?.transitionMonth === true,
+      transitionNote: req.body?.transitionMonth === true ? String(req.body?.transitionNote || "").trim().slice(0, 200) : "",
       externalUrl: externalUrl || "",
       fileUrl: fileUrl || "",
       status: status === "draft" ? "draft" : "published",
@@ -1443,6 +1445,10 @@ clientPortalRoutes.put("/reports/:id", async (req, res) => {
     delete updatePayload.id;
     delete updatePayload.salonId;
     if ("projectStage" in updatePayload) updatePayload.projectStage = normalizeProjectStage(updatePayload.projectStage);
+    if ("transitionMonth" in updatePayload) {
+      updatePayload.transitionMonth = updatePayload.transitionMonth === true;
+      updatePayload.transitionNote = updatePayload.transitionMonth ? String(updatePayload.transitionNote || "").trim().slice(0, 200) : "";
+    }
     if ("localScoreMetrics" in updatePayload) {
       const isLocalScoreUpdate = (updatePayload.reportType || snap.data()?.reportType) === "local_score";
       updatePayload.localScoreMetrics = isLocalScoreUpdate ? sanitizeLocalScoreMetrics(updatePayload.localScoreMetrics) : null;
@@ -1948,6 +1954,7 @@ clientPortalRoutes.post("/contracts", async (req, res) => {
       endDate: endDate || "Indeterminado (Recorrente)",
       status: status || "active",
       durationMonths: Number.isFinite(Number(durationMonths)) && Number(durationMonths) > 0 ? Math.min(120, Math.round(Number(durationMonths))) : null,
+      newProfile: req.body?.newProfile === true,
       scope: scope || "",
       signedDocumentUrl: signedDocumentUrl || "",
       paymentTerms: paymentTerms || "Mensal via Pix / Boleto",

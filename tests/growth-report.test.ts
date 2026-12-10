@@ -101,6 +101,54 @@ describe('Jornada de Crescimento', () => {
     expect(g.suggestions.some((s) => s.id === 'followup')).toBe(false);
   });
 
+  it('perfil criado do zero: o antes é zero, aparece como novo e soma desde a criação', () => {
+    const g = buildGrowthReport({
+      now,
+      contracts: [{ id: 'p', title: 'Criação do perfil', contractType: 'project', newProfile: true, startDate: '2026-09-01', endDate: '2026-09-30', status: 'active' } as any],
+      reports: [rep('2026-10', { calls: 6, directionRequests: 20, reviewsCount: 8, rating: 5 }, { projectStage: 'after' })],
+    });
+    expect(g.newProfile).toBe(true);
+    expect(g.comparisons.find((c) => c.key === 'calls')).toMatchObject({ before: 0, after: 6, changePct: null, beforePeriod: 'Antes (não existia)' });
+    expect(g.comparisons.find((c) => c.key === 'rating')).toBeUndefined();
+    expect(g.growthIndexPct).toBeNull();
+    expect(g.milestones[0].id).toBe('new_profile');
+    expect(g.milestones.some((m) => m.title === 'Primeiras 8 avaliações')).toBe(true);
+    expect(g.totals.calls).toBe(6);
+  });
+
+  it('mês de reorganização: marcado no gráfico, fora das comparações e com marco de recuperação', () => {
+    const g = buildGrowthReport({
+      now,
+      reports: [
+        rep('2026-07', { calls: 4, directionRequests: 30 }),
+        rep('2026-08', { calls: 1, directionRequests: 9 }, { transitionMonth: true, transitionNote: 'Troca da categoria principal' }),
+        rep('2026-09', { calls: 6, directionRequests: 40 }),
+        rep('2026-10', { calls: 2, directionRequests: 12 }, { transitionMonth: true }),
+      ],
+    });
+    // ago e out ficam fora: compara jul (4) com set (6)
+    expect(g.comparisons.find((c) => c.key === 'calls')).toMatchObject({ before: 4, after: 6, afterPeriod: 'set/26' });
+    expect(g.excludedTransitionLabel).toBe('out/26');
+    expect(g.transitionMonths).toEqual([{ label: 'ago/26', note: 'Troca da categoria principal' }, { label: 'out/26', note: '' }]);
+    expect(g.series.find((p) => p.key === '2026-08')?.transition).toBe(true);
+    expect(g.milestones.some((m) => m.id === 'recovered_2026-08')).toBe(true);
+    // a queda do mês de reorganização não vira sugestão de "recuperar"
+    expect(g.suggestions.some((s) => s.id.startsWith('recover_'))).toBe(false);
+  });
+
+  it('otimização entregue num mês de reorganização: avisa e sugere o próximo relatório', () => {
+    const g = buildGrowthReport({
+      now,
+      reports: [
+        rep('2026-09', { calls: 5, directionRequests: 30 }, { projectStage: 'before' }),
+        rep('2026-10', { calls: 2, directionRequests: 10 }, { projectStage: 'after', transitionMonth: true }),
+      ],
+    });
+    expect(g.project?.afterIsTransition).toBe(true);
+    expect(g.suggestions[0]).toMatchObject({ id: 'followup', title: 'Ver o resultado no próximo relatório' });
+    expect(g.suggestions.some((s) => s.id.startsWith('recover_'))).toBe(false);
+  });
+
   it('não inventa: sem dois meses com a métrica, não há comparação nem índice', () => {
     const g = buildGrowthReport({ now, reports: [rep('2026-11', { calls: 30 })] });
     expect(g.comparisons).toEqual([]);

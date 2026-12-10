@@ -44,7 +44,14 @@ function plural(n: number, one: string, many: string) {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-function Change({ pct, diff, improved, decimals, lowerIsBetter, absolute }: { pct: number | null; diff: number; improved: boolean; decimals: number; lowerIsBetter: boolean; absolute: boolean }) {
+function Change({ pct, diff, improved, decimals, lowerIsBetter, absolute, absoluteFromZero = false }: { pct: number | null; diff: number; improved: boolean; decimals: number; lowerIsBetter: boolean; absolute: boolean; absoluteFromZero?: boolean }) {
+  if (pct === null && diff > 0 && !lowerIsBetter && absoluteFromZero) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border-emerald-200">
+        <ArrowUpRight className="w-3.5 h-3.5" /> novo
+      </span>
+    );
+  }
   if (diff === 0) {
     return (
       <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#77746D]">
@@ -81,7 +88,7 @@ export default function GrowthJourneyView({ report, agencyName, clientName, vari
   const chartPoints = activeChartKey
     ? report.series
         .filter((s) => s.values[activeChartKey] !== undefined)
-        .map((s) => ({ label: s.label, value: s.values[activeChartKey] as number }))
+        .map((s) => ({ label: s.label, value: s.values[activeChartKey] as number, transition: s.transition }))
     : [];
 
   const workItems = [
@@ -123,7 +130,7 @@ export default function GrowthJourneyView({ report, agencyName, clientName, vari
       : { label: 'Otimização em andamento', tone: 'bg-amber-50 text-amber-800 border-amber-200' }
     : statusInfo[p.status];
   // Totais acumulados só fazem sentido na gestão mensal
-  const showTotals = !isProject && totalItems.length > 0;
+  const showTotals = (!isProject || report.newProfile) && totalItems.length > 0;
 
   if (!report.hasData && p.status === 'no_contract') {
     return (
@@ -171,6 +178,11 @@ export default function GrowthJourneyView({ report, agencyName, clientName, vari
                 <CalendarClock className="w-3.5 h-3.5" /> {badge.label}
               </span>
             )}
+            {report.newProfile && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E9DCC0] bg-[#F6F1E6] px-3 py-1 text-xs font-semibold text-[#6E5426]">
+                <Sparkles className="w-3.5 h-3.5" /> Perfil criado do zero
+              </span>
+            )}
             {!isPrint && onOpenFullReport && (
               <button
                 type="button"
@@ -187,7 +199,9 @@ export default function GrowthJourneyView({ report, agencyName, clientName, vari
         {isProject && proj && (
           <ol className="mt-5 grid grid-cols-3 gap-2 text-center">
             {[
-              { label: 'Antes', done: proj.hasBefore, sub: proj.beforeLabel || 'diagnóstico' },
+              report.newProfile && !proj.hasBefore
+                ? { label: 'Antes', done: true, sub: 'perfil não existia' }
+                : { label: 'Antes', done: proj.hasBefore, sub: proj.beforeLabel || 'diagnóstico' },
               { label: 'Otimização', done: proj.hasAfter, sub: '30 dias de trabalho' },
               { label: 'Depois', done: proj.hasAfter, sub: proj.hasAfter ? proj.afterLabel || 'entregue' : 'na entrega' },
             ].map((stepItem, i) => (
@@ -240,7 +254,7 @@ export default function GrowthJourneyView({ report, agencyName, clientName, vari
           {showTotals && (
             <div className={`${card} ${report.growthIndexPct !== null ? 'lg:col-span-3' : 'lg:col-span-5'}`}>
               <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[#8A6D36]">
-                <Sparkles className="w-3.5 h-3.5" /> Desde o início, o seu perfil gerou
+                <Sparkles className="w-3.5 h-3.5" /> {report.newProfile ? 'Desde a criação, o seu perfil gerou' : 'Desde o início, o seu perfil gerou'}
               </p>
               <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 gap-4">
                 {totalItems.map(([k, label]) => (
@@ -261,16 +275,30 @@ export default function GrowthJourneyView({ report, agencyName, clientName, vari
         <section className={card}>
           <h4 className="text-sm font-semibold text-[#171717]">{isProject ? 'Antes e depois' : 'Antes x agora'}</h4>
           <p className={`text-xs ${muted} mt-0.5`}>
-            {isProject
+            {isProject && report.newProfile && !proj?.hasBefore
+              ? `Antes: o perfil não existia no Google. Depois: o relatório de ${proj?.hasFollowup ? 'acompanhamento' : 'entrega'}${proj?.afterLabel ? ` (${proj.afterLabel})` : ''}.`
+              : isProject
               ? `Relatório de antes da otimização${proj?.beforeLabel ? ` (${proj.beforeLabel})` : ''} comparado com o de ${proj?.hasFollowup ? 'acompanhamento' : 'depois'}${proj?.afterLabel ? ` (${proj.afterLabel})` : ''}.`
-              : 'Primeiro e último mês em que cada número foi medido.'}
+              : report.newProfile
+                ? 'Antes: o perfil não existia no Google. Agora: o último mês medido.'
+                : 'Primeiro e último mês em que cada número foi medido.'}
           </p>
+          {report.excludedTransitionLabel && (
+            <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              {report.excludedTransitionLabel} foi o mês de reorganização do perfil e ficou fora desta comparação: a queda nesse período é esperada e passageira. Ele aparece no gráfico abaixo.
+            </p>
+          )}
+          {isProject && proj?.afterIsTransition && (
+            <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              O "depois" é do mês da reorganização do perfil, quando os números costumam cair por um tempo. O efeito real da otimização aparece no próximo relatório de acompanhamento.
+            </p>
+          )}
           <div className="mt-4 grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
             {report.comparisons.map((c) => (
               <div key={c.key} className="rounded-xl border border-[#EFECE6] bg-[#FCFBF9] p-3 sm:p-4" style={{ breakInside: 'avoid' }}>
                 <div className="flex flex-col-reverse items-start sm:flex-row sm:items-start justify-between gap-1.5 sm:gap-2">
                   <p className="text-xs font-medium text-[#44423E]">{c.label}</p>
-                  <Change pct={c.changePct} diff={c.diff} improved={c.improved} decimals={c.decimals} lowerIsBetter={c.lowerIsBetter} absolute={METRIC_DEFS.find((d) => d.key === c.key)?.kind === 'level'} />
+                  <Change pct={c.changePct} diff={c.diff} improved={c.improved} decimals={c.decimals} lowerIsBetter={c.lowerIsBetter} absolute={METRIC_DEFS.find((d) => d.key === c.key)?.kind === 'level'} absoluteFromZero={c.before === 0 && METRIC_DEFS.find((d) => d.key === c.key)?.kind === 'monthly'} />
                 </div>
                 <div className="mt-2 sm:mt-3 flex items-end gap-2 sm:gap-3">
                   <div>
@@ -322,6 +350,24 @@ export default function GrowthJourneyView({ report, agencyName, clientName, vari
           <div className="mt-4">
             <GrowthLineChart points={chartPoints} decimals={activeDef.decimals || 0} invert={activeDef.lowerIsBetter} />
           </div>
+        </section>
+      )}
+
+      {report.transitionMonths.length > 0 && (
+        <section className="rounded-2xl border border-amber-200 bg-amber-50/60 p-5" style={{ breakInside: 'avoid' }}>
+          <h4 className="text-sm font-semibold text-[#171717]">Por que houve uma queda?</h4>
+          <p className={`mt-1 text-xs ${muted} leading-relaxed`}>
+            Mudanças grandes no perfil, como categoria, nome, endereço ou uma nova verificação, podem fazer o Google reavaliar o perfil. Nesse período os números
+            costumam oscilar e depois voltam a subir. Por isso esses meses aparecem marcados e não entram nas comparações.
+          </p>
+          <ul className="mt-3 space-y-1.5">
+            {report.transitionMonths.map((t) => (
+              <li key={t.label} className="text-sm text-[#171717]">
+                <strong>{t.label}</strong>
+                {t.note ? `: ${t.note}` : ': reorganização do perfil'}
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 
