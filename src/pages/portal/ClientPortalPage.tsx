@@ -21,6 +21,7 @@ import {
   Phone, 
   Mail, 
   MessageSquare, 
+  MessageSquareQuote,
   LogOut, 
   Loader2, 
   Sparkles, 
@@ -48,6 +49,8 @@ import ReportsAnalyticsTab from '@/components/portal/ReportsAnalyticsTab';
 import LocalScoreReportView from '@/components/portal/LocalScoreReportView';
 import LocalScoreEvolutionCard from '@/components/portal/LocalScoreEvolutionCard';
 import GrowthJourneyView from '@/components/portal/GrowthJourneyView';
+import ClientSurveyPanel from '@/components/portal/ClientSurveyPanel';
+import type { ClientSurvey } from '@/lib/clientSurvey';
 import { buildGrowthReport, parseYmd } from '@/lib/growthReport';
 import { openContractPdf } from '@/lib/contractFile';
 import GoogleBusinessMap from '@/components/maps/GoogleBusinessMap';
@@ -75,6 +78,8 @@ interface ClientPortalData {
   tickets: any[];
   deliverables: any[];
   missions?: ClientMission[];
+  surveys?: ClientSurvey[];
+  agencyReviewUrl?: string;
   isPreview: boolean;
 }
 
@@ -82,13 +87,13 @@ export default function ClientPortalPage() {
   const { currentUser, userData, logout } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const validTabs = ['growth', 'reports', 'missions', 'approvals', 'calendar', 'contracts', 'services'];
+  const validTabs = ['growth', 'survey', 'reports', 'missions', 'approvals', 'calendar', 'contracts', 'services'];
   // A Evolução é a porta de entrada: o cliente vê primeiro o quanto cresceu
   const queryTab = searchParams.get('tab') || 'growth';
   const initialTab = validTabs.includes(queryTab) ? (queryTab as any) : 'growth';
 
   const [activeTab, setActiveTab] = useState<
-    'growth' | 'reports' | 'missions' | 'approvals' | 'calendar' | 'contracts' | 'services'
+    'growth' | 'survey' | 'reports' | 'missions' | 'approvals' | 'calendar' | 'contracts' | 'services'
   >(initialTab);
 
   /** Troca de aba sem perder a pré-visualização da agência. */
@@ -226,7 +231,10 @@ export default function ClientPortalPage() {
     );
   }
 
-  const { agency, client, reports, contracts, approvals = [], tickets = [], deliverables = [], missions = [], isPreview } = portalData;
+  const { agency, client, reports, contracts, approvals = [], tickets = [], deliverables = [], missions = [], surveys = [], isPreview } = portalData;
+  // Pesquisa em destaque: a pendente; se não houver, a última respondida
+  const pendingSurvey = surveys.find((sv) => sv.status === 'pending') || null;
+  const shownSurvey = pendingSurvey || surveys.find((sv) => sv.status === 'answered') || null;
   const pendingMissions = missions.filter((m) => m.owner !== 'agency' && m.status !== 'done').length;
   /** PDF guardado no sistema tem prioridade; o link externo fica como alternativa. */
   const openSignedContract = (contract: ClientContract) => {
@@ -337,6 +345,7 @@ export default function ClientPortalPage() {
           {(
             [
               { id: 'growth', label: 'Evolução', icon: <TrendingUp className="w-4 h-4" /> },
+              shownSurvey && { id: 'survey', label: 'Pesquisa', icon: <MessageSquareQuote className="w-4 h-4" />, badge: pendingSurvey ? 1 : 0 },
               { id: 'reports', label: 'Relatórios', icon: <FileText className="w-4 h-4" />, count: reports.length },
               { id: 'missions', label: 'Plano de ação', icon: <Target className="w-4 h-4" />, badge: pendingMissions },
               approvals.length > 0 && { id: 'approvals', label: 'Aprovações', icon: <CheckCircle2 className="w-4 h-4" />, badge: pendingApprovalsCount },
@@ -365,7 +374,41 @@ export default function ClientPortalPage() {
 
       {/* Main Body */}
       <main className="max-w-6xl w-full mx-auto p-4 sm:p-6 flex-1 space-y-6">
-        
+
+        {pendingSurvey && activeTab !== 'survey' && (
+          <button
+            type="button"
+            onClick={() => goToTab('survey')}
+            className="w-full text-left rounded-2xl border border-[#E9DCC0] p-4 sm:p-5 flex items-center gap-4 transition-shadow hover:shadow-md"
+            style={{ background: 'linear-gradient(120deg,#FFFFFF,#F6F1E6)' }}
+          >
+            <span className="w-11 h-11 shrink-0 rounded-2xl bg-white border border-[#E9DCC0] flex items-center justify-center">
+              <MessageSquareQuote className="w-5 h-5 text-[#8A6D36]" />
+            </span>
+            <span className="flex-1 min-w-0">
+              <span className="block text-sm font-semibold text-[#171717]">Sua opinião importa: {pendingSurvey.title.toLowerCase()}</span>
+              <span className="block text-xs text-[#6B6B6B]">Leva uns 2 minutos e ajuda a {agency.name} a fazer um trabalho ainda melhor para você.</span>
+            </span>
+            <span className="hidden sm:inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold" style={{ backgroundColor: '#171717', color: '#FFFFFF' }}>
+              Responder
+            </span>
+          </button>
+        )}
+
+        {activeTab === 'survey' && shownSurvey && (
+          <ClientSurveyPanel
+            key={shownSurvey.id}
+            survey={shownSurvey}
+            agencyName={agency.name}
+            agencyReviewUrl={portalData.agencyReviewUrl}
+            isPreview={isPreview}
+            getIdToken={() => (currentUser ? currentUser.getIdToken() : Promise.reject(new Error('Entre novamente.')))}
+            onAnswered={(updated) =>
+              setPortalData((prev) => (prev ? { ...prev, surveys: (prev.surveys || []).map((sv) => (sv.id === updated.id ? updated : sv)) } : prev))
+            }
+          />
+        )}
+
         {activeTab === 'growth' && (
           <GrowthJourneyView
             report={growthReport}

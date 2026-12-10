@@ -451,3 +451,89 @@ export async function sendTestPushForUser(params: {
 
   return { tokensCount, successCount, failureCount, errors };
 }
+
+/**
+ * Avisa a equipe de gestão de um salão (dono, gerente, admin): sino do sistema + push no celular.
+ * Usado por eventos do portal do cliente (ex.: pesquisa de satisfação respondida).
+ */
+export async function notifySalonManagers(params: {
+  salonId: string;
+  title: string;
+  body: string;
+  type: string;
+  actionUrl: string;
+  tag?: string;
+  urgent?: boolean;
+  extra?: Record<string, string | number | boolean>;
+}): Promise<{ inAppCreated: boolean; pushSentCount: number }> {
+  const adminDb = getAdminDb();
+  let inAppCreated = false;
+  let pushSentCount = 0;
+
+  try {
+    const notifRef = adminDb.collection(`salons/${params.salonId}/notifications`).doc();
+    await notifRef.set({
+      id: notifRef.id,
+      type: params.type,
+      title: params.title,
+      message: params.body,
+      actionUrl: params.actionUrl,
+      priority: params.urgent ? "high" : "normal",
+      ...(params.extra || {}),
+      read: false,
+      createdAt: Date.now(),
+    });
+    inAppCreated = true;
+  } catch (err) {
+    console.warn("[FCM Service] Falha ao gravar notificação interna:", err);
+  }
+
+  try {
+    const tokenSources = new Map<string, FirebaseFirestore.DocumentReference[]>();
+    const [salonSnap, managersSnap] = await Promise.all([
+      adminDb.doc(`salons/${params.salonId}`).get(),
+      adminDb.collection("users").where("salonId", "==", params.salonId).get(),
+    ]);
+    const ownerId = salonSnap.exists ? String(salonSnap.data()?.ownerId || "") : "";
+    for (const doc of managersSnap.docs) {
+      const role = String(doc.data()?.role || "").toLowerCase();
+      if (doc.id === ownerId || ["owner", "manager", "admin"].includes(role)) collectTokensFromDoc(doc, tokenSources);
+    }
+    if (ownerId && !managersSnap.docs.some((d) => d.id === ownerId)) {
+      collectTokensFromDoc(await adminDb.doc(`users/${ownerId}`).get(), tokenSources);
+    }
+    if (tokenSources.size === 0) return { inAppCreated, pushSentCount };
+
+    const messaging = getAdminMessaging();
+    await Promise.all(
+      Array.from(tokenSources.entries()).map(async ([token, refs]) => {
+        try {
+          await messaging.send({
+            token,
+            notification: { title: params.title, body: params.body },
+            data: { type: params.type, salonId: params.salonId, title: params.title, body: params.body, click_action: params.actionUrl },
+            webpush: {
+              headers: { Urgency: params.urgent ? "high" : "normal" },
+              notification: {
+                title: params.title,
+                body: params.body,
+                icon: "/icons/icon-192x192.png",
+                badge: "/icons/icon-192x192.png",
+                tag: params.tag || `lumiere-${params.type}`,
+                renotify: true,
+              },
+              fcmOptions: { link: params.actionUrl },
+            },
+          });
+          pushSentCount += 1;
+        } catch (err: unknown) {
+          const errCode = typeof err === "object" && err !== null && "code" in err ? String((err as { code?: unknown }).code || "") : "";
+          if (DEAD_TOKEN_CODES.has(errCode)) await pruneDeadToken(token, refs);
+        }
+      })
+    );
+  } catch (err) {
+    if (!isFirebaseAdminCredentialError(err)) console.warn("[FCM Service] Push para a gestão falhou:", err);
+  }
+  return { inAppCreated, pushSentCount };
+}
