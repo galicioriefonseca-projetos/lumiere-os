@@ -44,7 +44,14 @@ function plural(n: number, one: string, many: string) {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-function Change({ pct, diff, improved, decimals, lowerIsBetter, absolute }: { pct: number | null; diff: number; improved: boolean; decimals: number; lowerIsBetter: boolean; absolute: boolean }) {
+function Change({ pct, diff, improved, decimals, lowerIsBetter, absolute, absoluteFromZero = false }: { pct: number | null; diff: number; improved: boolean; decimals: number; lowerIsBetter: boolean; absolute: boolean; absoluteFromZero?: boolean }) {
+  if (pct === null && diff > 0 && !lowerIsBetter && absoluteFromZero) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border-emerald-200">
+        <ArrowUpRight className="w-3.5 h-3.5" /> novo
+      </span>
+    );
+  }
   if (diff === 0) {
     return (
       <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#77746D]">
@@ -81,7 +88,7 @@ export default function GrowthJourneyView({ report, agencyName, clientName, vari
   const chartPoints = activeChartKey
     ? report.series
         .filter((s) => s.values[activeChartKey] !== undefined)
-        .map((s) => ({ label: s.label, value: s.values[activeChartKey] as number }))
+        .map((s) => ({ label: s.label, value: s.values[activeChartKey] as number, transition: s.transition }))
     : [];
 
   const workItems = [
@@ -115,7 +122,15 @@ export default function GrowthJourneyView({ report, agencyName, clientName, vari
     } : { label: 'Contrato em andamento', tone: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
     ended: showRenewal ? { label: 'Contrato encerrado', tone: 'bg-red-50 text-red-800 border-red-200' } : null,
   };
-  const badge = statusInfo[p.status];
+  const isProject = report.mode === 'project';
+  const proj = report.project;
+  const badge = isProject
+    ? proj?.hasAfter
+      ? { label: proj.hasFollowup ? 'Otimização entregue · acompanhamento' : 'Otimização entregue', tone: 'bg-emerald-50 text-emerald-800 border-emerald-200' }
+      : { label: 'Otimização em andamento', tone: 'bg-amber-50 text-amber-800 border-amber-200' }
+    : statusInfo[p.status];
+  // Totais acumulados só fazem sentido na gestão mensal
+  const showTotals = (!isProject || report.newProfile) && totalItems.length > 0;
 
   if (!report.hasData && p.status === 'no_contract') {
     return (
@@ -123,7 +138,7 @@ export default function GrowthJourneyView({ report, agencyName, clientName, vari
         <div className="w-12 h-12 rounded-2xl bg-[#F6F1E6] border border-[#E9DCC0] flex items-center justify-center mx-auto mb-3">
           <TrendingUp className="w-6 h-6 text-[#8A6D36]" />
         </div>
-        <h3 className="text-base font-semibold text-[#171717]">Sua jornada de crescimento começa aqui</h3>
+        <h3 className="text-base font-semibold text-[#171717]">{isProject ? 'O antes e depois da sua otimização aparece aqui' : 'Sua jornada de crescimento começa aqui'}</h3>
         <p className={`text-sm ${muted} max-w-md mx-auto mt-1`}>
           Assim que a {agencyName} publicar os primeiros relatórios, você vai ver aqui a evolução da sua empresa mês a mês.
         </p>
@@ -138,21 +153,34 @@ export default function GrowthJourneyView({ report, agencyName, clientName, vari
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
           <div className="space-y-1">
             <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[#8A6D36]">
-              <Handshake className="w-3.5 h-3.5" /> Jornada de crescimento
+              <Handshake className="w-3.5 h-3.5" /> {isProject ? 'Projeto de otimização' : 'Jornada de crescimento'}
             </p>
             <h3 className="text-xl font-semibold text-[#171717]">
               {clientName} + {agencyName}
             </h3>
-            <p className={`text-sm ${muted}`}>
-              {p.startDate ? `Juntos desde ${fmtDate(p.startDate)}` : 'Parceria em andamento'}
-              {p.monthsElapsed > 0 && ` · ${plural(p.monthsElapsed, 'mês', 'meses')} de trabalho`}
-              {report.reportsCount > 0 && ` · ${plural(report.reportsCount, 'mês relatado', 'meses relatados')}`}
-            </p>
+            {isProject ? (
+              <p className={`text-sm ${muted}`}>
+                {p.contractTitle || 'Otimização do Perfil da Empresa no Google'}
+                {p.startDate && ` · início em ${fmtDate(p.startDate)}`}
+                {p.endDate && ` · prazo de entrega: ${fmtDate(p.endDate)}`}
+              </p>
+            ) : (
+              <p className={`text-sm ${muted}`}>
+                {p.startDate ? `Juntos desde ${fmtDate(p.startDate)}` : 'Parceria em andamento'}
+                {p.monthsElapsed > 0 && ` · ${plural(p.monthsElapsed, 'mês', 'meses')} de trabalho`}
+                {report.reportsCount > 0 && ` · ${plural(report.reportsCount, 'mês relatado', 'meses relatados')}`}
+              </p>
+            )}
           </div>
           <div className="flex flex-col items-start sm:items-end gap-2">
             {badge && (
               <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${badge.tone}`}>
                 <CalendarClock className="w-3.5 h-3.5" /> {badge.label}
+              </span>
+            )}
+            {report.newProfile && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E9DCC0] bg-[#F6F1E6] px-3 py-1 text-xs font-semibold text-[#6E5426]">
+                <Sparkles className="w-3.5 h-3.5" /> Perfil criado do zero
               </span>
             )}
             {!isPrint && onOpenFullReport && (
@@ -168,7 +196,27 @@ export default function GrowthJourneyView({ report, agencyName, clientName, vari
           </div>
         </div>
 
-        {p.monthsTotal !== null && p.progressPct !== null && (
+        {isProject && proj && (
+          <ol className="mt-5 grid grid-cols-3 gap-2 text-center">
+            {[
+              report.newProfile && !proj.hasBefore
+                ? { label: 'Antes', done: true, sub: 'perfil não existia' }
+                : { label: 'Antes', done: proj.hasBefore, sub: proj.beforeLabel || 'diagnóstico' },
+              { label: 'Otimização', done: proj.hasAfter, sub: '30 dias de trabalho' },
+              { label: 'Depois', done: proj.hasAfter, sub: proj.hasAfter ? proj.afterLabel || 'entregue' : 'na entrega' },
+            ].map((stepItem, i) => (
+              <li key={stepItem.label} className={`rounded-xl border px-2 py-3 ${stepItem.done ? 'border-[#E9DCC0] bg-[#F6F1E6]' : 'border-[#EFECE6] bg-[#FCFBF9]'}`}>
+                <span className={`mx-auto flex w-6 h-6 items-center justify-center rounded-full text-[11px] font-semibold ${stepItem.done ? '' : 'border border-[#D8D4CC] text-[#9E9889]'}`} style={stepItem.done ? { backgroundColor: '#8A6D36', color: '#FFFFFF' } : undefined}>
+                  {stepItem.done ? '✓' : i + 1}
+                </span>
+                <span className="mt-1.5 block text-xs font-semibold text-[#171717]">{stepItem.label}</span>
+                <span className={`block text-[11px] ${muted}`}>{stepItem.sub}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+
+        {!isProject && p.monthsTotal !== null && p.progressPct !== null && (
           <div className="mt-5 space-y-2">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-0.5 text-xs">
               <span className="font-semibold text-[#171717]">
@@ -187,26 +235,26 @@ export default function GrowthJourneyView({ report, agencyName, clientName, vari
       </section>
 
       {/* 2. Índice de crescimento + totais */}
-      {(report.growthIndexPct !== null || totalItems.length > 0) && (
+      {(report.growthIndexPct !== null || showTotals) && (
         <section className="grid grid-cols-1 lg:grid-cols-5 gap-5">
           {report.growthIndexPct !== null && (
-            <div className={`${card} lg:col-span-2 flex flex-col justify-between`} style={{ background: 'linear-gradient(160deg,#FFFDF8,#F6F1E6)' }}>
+            <div className={`${card} ${showTotals ? 'lg:col-span-2' : 'lg:col-span-5'} flex flex-col justify-between`} style={{ background: 'linear-gradient(160deg,#FFFDF8,#F6F1E6)' }}>
               <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[#8A6D36]">
-                <TrendingUp className="w-3.5 h-3.5" /> Índice de crescimento
+                <TrendingUp className="w-3.5 h-3.5" /> {isProject ? 'Melhora média' : 'Índice de crescimento'}
               </p>
               <p className={`mt-3 text-5xl font-semibold tracking-tight ${report.growthIndexPct >= 0 ? 'text-[#171717]' : 'text-red-700'}`}>
                 {report.growthIndexPct > 0 ? '+' : ''}
                 {formatMetric(report.growthIndexPct, Math.abs(report.growthIndexPct) < 10 ? 1 : 0)}%
               </p>
               <p className={`mt-2 text-xs ${muted} leading-relaxed`}>
-                Média da variação entre {report.firstPeriod} e {report.lastPeriod} de: {report.growthIndexMetrics.join(', ').toLowerCase()}.
+                {isProject ? 'Média da variação do antes para o depois de' : `Média da variação entre ${report.firstPeriod} e ${report.lastPeriod} de`}: {report.growthIndexMetrics.join(', ').toLowerCase()}.
               </p>
             </div>
           )}
-          {totalItems.length > 0 && (
+          {showTotals && (
             <div className={`${card} ${report.growthIndexPct !== null ? 'lg:col-span-3' : 'lg:col-span-5'}`}>
               <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[#8A6D36]">
-                <Sparkles className="w-3.5 h-3.5" /> Desde o início, o seu perfil gerou
+                <Sparkles className="w-3.5 h-3.5" /> {report.newProfile ? 'Desde a criação, o seu perfil gerou' : 'Desde o início, o seu perfil gerou'}
               </p>
               <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 gap-4">
                 {totalItems.map(([k, label]) => (
@@ -225,14 +273,32 @@ export default function GrowthJourneyView({ report, agencyName, clientName, vari
       {/* 3. Antes x agora */}
       {report.comparisons.length > 0 && (
         <section className={card}>
-          <h4 className="text-sm font-semibold text-[#171717]">Antes x agora</h4>
-          <p className={`text-xs ${muted} mt-0.5`}>Primeiro e último mês em que cada número foi medido.</p>
+          <h4 className="text-sm font-semibold text-[#171717]">{isProject ? 'Antes e depois' : 'Antes x agora'}</h4>
+          <p className={`text-xs ${muted} mt-0.5`}>
+            {isProject && report.newProfile && !proj?.hasBefore
+              ? `Antes: o perfil não existia no Google. Depois: o relatório de ${proj?.hasFollowup ? 'acompanhamento' : 'entrega'}${proj?.afterLabel ? ` (${proj.afterLabel})` : ''}.`
+              : isProject
+              ? `Relatório de antes da otimização${proj?.beforeLabel ? ` (${proj.beforeLabel})` : ''} comparado com o de ${proj?.hasFollowup ? 'acompanhamento' : 'depois'}${proj?.afterLabel ? ` (${proj.afterLabel})` : ''}.`
+              : report.newProfile
+                ? 'Antes: o perfil não existia no Google. Agora: o último mês medido.'
+                : 'Primeiro e último mês em que cada número foi medido.'}
+          </p>
+          {report.excludedTransitionLabel && (
+            <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              {report.excludedTransitionLabel} foi o mês de reorganização do perfil e ficou fora desta comparação: a queda nesse período é esperada e passageira. Ele aparece no gráfico abaixo.
+            </p>
+          )}
+          {isProject && proj?.afterIsTransition && (
+            <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              O "depois" é do mês da reorganização do perfil, quando os números costumam cair por um tempo. O efeito real da otimização aparece no próximo relatório de acompanhamento.
+            </p>
+          )}
           <div className="mt-4 grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
             {report.comparisons.map((c) => (
               <div key={c.key} className="rounded-xl border border-[#EFECE6] bg-[#FCFBF9] p-3 sm:p-4" style={{ breakInside: 'avoid' }}>
                 <div className="flex flex-col-reverse items-start sm:flex-row sm:items-start justify-between gap-1.5 sm:gap-2">
                   <p className="text-xs font-medium text-[#44423E]">{c.label}</p>
-                  <Change pct={c.changePct} diff={c.diff} improved={c.improved} decimals={c.decimals} lowerIsBetter={c.lowerIsBetter} absolute={METRIC_DEFS.find((d) => d.key === c.key)?.kind === 'level'} />
+                  <Change pct={c.changePct} diff={c.diff} improved={c.improved} decimals={c.decimals} lowerIsBetter={c.lowerIsBetter} absolute={METRIC_DEFS.find((d) => d.key === c.key)?.kind === 'level'} absoluteFromZero={c.before === 0 && METRIC_DEFS.find((d) => d.key === c.key)?.kind === 'monthly'} />
                 </div>
                 <div className="mt-2 sm:mt-3 flex items-end gap-2 sm:gap-3">
                   <div>
@@ -256,7 +322,7 @@ export default function GrowthJourneyView({ report, agencyName, clientName, vari
       )}
 
       {/* 4. Gráfico mês a mês */}
-      {activeChartKey && activeDef && (
+      {!isProject && activeChartKey && activeDef && (
         <section className={card} style={{ breakInside: 'avoid' }}>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <h4 className="text-sm font-semibold text-[#171717]">Evolução mês a mês · {activeDef.label}</h4>
@@ -287,6 +353,24 @@ export default function GrowthJourneyView({ report, agencyName, clientName, vari
         </section>
       )}
 
+      {report.transitionMonths.length > 0 && (
+        <section className="rounded-2xl border border-amber-200 bg-amber-50/60 p-5" style={{ breakInside: 'avoid' }}>
+          <h4 className="text-sm font-semibold text-[#171717]">Por que houve uma queda?</h4>
+          <p className={`mt-1 text-xs ${muted} leading-relaxed`}>
+            Mudanças grandes no perfil, como categoria, nome, endereço ou uma nova verificação, podem fazer o Google reavaliar o perfil. Nesse período os números
+            costumam oscilar e depois voltam a subir. Por isso esses meses aparecem marcados e não entram nas comparações.
+          </p>
+          <ul className="mt-3 space-y-1.5">
+            {report.transitionMonths.map((t) => (
+              <li key={t.label} className="text-sm text-[#171717]">
+                <strong>{t.label}</strong>
+                {t.note ? `: ${t.note}` : ': reorganização do perfil'}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {/* 5. Local Score por pilar */}
       {report.localScorePillars && report.localScorePillars.length > 0 && (
         <section className={card} style={{ breakInside: 'avoid' }}>
@@ -311,14 +395,17 @@ export default function GrowthJourneyView({ report, agencyName, clientName, vari
       )}
 
       {/* 6. Trabalho entregue + marcos */}
-      {(workItems.length > 0 || report.milestones.length > 0) && (
+      {(workItems.length > 0 || report.milestones.length > 0 || Boolean(isProject && proj?.deliveryNotes)) && (
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {workItems.length > 0 && (
+          {(workItems.length > 0 || Boolean(isProject && proj?.deliveryNotes)) && (
             <div className={card} style={{ breakInside: 'avoid' }}>
               <h4 className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#171717]">
-                <Flag className="w-4 h-4 text-[#8A6D36]" /> Trabalho realizado na parceria
+                <Flag className="w-4 h-4 text-[#8A6D36]" /> {isProject ? 'O que fizemos na otimização' : 'Trabalho realizado na parceria'}
               </h4>
-              {work.monthsWithWork > 0 && work.monthsWithWork < report.reportsCount && (
+              {isProject && proj?.deliveryNotes && (
+                <p className="mt-2 text-sm text-[#44423E] whitespace-pre-line leading-relaxed">{proj.deliveryNotes}</p>
+              )}
+              {!isProject && work.monthsWithWork > 0 && work.monthsWithWork < report.reportsCount && (
                 <p className={`text-[11px] ${muted} mt-0.5`}>
                   Publicações e fotos registradas nos relatórios de {work.workMonths.join(', ')} ({work.monthsWithWork} de {report.reportsCount} meses).
                 </p>

@@ -264,6 +264,7 @@ export default function ClientPortalManagementPage() {
       title: comp ? `Gestão Google Meu Negócio - ${comp.name}` : '',
       clientId: comp?.id || '',
       durationMonths: 12,
+      newProfile: false,
       clientName: comp?.name || '',
       clientEmail: comp?.email || '',
       contractType: 'retainer_monthly',
@@ -337,6 +338,7 @@ export default function ClientPortalManagementPage() {
     title: '',
     clientId: '' as string,
     durationMonths: 12 as number | null,
+    newProfile: false,
     clientName: '',
     clientEmail: '',
     contractType: 'retainer_monthly',
@@ -653,6 +655,9 @@ export default function ClientPortalManagementPage() {
         gmbMetrics: isGmbReport ? buildGmbMetrics(reportForm) : undefined,
         workDone: isGmbReport ? buildWorkDone(reportForm) : undefined,
         nextSteps: isGmbReport ? reportForm.nextSteps.trim() : undefined,
+        projectStage: reportForm.projectStage || null,
+        transitionMonth: reportForm.transitionMonth,
+        transitionNote: reportForm.transitionMonth ? reportForm.transitionNote.trim() : '',
         externalUrl: reportForm.externalUrl,
         status: reportForm.status
       };
@@ -715,6 +720,7 @@ export default function ClientPortalManagementPage() {
         title: contractForm.title,
         clientId: contractForm.clientId || null,
         durationMonths: contractForm.durationMonths || null,
+        newProfile: contractForm.newProfile,
         clientName: contractForm.clientName || 'Geral',
         clientEmail: contractForm.clientEmail,
         contractType: contractForm.contractType,
@@ -2259,6 +2265,7 @@ export default function ClientPortalManagementPage() {
                               title: cont.title,
                               clientId: cont.clientId || '',
                               durationMonths: cont.durationMonths ?? (parseYmd(cont.endDate) ? 0 : null),
+                              newProfile: Boolean(cont.newProfile),
                               clientName: cont.clientName,
                               clientEmail: cont.clientEmail || '',
                               contractType: cont.contractType,
@@ -2844,6 +2851,47 @@ export default function ClientPortalManagementPage() {
             </div>
 
             <div className="space-y-1.5">
+              <Label className="text-xs text-[#8FAEA2]">Momento do relatório</Label>
+              <select
+                value={reportForm.projectStage}
+                onChange={e => setReportForm(prev => ({ ...prev, projectStage: e.target.value as typeof prev.projectStage }))}
+                className="w-full bg-black/30 border border-white/10 text-white rounded-xl h-10 px-3 text-sm focus:border-[#DFC498]"
+              >
+                <option value="">Mensal (gestão recorrente)</option>
+                <option value="before">Otimização única · ANTES (diagnóstico inicial)</option>
+                <option value="after">Otimização única · DEPOIS (entrega)</option>
+                <option value="followup">Otimização única · Acompanhamento (meses depois)</option>
+              </select>
+              {reportForm.projectStage && (
+                <p className="text-[11px] text-[#8FAEA2]">
+                  O portal do cliente mostra o "Antes e depois" comparando o relatório ANTES com o DEPOIS (ou com o acompanhamento mais recente). Pode ser de desempenho ou LocalScore.
+                </p>
+              )}
+              <label className="flex items-start gap-2.5 rounded-xl border border-white/10 bg-black/20 p-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={reportForm.transitionMonth}
+                  onChange={e => setReportForm(prev => ({ ...prev, transitionMonth: e.target.checked }))}
+                  className="mt-0.5 w-4 h-4 accent-[#DFC498]"
+                />
+                <span>
+                  <span className="block text-xs font-semibold text-white">Mês de reorganização do perfil (queda esperada)</span>
+                  <span className="block text-[11px] text-[#8FAEA2]">
+                    Marque quando houve mudança grande (categoria, nome, endereço, nova verificação). O mês aparece marcado no gráfico e fica fora das comparações.
+                  </span>
+                </span>
+              </label>
+              {reportForm.transitionMonth && (
+                <Input
+                  value={reportForm.transitionNote}
+                  onChange={e => setReportForm(prev => ({ ...prev, transitionNote: e.target.value.slice(0, 200) }))}
+                  placeholder="O que mudou? Ex: troca da categoria principal e novo endereço"
+                  className="bg-black/30 border-white/10 text-white rounded-xl h-10 text-sm focus:border-[#DFC498]"
+                />
+              )}
+            </div>
+
+            <div className="space-y-1.5">
               <Label className="text-xs text-[#8FAEA2]">Título do Relatório *</Label>
               <Input
                 required
@@ -3005,6 +3053,56 @@ export default function ClientPortalManagementPage() {
 
           <form onSubmit={handleSaveContract} className="space-y-3.5 pt-2">
             <div className="space-y-1.5">
+              <Label className="text-xs text-[#8FAEA2]">Tipo de trabalho</Label>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { value: 'retainer_monthly', label: 'Gestão mensal', hint: 'recorrente: evolução mês a mês' },
+                  { value: 'project', label: 'Otimização única', hint: 'projeto de 30 dias: antes e depois' },
+                ].map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() =>
+                      setContractForm(prev => {
+                        if (opt.value === prev.contractType) return prev;
+                        const months = opt.value === 'project' ? 1 : 12;
+                        return {
+                          ...prev,
+                          contractType: opt.value,
+                          durationMonths: months,
+                          endDate: addMonthsYmd(prev.startDate, months) || prev.endDate,
+                          title:
+                            !prev.title || /^(Gestão Google Meu Negócio|Otimização do Perfil no Google) - /.test(prev.title)
+                              ? `${opt.value === 'project' ? 'Otimização do Perfil no Google' : 'Gestão Google Meu Negócio'} - ${prev.clientName || ''}`.trim()
+                              : prev.title,
+                        };
+                      })
+                    }
+                    className={`rounded-xl border p-2.5 text-left transition-all ${
+                      contractForm.contractType === opt.value ? 'border-[#DFC498] bg-[#DFC498]/15' : 'border-white/10 bg-black/20 hover:border-white/20'
+                    }`}
+                  >
+                    <span className={`block text-xs font-semibold ${contractForm.contractType === opt.value ? 'text-[#DFC498]' : 'text-white'}`}>{opt.label}</span>
+                    <span className="block text-[11px] text-[#8FAEA2]">{opt.hint}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <label className="flex items-start gap-2.5 rounded-xl border border-white/10 bg-black/20 p-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={contractForm.newProfile}
+                onChange={e => setContractForm(prev => ({ ...prev, newProfile: e.target.checked }))}
+                className="mt-0.5 w-4 h-4 accent-[#DFC498]"
+              />
+              <span>
+                <span className="block text-xs font-semibold text-white">Perfil criado do zero pela agência</span>
+                <span className="block text-[11px] text-[#8FAEA2]">O Perfil da Empresa no Google não existia. No portal, o "antes" vira zero e os resultados aparecem como conquistas desde a criação.</span>
+              </span>
+            </label>
+
+            <div className="space-y-1.5">
               <Label className="text-xs text-[#8FAEA2]">Título do Contrato *</Label>
               <Input
                 required
@@ -3028,7 +3126,7 @@ export default function ClientPortalManagementPage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label className="text-xs text-[#8FAEA2]">Honorário Mensal / Fee (R$)</Label>
+                <Label className="text-xs text-[#8FAEA2]">{contractForm.contractType === 'project' ? 'Valor do projeto (R$)' : 'Honorário Mensal / Fee (R$)'}</Label>
                 <Input
                   type="number"
                   value={contractForm.monthlyValue}
@@ -3068,6 +3166,7 @@ export default function ClientPortalManagementPage() {
                   }}
                   className="w-full bg-black/30 border border-white/10 text-white rounded-xl h-10 px-3 text-sm focus:border-[#DFC498]"
                 >
+                  <option value="1">1 mês (30 dias)</option>
                   <option value="3">3 meses</option>
                   <option value="6">6 meses</option>
                   <option value="12">12 meses</option>

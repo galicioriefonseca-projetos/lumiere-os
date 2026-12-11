@@ -738,6 +738,12 @@ export interface ClientReport {
   workDone?: { posts?: number; photos?: number; reviewsAnswered?: number; profileUpdates?: number; notes?: string };
   /** Próximos passos combinados com o cliente. */
   nextSteps?: string;
+  /** Otimização única: momento do relatório no projeto (antes da otimização, entrega, acompanhamento). */
+  projectStage?: 'before' | 'after' | 'followup' | null;
+  /** Mês de reorganização do perfil (mudança grande): queda esperada, fora das comparações. */
+  transitionMonth?: boolean;
+  /** Motivo da reorganização, mostrado ao cliente. */
+  transitionNote?: string;
   metrics: {
     leads?: number;
     reach?: number;
@@ -810,6 +816,8 @@ export interface ClientContract {
   endDate?: string;
   /** Duração escolhida no cadastro (3, 6, 12…). null = sem prazo ou data escolhida à mão. */
   durationMonths?: number | null;
+  /** O Perfil da Empresa no Google foi criado do zero pela agência (antes não existia). */
+  newProfile?: boolean;
   status: 'active' | 'pending_signature' | 'signed' | 'review' | 'canceled';
   scope: string;
   signedDocumentUrl?: string;

@@ -344,7 +344,7 @@ export default function ClientPortalPage() {
         <div className="max-w-6xl mx-auto flex items-center gap-2 sm:gap-6 min-w-max">
           {(
             [
-              { id: 'growth', label: 'Evolução', icon: <TrendingUp className="w-4 h-4" /> },
+              { id: 'growth', label: growthReport.mode === 'project' ? 'Antes e depois' : 'Evolução', icon: <TrendingUp className="w-4 h-4" /> },
               shownSurvey && { id: 'survey', label: 'Pesquisa', icon: <MessageSquareQuote className="w-4 h-4" />, badge: pendingSurvey ? 1 : 0 },
               { id: 'reports', label: 'Relatórios', icon: <FileText className="w-4 h-4" />, count: reports.length },
               { id: 'missions', label: 'Plano de ação', icon: <Target className="w-4 h-4" />, badge: pendingMissions },
