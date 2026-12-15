@@ -444,3 +444,11 @@ export async function importAvecServicesApi(payload: {
   if (!res.ok) throw new Error(data.error || 'Não foi possível cadastrar os serviços.');
   return { created: data.created || 0, alreadyExisted: data.alreadyExisted || 0 };
 }
+
+export async function undoAvecServicesApi(salonId: string): Promise<{ removed: number; keptInUse: number }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/appointments/undo-avec-services', { method: 'POST', headers, body: JSON.stringify({ salonId }) });
+  const data = (await res.json().catch(() => ({}))) as { removed?: number; keptInUse?: number; error?: string };
+  if (!res.ok) throw new Error(data.error || 'Não foi possível desfazer.');
+  return { removed: data.removed || 0, keptInUse: data.keptInUse || 0 };
+}

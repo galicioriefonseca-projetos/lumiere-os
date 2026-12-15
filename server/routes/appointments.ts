@@ -603,6 +603,36 @@ router.post("/import-avec-services", adminLimiter, async (req: Request, res: Res
   }
 });
 
+/**
+ * Desfaz o cadastro de serviços vindos do Avec: apaga só os que têm source "avec_import"
+ * e não são usados por nenhum agendamento. Nunca toca nos serviços cadastrados pelo salão.
+ */
+router.post("/undo-avec-services", adminLimiter, async (req: Request, res: Response) => {
+  const salonId = String(req.body?.salonId || "");
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(salonId)) return res.status(400).json({ error: "salonId inválido." });
+  const auth = await authorizeSalonAccess(req, salonId, SALON_MANAGEMENT_ROLES);
+  if (auth.ok === false) return res.status(auth.status).json({ error: auth.error });
+  try {
+    const adminDb = getAdminDb();
+    const base = `salons/${salonId}`;
+    const [imported, appts] = await Promise.all([
+      adminDb.collection(`${base}/services`).where("source", "==", "avec_import").get(),
+      adminDb.collection(`${base}/appointments`).select("serviceId").get(),
+    ]);
+    const used = new Set(appts.docs.map((d) => String(d.get("serviceId") || "")));
+    const removable = imported.docs.filter((d) => !used.has(d.id));
+    for (let i = 0; i < removable.length; i += 400) {
+      const batch = adminDb.batch();
+      removable.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+    }
+    return res.json({ removed: removable.length, keptInUse: imported.size - removable.length });
+  } catch (err: unknown) {
+    console.error("[undo-avec-services]", salonId, err);
+    return res.status(500).json({ error: "Não foi possível desfazer." });
+  }
+});
+
 router.post("/whatsapp-settings", adminLimiter, async (req: Request, res: Response) => {
   try {
     const parsed = whatsappSettingsBodySchema.safeParse(req.body);
