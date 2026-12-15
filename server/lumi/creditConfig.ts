@@ -22,6 +22,7 @@ export const LUMI_FEATURES = [
   "crm_assist",
   "pro_caption",
   "pro_followup",
+  "auto_reply",
 ] as const;
 export type LumiFeature = (typeof LUMI_FEATURES)[number];
 
@@ -32,6 +33,7 @@ export const SALON_FEATURES: LumiFeature[] = [
   "report_diagnosis",
   "catalog_pdf",
   "crm_assist",
+  "auto_reply",
 ];
 /** Ações pagas pela carteira pessoal (profissional). Não leem dados do salão. */
 export const PERSONAL_FEATURES: LumiFeature[] = ["pro_caption", "pro_followup"];
@@ -44,6 +46,7 @@ export const LUMI_FEATURE_LABELS: Record<LumiFeature, string> = {
   crm_assist: "Sugestão de resposta no CRM",
   pro_caption: "Legenda para Instagram (profissional)",
   pro_followup: "Mensagem de retorno ao cliente (profissional)",
+  auto_reply: "Resposta automática no WhatsApp (Lumi Atendente)",
 };
 
 /** Tetos por ação (tokens). O servidor recusa entradas maiores e limita a saída. */
@@ -55,6 +58,8 @@ export const ACTION_LIMITS: Record<LumiFeature, { maxInputTokens: number; maxOut
   crm_assist: { maxInputTokens: 15_000, maxOutputTokens: 700 },
   pro_caption: { maxInputTokens: 1_500, maxOutputTokens: 500 },
   pro_followup: { maxInputTokens: 1_500, maxOutputTokens: 300 },
+  // Conversa + catálogo + agenda de 7 dias
+  auto_reply: { maxInputTokens: 9_000, maxOutputTokens: 600 },
 };
 
 export const modelPriceSchema = z.object({
@@ -77,6 +82,7 @@ const actionPricesSchema = z.object({
   crm_assist: z.number().int().min(1).max(10_000),
   pro_caption: z.number().int().min(1).max(10_000),
   pro_followup: z.number().int().min(1).max(10_000),
+  auto_reply: z.number().int().min(1).max(10_000),
 });
 
 export const lumiCreditConfigSchema = z.object({
@@ -113,6 +119,7 @@ export const DEFAULT_LUMI_CREDIT_CONFIG: LumiCreditConfig = {
     crm_assist: 1,
     pro_caption: 1,
     pro_followup: 1,
+    auto_reply: 1,
   },
   modelPrices: {
     // Fonte: platform.claude.com/docs/en/about-claude/pricing (consultado em 08/12/2026)

@@ -9,6 +9,7 @@ import { decryptSecret, sendCloudText } from "../whatsapp/cloudApi.js";
 import { extractJson } from "../lumi/claudeClient.js";
 import { lumiErrorResponse, runLumi } from "../lumi/runLumi.js";
 import { recordWhatsAppSend } from "../lumi/creditWallet.js";
+import { attendantStats, decideAttendantReply, loadAttendantSettings } from "../lumi/autoAttendant.js";
 
 const router = Router();
 
@@ -759,6 +760,70 @@ router.post("/campaigns/dispatch", adminLimiter, async (req: Request, res: Respo
     const status = typeof (err as { status?: number })?.status === "number" ? (err as { status: number }).status : 500;
     const message = err instanceof Error ? err.message : (err as { message?: string })?.message || "Erro ao disparar campanha.";
     return res.status(status).json({ error: message });
+  }
+});
+
+// =====================================================
+// LUMI ATENDENTE: simulador e resultados
+// =====================================================
+
+const simulateSchema = z.object({
+  salonId: z.string().regex(SAFE_ID_REGEX),
+  clientName: z.string().max(80).optional(),
+  messages: z
+    .array(z.object({ from: z.enum(["client", "salon"]), text: z.string().min(1).max(1000) }))
+    .min(1)
+    .max(20),
+});
+
+/** Testa a Lumi Atendente sem enviar nada nem gravar agendamento (cobra 1 resposta da carteira). */
+router.post("/lumi-attendant/simulate", aiLimiter, async (req: Request, res: Response) => {
+  try {
+    const parsed = simulateSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "Conversa de teste inválida." });
+    const { salonId, messages, clientName } = parsed.data;
+    const { adminDb } = await authorizeSalon(req, salonId);
+    const settings = await loadAttendantSettings(adminDb, salonId);
+    const result = await decideAttendantReply({ adminDb, salonId, settings, transcript: messages, clientName });
+    if (result.outcome === "no_credits") {
+      return res.status(402).json({ error: "Sem créditos da Lumi para testar. Compre créditos ou peça uma cortesia.", code: "LUMI_NO_CREDITS" });
+    }
+    if (result.outcome === "error") {
+      return res.status(503).json({ error: result.detail || "A Lumi não conseguiu responder agora." });
+    }
+    return res.json({
+      outcome: result.outcome,
+      reply: result.reply,
+      action: result.decision?.action || "handoff",
+      handoffReason: result.decision?.handoffReason || result.detail || "",
+      booking: result.booking || null,
+      creditsCharged: result.creditsCharged || 0,
+    });
+  } catch (err: unknown) {
+    const status = typeof (err as { status?: number })?.status === "number" ? (err as { status: number }).status : 500;
+    const message = (err as { message?: string })?.message || "Erro ao testar a Lumi.";
+    return res.status(status).json({ error: message });
+  }
+});
+
+router.get("/lumi-attendant/stats", adminLimiter, async (req: Request, res: Response) => {
+  try {
+    const salonId = String(req.query.salonId || "");
+    const { adminDb } = await authorizeSalon(req, salonId);
+    const [stats, waSnap, settings] = await Promise.all([
+      attendantStats(adminDb, salonId),
+      adminDb.doc(`salons/${salonId}/integrations/whatsapp`).get(),
+      loadAttendantSettings(adminDb, salonId),
+    ]);
+    const wa = waSnap.data() || {};
+    return res.json({
+      ...stats,
+      whatsappConnected: Boolean(wa.enabled && wa.phoneNumberId && wa.accessToken),
+      enabled: settings.autoReplyEnabled,
+    });
+  } catch (err: unknown) {
+    const status = typeof (err as { status?: number })?.status === "number" ? (err as { status: number }).status : 500;
+    return res.status(status).json({ error: (err as { message?: string })?.message || "Erro ao carregar resultados." });
   }
 });
 
