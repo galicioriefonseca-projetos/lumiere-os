@@ -6,7 +6,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import type { Client, Professional, Service } from '@/types';
 import { parseClientSpreadsheet } from '@/lib/clientSpreadsheetParser';
 import {
   buildImportPlan,
@@ -24,9 +23,10 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   salonId: string;
-  clients: Client[];
-  professionals: Professional[];
-  services: Service[];
+  clients: Array<{ id: string; name: string; phone?: string }>;
+  professionals: Array<{ id: string; name: string; isActive?: boolean }>;
+  services: Array<{ id: string; name: string; isActive?: boolean; type?: string }>;
+  onImported?: () => void;
 }
 
 const todayYmd = () => {
@@ -35,7 +35,7 @@ const todayYmd = () => {
 };
 const br = (ymd: string) => (ymd ? ymd.split('-').reverse().join('/') : '');
 
-export function AvecAgendaImportDialog({ open, onOpenChange, salonId, clients, professionals, services }: Props) {
+export function AvecAgendaImportDialog({ open, onOpenChange, salonId, clients, professionals, services, onImported }: Props) {
   const [rawRows, setRawRows] = useState<AvecRawRow[]>([]);
   const [sources, setSources] = useState<string[]>([]);
   const [pasted, setPasted] = useState('');
@@ -44,6 +44,7 @@ export function AvecAgendaImportDialog({ open, onOpenChange, salonId, clients, p
   const [reading, setReading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<AvecImportResult | null>(null);
+  const [sync, setSync] = useState(false);
 
   const refs = useMemo(
     () => ({
@@ -105,7 +106,7 @@ export function AvecAgendaImportDialog({ open, onOpenChange, salonId, clients, p
 
   const handleImport = async () => {
     const ready = plan.filter((r) => r.state === 'ready');
-    if (!ready.length) return;
+    if (!ready.length && !sync) return;
     setSaving(true);
     try {
       const res = await importAvecAgendaApi({
@@ -122,9 +123,11 @@ export function AvecAgendaImportDialog({ open, onOpenChange, salonId, clients, p
           status: r.targetStatus,
           avecStatus: r.status.slice(0, 40),
         })),
+        syncFrom: sync ? fromDate : undefined,
       });
       setResult(res);
-      toast.success(`${res.created} agendamentos importados.`);
+      toast.success(`${res.created} agendamentos importados${res.removed ? `, ${res.removed} removidos` : ''}.`);
+      onImported?.();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Falha na importação.');
     } finally {
@@ -181,6 +184,13 @@ export function AvecAgendaImportDialog({ open, onOpenChange, salonId, clients, p
           <p className="text-[11px] text-[#6B6B6B] flex-1 min-w-[200px]">
             Use o dia da virada. Agendamentos antes dessa data, cancelados, faltas e bloqueios ficam de fora.
           </p>
+          <label className="flex items-start gap-2 text-[11px] text-[#171717] cursor-pointer max-w-xs">
+            <input type="checkbox" checked={sync} onChange={(e) => setSync(e.target.checked)} className="mt-0.5 accent-[#9F844A]" />
+            <span>
+              <strong>Sincronizar</strong>: apagar do LumièreOS o que veio do Avec numa importação anterior (a partir desta data) e
+              não está mais nesta lista. Use na importação final, com a agenda completa.
+            </span>
+          </label>
           {sources.length > 0 && (
             <button type="button" className="text-[11px] underline text-[#6B6B6B]" onClick={reset}>
               Limpar {sources.length} arquivo(s)
@@ -269,7 +279,7 @@ export function AvecAgendaImportDialog({ open, onOpenChange, salonId, clients, p
         {result && (
           <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900 space-y-1">
             <p className="font-semibold flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" /> Importação concluída</p>
-            <p>{result.created} agendamentos novos · {result.alreadyImported} já estavam importados (não duplicaram)</p>
+            <p>{result.created} agendamentos novos · {result.alreadyImported} já estavam importados (não duplicaram){result.removed ? ` · ${result.removed} removidos (cancelados ou remarcados no Avec)` : ''}</p>
             {result.withoutPhone > 0 && <p>{result.withoutPhone} sem telefone da cliente: complete o cadastro para receberem confirmação.</p>}
             {result.rejected.length > 0 && <p>{result.rejected.length} recusados pelo servidor (profissional ou serviço apagado).</p>}
           </div>
@@ -281,7 +291,7 @@ export function AvecAgendaImportDialog({ open, onOpenChange, salonId, clients, p
           </p>
           <Button
             type="button"
-            disabled={saving || summary.ready === 0}
+            disabled={saving || (summary.ready === 0 && !sync) || (sync && plan.length === 0)}
             onClick={handleImport}
             style={{ backgroundColor: '#171717', color: '#FFFFFF' }}
             className="gap-1.5 text-xs"

@@ -76,3 +76,25 @@ describe('migração da agenda do Avec', () => {
     expect(parseAvecTable(['Nome', 'Telefone'], [['a', 'b']], 'clientes.xlsx').error).toContain('clientes.xlsx');
   });
 });
+
+import { parseAvecServices, parseAvecServicePrice } from '../src/lib/avecImport';
+describe('catálogo de serviços do Avec', () => {
+  it('entende preço fixo, "a partir de" e "sob consulta", tira o selo de agendamento online e repetidos', () => {
+    expect(parseAvecServicePrice('A partir de 250,00')).toEqual({ price: 250, priceType: 'from' });
+    expect(parseAvecServicePrice('Sob consulta')).toEqual({ price: 0, priceType: 'variable' });
+    expect(parseAvecServicePrice('1.320,00')).toEqual({ price: 1320, priceType: 'fixed' });
+    const r = parseAvecServices(
+      ['Serviço', 'Categoria', 'Descrição', 'Duração (min)', 'Valor (R$)'],
+      [
+        ['ESCOVA M Agendamento Online', 'Cabelo', '', '60', 'A partir de 80,00'],
+        ['COLORAÇÃO ATÉ MEIO TUBO', 'Cabelo', '', '90', '180,00'],
+        ['COLORAÇÃO ATÉ MEIO TUBO', 'Cabelo', '', '90', '180,00'],
+        ['Taxa de Deslocamento', '', '', '30', '0,00'],
+      ]
+    );
+    expect(r.services.map((s) => s.name)).toEqual(['ESCOVA M', 'COLORAÇÃO ATÉ MEIO TUBO', 'Taxa de Deslocamento']);
+    expect(r.services[0]).toMatchObject({ durationMinutes: 60, price: 80, priceType: 'from' });
+    expect(r.services[2].category).toBe('Outros');
+    expect(r.duplicates).toEqual(['COLORAÇÃO ATÉ MEIO TUBO']);
+  });
+});

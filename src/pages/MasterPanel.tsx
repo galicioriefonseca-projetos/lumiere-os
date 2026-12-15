@@ -15,6 +15,7 @@ import { Link } from 'react-router-dom';
 import { APP_INFO } from '../config/appInfo';
 import DemoControlCard from '../components/admin/DemoControlCard';
 import MasterLumiCreditsTab from '../components/admin/MasterLumiCreditsTab';
+import MasterAvecMigrationTab from '../components/admin/MasterAvecMigrationTab';
 import MasterNfseCard from '../components/admin/MasterNfseCard';
 import { formatDateBR } from '@/lib/utils';
 import { DeviceCategory, resolvePresenceState } from '@/lib/devicePresence';
@@ -49,7 +50,7 @@ export default function MasterPanel() {
   });
   const [submittingPaymentSetup, setSubmittingPaymentSetup] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<'salons' | 'presence' | 'bugs' | 'asaas' | 'demo' | 'lumi'>('salons');
+  const [activeTab, setActiveTab] = useState<'salons' | 'presence' | 'bugs' | 'asaas' | 'demo' | 'lumi' | 'migration'>('salons');
   const [platformUsers, setPlatformUsers] = useState<User[]>([]);
   const [presenceTick, setPresenceTick] = useState(() => Date.now());
   const [presenceFilter, setPresenceFilter] = useState<'all' | 'online' | DeviceCategory>('all');
@@ -835,7 +836,19 @@ export default function MasterPanel() {
           >
             Créditos Lumi IA
           </button>
+          <button
+            onClick={() => setActiveTab('migration')}
+            className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-all relative whitespace-nowrap ${
+              activeTab === 'migration'
+                ? 'border-destructive text-destructive font-semibold'
+                : 'border-transparent text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            Migração Avec
+          </button>
         </div>
+
+        {activeTab === 'migration' && <MasterAvecMigrationTab salons={salons} />}
 
         {activeTab === 'lumi' && <MasterLumiCreditsTab salons={salons} />}
 

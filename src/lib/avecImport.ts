@@ -249,3 +249,63 @@ export function resolvePlanRow(row: ImportPlanRow, patch: Partial<Pick<ImportPla
   if (!next.serviceId) reasons.push(`Serviço "${row.service}" não encontrado`);
   return { ...next, newClient: !next.clientId, reasons, state: reasons.length ? 'review' : 'ready' };
 }
+
+// =====================================================
+// CATÁLOGO DE SERVIÇOS DO AVEC
+// =====================================================
+
+export interface AvecServiceRow {
+  name: string;
+  category: string;
+  durationMinutes: number;
+  price: number;
+  priceType: 'fixed' | 'from' | 'variable';
+}
+
+/** "A partir de 250,00" → a partir de; "Sob consulta" → variável. */
+export function parseAvecServicePrice(raw: string): { price: number; priceType: AvecServiceRow['priceType'] } {
+  const text = String(raw || '').trim();
+  if (/sob consulta|^\?$/i.test(text)) return { price: 0, priceType: 'variable' };
+  if (/a partir de|^>/i.test(text)) return { price: parseBrMoney(text), priceType: 'from' };
+  return { price: parseBrMoney(text), priceType: 'fixed' };
+}
+
+/**
+ * Lista de serviços copiada do Avec (Agenda → Serviços, 500 por página).
+ * Colunas: Serviço · Categoria · Descrição · Duração (min) · Valor (R$).
+ * Nomes repetidos ficam só uma vez (o primeiro).
+ */
+export function parseAvecServices(headers: string[], rows: string[][]): { services: AvecServiceRow[]; duplicates: string[]; error?: string } {
+  const name = findColumn(headers, ['servico', 'servicos', 'nome']);
+  const category = findColumn(headers, ['categoria']);
+  const duration = findColumn(headers, ['duracao min', 'duracao', 'tempo']);
+  const price = findColumn(headers, ['valor r', 'valor', 'preco']);
+  if (name < 0) return { services: [], duplicates: [], error: 'Não encontrei a coluna Serviço.' };
+  const seen = new Set<string>();
+  const duplicates: string[] = [];
+  const services: AvecServiceRow[] = [];
+  for (const r of rows) {
+    const n = String(r[name] || '').replace(/\s*Agendamento Online$/i, '').trim();
+    if (!n) continue;
+    const key = normalizeName(n);
+    if (seen.has(key)) {
+      duplicates.push(n);
+      continue;
+    }
+    seen.add(key);
+    const p = parseAvecServicePrice(price >= 0 ? r[price] || '' : '');
+    const d = Number(String(duration >= 0 ? r[duration] || '' : '').replace(/\D/g, ''));
+    services.push({
+      name: n.slice(0, 120),
+      category: String(category >= 0 ? r[category] || '' : '').trim().slice(0, 60) || 'Outros',
+      durationMinutes: d > 0 && d <= 720 ? d : 30,
+      price: p.price,
+      priceType: p.priceType,
+    });
+  }
+  return { services, duplicates };
+}
+
+export function avecServiceKey(name: string): string {
+  return hashKey(`svc|${normalizeName(name)}`);
+}

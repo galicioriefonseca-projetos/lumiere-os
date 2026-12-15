@@ -389,6 +389,7 @@ export async function submitPublicConfirmation(payload: {
 
 export interface AvecImportResult {
   created: number;
+  removed: number;
   alreadyImported: number;
   rejected: Array<{ key: string; reason: string }>;
   withoutPhone: number;
@@ -409,10 +410,37 @@ export async function importAvecAgendaApi(payload: {
     status: 'scheduled' | 'confirmed';
     avecStatus?: string;
   }>;
+  syncFrom?: string;
 }): Promise<AvecImportResult> {
   const headers = await getAuthHeaders();
   const res = await fetch('/api/appointments/import-avec', { method: 'POST', headers, body: JSON.stringify(payload) });
   const data = (await res.json().catch(() => ({}))) as Partial<AvecImportResult> & { error?: string };
   if (!res.ok) throw new Error(data.error || 'Não foi possível importar a agenda.');
   return data as AvecImportResult;
+}
+
+export interface MigrationCatalog {
+  clients: Array<{ id: string; name: string; phone: string }>;
+  professionals: Array<{ id: string; name: string; isActive: boolean }>;
+  services: Array<{ id: string; name: string; isActive: boolean; type: string }>;
+  importedAppointments: number;
+}
+
+export async function getMigrationCatalogApi(salonId: string): Promise<MigrationCatalog> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/appointments/migration-catalog?salonId=${encodeURIComponent(salonId)}`, { headers });
+  const data = (await res.json().catch(() => ({}))) as Partial<MigrationCatalog> & { error?: string };
+  if (!res.ok) throw new Error(data.error || 'Não foi possível carregar os cadastros do salão.');
+  return data as MigrationCatalog;
+}
+
+export async function importAvecServicesApi(payload: {
+  salonId: string;
+  services: Array<{ name: string; category: string; durationMinutes: number; price: number; priceType: 'fixed' | 'from' | 'variable' }>;
+}): Promise<{ created: number; alreadyExisted: number }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/appointments/import-avec-services', { method: 'POST', headers, body: JSON.stringify(payload) });
+  const data = (await res.json().catch(() => ({}))) as { created?: number; alreadyExisted?: number; error?: string };
+  if (!res.ok) throw new Error(data.error || 'Não foi possível cadastrar os serviços.');
+  return { created: data.created || 0, alreadyExisted: data.alreadyExisted || 0 };
 }
