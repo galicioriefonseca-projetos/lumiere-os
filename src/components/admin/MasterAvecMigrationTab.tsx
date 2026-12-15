@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { parseClientSpreadsheet } from '@/lib/clientSpreadsheetParser';
 import { normalizeName, parseAvecServices, splitPastedTable, type AvecServiceRow } from '@/lib/avecImport';
-import { getMigrationCatalogApi, importAvecServicesApi, type MigrationCatalog } from '@/services/appointmentsService';
+import { getMigrationCatalogApi, importAvecServicesApi, undoAvecServicesApi, type MigrationCatalog } from '@/services/appointmentsService';
 import { AvecAgendaImportDialog } from '@/components/appointments/AvecAgendaImportDialog';
 
 interface Props {
@@ -27,6 +27,21 @@ export default function MasterAvecMigrationTab({ salons }: Props) {
   const [svcDuplicates, setSvcDuplicates] = useState<string[]>([]);
   const [savingSvc, setSavingSvc] = useState(false);
   const [agendaOpen, setAgendaOpen] = useState(false);
+  const [undoing, setUndoing] = useState(false);
+
+  const undoServices = async () => {
+    if (!salonId) return;
+    setUndoing(true);
+    try {
+      const res = await undoAvecServicesApi(salonId);
+      toast.success(`${res.removed} serviços vindos do Avec removidos${res.keptInUse ? ` (${res.keptInUse} mantidos porque já têm agendamento)` : ''}.`);
+      await load();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Falha ao desfazer.');
+    } finally {
+      setUndoing(false);
+    }
+  };
 
   const load = async (id = salonId) => {
     if (!id) return;
@@ -140,7 +155,12 @@ export default function MasterAvecMigrationTab({ salons }: Props) {
             <p className="text-xs text-muted-foreground">
               No Avec: Agenda → Serviços → 500 por página. Copie a tabela (com o cabeçalho) e cole abaixo, ou envie a planilha.
               Só entram os nomes que ainda não existem; nenhum serviço existente é alterado.
+              <strong> Antes, confira se o salão já tem o mesmo serviço com outro nome</strong> (ex.: "Manicure + pedicure" ×
+              "MANICURE E PEDICURE"). Nesse caso, não cadastre: ligue o nome na importação da agenda.
             </p>
+            <Button type="button" size="sm" variant="outline" disabled={undoing} onClick={undoServices} className="text-xs">
+              {undoing ? 'Desfazendo…' : 'Desfazer serviços importados do Avec (sem agendamento)'}
+            </Button>
             <Textarea value={svcText} onChange={(e) => setSvcText(e.target.value)} rows={4} className="text-xs" placeholder="Serviço	Categoria	Descrição	Duração (min)	Valor (R$)" />
             <div className="flex flex-wrap gap-2">
               <Button type="button" size="sm" variant="outline" disabled={!svcText.trim()} onClick={() => { const t = splitPastedTable(svcText); readServices(t.headers, t.rows); }}>

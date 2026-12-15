@@ -130,3 +130,17 @@ describe('rotas da migração do Avec', () => {
     expect(r.services).toHaveLength(1);
   });
 });
+
+describe('desfazer serviços do Avec', () => {
+  it('apaga só os vindos do Avec que nenhum agendamento usa', async () => {
+    db.data[`${B}/services`] = {
+      s1: { name: 'Manicure + pedicure' },
+      avec_svc_a: { name: 'MANICURE E PEDICURE', source: 'avec_import' },
+      avec_svc_b: { name: 'BROW LAMINATION', source: 'avec_import' },
+    };
+    db.data[`${B}/appointments`] = { x: { serviceId: 'avec_svc_b' } };
+    const r = await (await post('/undo-avec-services', { salonId: 'essenza' })).json();
+    expect(r).toEqual({ removed: 1, keptInUse: 1 });
+    expect(Object.keys(db.data[`${B}/services`]).sort()).toEqual(['avec_svc_b', 's1']);
+  });
+});
