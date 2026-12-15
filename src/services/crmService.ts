@@ -749,12 +749,29 @@ export async function simulateLumiAttendantApi(params: {
 
 export interface LumiAttendantStats {
   since: string;
-  counts: { replied: number; booked: number; slot_taken: number; handoff: number; no_credits: number; error: number; skipped: number };
+  counts: { replied: number; booked: number; slot_taken: number; handoff: number; no_credits: number; error: number; skipped: number; drafted: number; discarded: number };
   bookedValue: number;
   credits: number;
   conversations: number;
   whatsappConnected: boolean;
   enabled: boolean;
+}
+
+export async function lumiDraftActionApi(params: {
+  salonId: string;
+  conversationId: string;
+  action: 'send' | 'discard';
+  text?: string;
+  book?: boolean;
+}): Promise<{ ok: true; appointmentId?: string | null }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/crm/lumi-attendant/draft', { method: 'POST', headers, body: JSON.stringify(params) });
+  const data = (await res.json().catch(() => ({}))) as { error?: string; alternatives?: string[]; appointmentId?: string | null };
+  if (!res.ok) {
+    const alt = data.alternatives?.length ? ` Livres nesse dia: ${data.alternatives.slice(0, 3).join(', ')}.` : '';
+    throw new Error((data.error || 'Não foi possível enviar.') + alt);
+  }
+  return { ok: true, appointmentId: data.appointmentId };
 }
 
 export async function fetchLumiAttendantStats(salonId: string): Promise<LumiAttendantStats> {

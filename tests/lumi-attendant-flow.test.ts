@@ -62,7 +62,7 @@ const notifySalonManagers = vi.hoisted(() => vi.fn(async () => ({ inAppCreated: 
 vi.mock('../server/services/fcmNotifications.js', () => ({ notifySalonManagers }));
 vi.mock('../server/lumi/creditWallet.js', () => ({ recordWhatsAppSend: async () => undefined }));
 
-import { handleInboundForAutoReply } from '../server/lumi/autoAttendant.js';
+import { discardLumiDraft, handleInboundForAutoReply, sendLumiDraft } from '../server/lumi/autoAttendant.js';
 
 const S = 'salons/s1';
 const wh = Object.fromEntries(['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].map((d) => [d, { open: d !== 'sun', start: '09:00', end: '18:00' }]));
@@ -70,7 +70,7 @@ const wh = Object.fromEntries(['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].
 function seed(aiConfig: Record<string, any> = {}, conv: Record<string, any> = {}) {
   db.data = {
     salons: { s1: { name: 'Essenza Studio', workingHours: wh, address: 'Rua A, 10' } },
-    [`${S}/crmSettings`]: { config: { aiConfig: { autoReplyEnabled: true, agentName: 'Lumi', ...aiConfig } } },
+    [`${S}/crmSettings`]: { config: { aiConfig: { autoReplyEnabled: true, autoReplyMode: 'send', agentName: 'Lumi', ...aiConfig } } },
     [`${S}/integrations`]: { whatsapp: { enabled: true, phoneNumberId: 'pn1', accessToken: 'enc' } },
     [`${S}/services`]: { esc: { name: 'Escova', price: 60, durationMinutes: 60 } },
     [`${S}/professionals`]: { ana: { name: 'Ana Souza', isActive: true } },
@@ -107,7 +107,7 @@ describe('Lumi Atendente no WhatsApp', () => {
     const appts = Object.values(db.data[`${S}/appointments`]);
     expect(appts).toHaveLength(1);
     expect(appts[0]).toMatchObject({ serviceName: 'Escova', date: '2026-12-16', time: '15:00', professionalId: 'ana', clientName: 'Maria', source: 'whatsapp_lumi', status: 'scheduled' });
-    expect(sendCloudText).toHaveBeenCalledWith('pn1', 'token', '5517999991234', expect.stringContaining('Prontinho, agendado'));
+    expect(sendCloudText).toHaveBeenCalledWith('pn1', 'token', '5517999991234', expect.stringContaining('Prontinho, Maria!'));
     expect(db.data[`${S}/crmOpportunities`].op1).toMatchObject({ stage: 'scheduled', estimatedValue: 60 });
     expect(db.data[`${S}/crmConversations`].wa_1.clientName).toBe('Maria');
     expect(notifySalonManagers).toHaveBeenCalledWith(expect.objectContaining({ type: 'lumi_attendant_booking' }));
@@ -144,7 +144,7 @@ describe('Lumi Atendente no WhatsApp', () => {
     const out = await run();
     expect(out.outcome).toBe('slot_taken');
     expect(Object.keys(db.data[`${S}/appointments`])).toEqual(['x']);
-    expect(sendCloudText.mock.calls[0][3]).toContain('não está mais livre');
+    expect(sendCloudText.mock.calls[0][3]).toContain('acabou de ser preenchido');
   });
 
   it('passa para a equipe e avisa com urgência', async () => {
@@ -171,5 +171,58 @@ describe('Lumi Atendente no WhatsApp', () => {
     const out = await run();
     expect(out.outcome).toBe('handoff');
     expect(runLumi).not.toHaveBeenCalled();
+  });
+
+  describe('modo aprovar (atendimento humanizado)', () => {
+    const bookingAi = '{"reply":"","action":"book","booking":{"serviceId":"esc","date":"2026-12-16","time":"15:00","clientName":"Maria"}}';
+
+    it('não envia nem agenda: deixa o rascunho no Inbox e avisa a equipe', async () => {
+      seed({ autoReplyMode: 'approve' });
+      runLumi.mockResolvedValue({ text: bookingAi, creditsCharged: 1 });
+      const out = await run();
+      expect(out.outcome).toBe('drafted');
+      expect(sendCloudText).not.toHaveBeenCalled();
+      expect(Object.keys(db.data[`${S}/appointments`])).toHaveLength(0);
+      const draft = db.data[`${S}/crmConversations`].wa_1.lumiDraft;
+      expect(draft).toMatchObject({ kind: 'booking', booking: { serviceId: 'esc', professionalId: 'ana', time: '15:00', clientName: 'Maria' } });
+      expect(notifySalonManagers).toHaveBeenCalledWith(expect.objectContaining({ type: 'lumi_attendant_draft' }));
+      expect(runLumi.mock.calls[0][0].system).toContain('sem se apresentar');
+    });
+
+    it('a equipe edita, aprova, a agenda é conferida de novo e a mensagem sai com o nome dela', async () => {
+      seed({ autoReplyMode: 'approve' });
+      runLumi.mockResolvedValue({ text: bookingAi, creditsCharged: 1 });
+      await run();
+      const res = await sendLumiDraft({ salonId: 's1', conversationId: 'wa_1', text: 'Marcadinho, Maria! Amanhã 15h com a Ana 💛', book: true, actor: { uid: 'u1', name: 'Laís' } });
+      expect(res.ok).toBe(true);
+      const appts = Object.values(db.data[`${S}/appointments`]);
+      expect(appts).toHaveLength(1);
+      expect(appts[0]).toMatchObject({ createdBy: 'u1', notes: 'Sugerido pela Lumi e aprovado por Laís' });
+      expect(sendCloudText).toHaveBeenCalledWith('pn1', 'token', '5517999991234', 'Marcadinho, Maria! Amanhã 15h com a Ana 💛');
+      const out = Object.values(db.data[`${S}/crmConversations/wa_1/messages`]).find((m: any) => m.direction === 'outbound');
+      expect(out).toMatchObject({ senderType: 'attendant', senderName: 'Laís' });
+      expect(db.data[`${S}/crmConversations`].wa_1.lumiDraft).toBeNull();
+      const second = await sendLumiDraft({ salonId: 's1', conversationId: 'wa_1', text: 'de novo', book: true, actor: { uid: 'u1', name: 'Laís' } });
+      expect(second.ok).toBe(false);
+    });
+
+    it('se o horário foi ocupado antes da aprovação, não grava e não envia', async () => {
+      seed({ autoReplyMode: 'approve' });
+      runLumi.mockResolvedValue({ text: bookingAi, creditsCharged: 1 });
+      await run();
+      db.data[`${S}/appointments`].x = { professionalId: 'ana', date: '2026-12-16', time: '15:00', serviceDuration: 60, status: 'scheduled' };
+      const res = await sendLumiDraft({ salonId: 's1', conversationId: 'wa_1', text: 'ok', book: true, actor: { uid: 'u1', name: 'Laís' } });
+      expect(res).toMatchObject({ ok: false, status: 409 });
+      expect(sendCloudText).not.toHaveBeenCalled();
+      expect(db.data[`${S}/crmConversations`].wa_1.lumiDraft).toBeTruthy();
+    });
+
+    it('descartar limpa o rascunho', async () => {
+      seed({ autoReplyMode: 'approve' });
+      runLumi.mockResolvedValue({ text: '{"reply":"A escova tá R$ 60, Maria.","action":"reply"}', creditsCharged: 1 });
+      await run();
+      await discardLumiDraft('s1', 'wa_1');
+      expect(db.data[`${S}/crmConversations`].wa_1.lumiDraft).toBeNull();
+    });
   });
 });
