@@ -26,6 +26,7 @@ import {
 import { recordWhatsAppSend } from "../lumi/creditWallet.js";
 import { waitUntil } from "@vercel/functions";
 import { handleInboundForAutoReply } from "../lumi/autoAttendant.js";
+import { avecServiceKey, normalizeName } from "../../src/lib/avecImport.js";
 
 const router = Router();
 
@@ -387,8 +388,13 @@ const avecImportSchema = z.object({
         avecStatus: z.string().max(40).optional(),
       })
     )
-    .min(1)
     .max(1500),
+  /**
+   * Sincronizar: agendamentos que vieram do Avec numa importação anterior, a partir desta data,
+   * e que não estão mais na lista (foram cancelados ou remarcados lá) são apagados,
+   * desde que ainda estejam só agendados ou confirmados.
+   */
+  syncFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 
 /**
@@ -398,7 +404,8 @@ const avecImportSchema = z.object({
 router.post("/import-avec", adminLimiter, async (req: Request, res: Response) => {
   const parsed = avecImportSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Dados da importação inválidos." });
-  const { salonId, rows } = parsed.data;
+  const { salonId, rows, syncFrom } = parsed.data;
+  if (!rows.length && !syncFrom) return res.status(400).json({ error: "Nada para importar." });
   const auth = await authorizeSalonAccess(req, salonId, SALON_MANAGEMENT_ROLES);
   if (auth.ok === false) return res.status(auth.status).json({ error: auth.error });
 
@@ -472,8 +479,25 @@ router.post("/import-avec", adminLimiter, async (req: Request, res: Response) =>
       await batch.commit();
     }
 
+    let removed = 0;
+    if (syncFrom) {
+      const keep = new Set(rows.map((r) => `avec_${r.key}`));
+      const prev = await adminDb.collection(`${base}/appointments`).where("source", "==", "avec_import").get();
+      const stale = prev.docs.filter((d) => {
+        const a = d.data();
+        return String(a.date || "") >= syncFrom && !keep.has(d.id) && ["scheduled", "confirmed"].includes(String(a.status || ""));
+      });
+      for (let i = 0; i < stale.length; i += 400) {
+        const batch = adminDb.batch();
+        stale.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+      }
+      removed = stale.length;
+    }
+
     return res.json({
       created: toWrite.length,
+      removed,
       alreadyImported,
       rejected,
       withoutPhone: toWrite.filter((w) => !w.data.clientPhone).length,
@@ -481,6 +505,101 @@ router.post("/import-avec", adminLimiter, async (req: Request, res: Response) =>
   } catch (err: unknown) {
     console.error("[import-avec]", salonId, err);
     return res.status(500).json({ error: "Não foi possível gravar a importação. Nada foi duplicado; tente de novo." });
+  }
+});
+
+/** Cadastros do salão para ligar a migração (também para o Painel Master migrar por um salão). */
+router.get("/migration-catalog", adminLimiter, async (req: Request, res: Response) => {
+  const salonId = String(req.query.salonId || "");
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(salonId)) return res.status(400).json({ error: "salonId inválido." });
+  const auth = await authorizeSalonAccess(req, salonId, SALON_MANAGEMENT_ROLES);
+  if (auth.ok === false) return res.status(auth.status).json({ error: auth.error });
+  try {
+    const adminDb = getAdminDb();
+    const base = `salons/${salonId}`;
+    const [clients, pros, svcs, imported] = await Promise.all([
+      adminDb.collection(`${base}/clients`).select("name", "phone").get(),
+      adminDb.collection(`${base}/professionals`).select("name", "isActive", "active", "status").get(),
+      adminDb.collection(`${base}/services`).select("name", "isActive", "type", "price", "durationMinutes").get(),
+      adminDb.collection(`${base}/appointments`).where("source", "==", "avec_import").select("date").get(),
+    ]);
+    return res.json({
+      clients: clients.docs.map((d) => ({ id: d.id, name: String(d.get("name") || ""), phone: String(d.get("phone") || "") })).filter((c) => c.name),
+      professionals: pros.docs
+        .map((d) => ({ id: d.id, name: String(d.get("name") || ""), isActive: d.get("isActive") !== false && d.get("active") !== false && d.get("status") !== "inactive" }))
+        .filter((p) => p.name),
+      services: svcs.docs
+        .map((d) => ({ id: d.id, name: String(d.get("name") || ""), isActive: d.get("isActive") !== false, type: String(d.get("type") || "service") }))
+        .filter((s) => s.name),
+      importedAppointments: imported.size,
+    });
+  } catch (err: unknown) {
+    console.error("[migration-catalog]", salonId, err);
+    return res.status(500).json({ error: "Não foi possível carregar os cadastros do salão." });
+  }
+});
+
+const avecServicesSchema = z.object({
+  salonId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
+  services: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1).max(120),
+        category: z.string().trim().max(60),
+        durationMinutes: z.number().int().min(5).max(720),
+        price: z.number().min(0).max(100000),
+        priceType: z.enum(["fixed", "from", "variable"]),
+      })
+    )
+    .min(1)
+    .max(600),
+});
+
+/** Cadastra os serviços do Avec que ainda não existem (mesmo nome, sem acento nem caixa). Nunca altera os existentes. */
+router.post("/import-avec-services", adminLimiter, async (req: Request, res: Response) => {
+  const parsed = avecServicesSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Lista de serviços inválida." });
+  const { salonId, services } = parsed.data;
+  const auth = await authorizeSalonAccess(req, salonId, SALON_MANAGEMENT_ROLES);
+  if (auth.ok === false) return res.status(auth.status).json({ error: auth.error });
+  try {
+    const adminDb = getAdminDb();
+    const col = adminDb.collection(`salons/${salonId}/services`);
+    const existing = await col.select("name").get();
+    const names = new Set(existing.docs.map((d) => normalizeName(String(d.get("name") || ""))));
+    const now = Date.now();
+    const toCreate = services.filter((svc) => {
+      const k = normalizeName(svc.name);
+      if (!k || names.has(k)) return false;
+      names.add(k);
+      return true;
+    });
+    for (let i = 0; i < toCreate.length; i += 400) {
+      const batch = adminDb.batch();
+      toCreate.slice(i, i + 400).forEach((svc) => {
+        const id = `avec_svc_${avecServiceKey(svc.name)}`;
+        batch.set(col.doc(id), {
+          id,
+          name: svc.name,
+          category: svc.category || "Outros",
+          price: svc.price,
+          priceType: svc.priceType,
+          durationMinutes: svc.durationMinutes,
+          description: "",
+          type: "service",
+          onlineBookingEnabled: false,
+          isActive: true,
+          source: "avec_import",
+          createdAt: now,
+          updatedAt: now,
+        });
+      });
+      await batch.commit();
+    }
+    return res.json({ created: toCreate.length, alreadyExisted: services.length - toCreate.length });
+  } catch (err: unknown) {
+    console.error("[import-avec-services]", salonId, err);
+    return res.status(500).json({ error: "Não foi possível cadastrar os serviços." });
   }
 });
 
