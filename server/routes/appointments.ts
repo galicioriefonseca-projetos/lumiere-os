@@ -24,6 +24,8 @@ import {
   type MetaStatusEvent,
 } from "../whatsapp/cloudApi.js";
 import { recordWhatsAppSend } from "../lumi/creditWallet.js";
+import { waitUntil } from "@vercel/functions";
+import { handleInboundForAutoReply } from "../lumi/autoAttendant.js";
 
 const router = Router();
 
@@ -1255,6 +1257,8 @@ interface MetaWebhookBody {
         metadata?: { phone_number_id?: string };
         statuses?: MetaStatusEvent[];
         messages?: Array<{
+          id?: string;
+          timestamp?: string;
           from?: string;
           type?: string;
           text?: { body?: string };
@@ -1294,6 +1298,8 @@ interface MetaWebhookBody {
 
 interface NormalizedIncomingEvent {
   provider: string;
+  /** Id da mensagem na Meta (wamid): evita responder duas vezes ao mesmo evento reenviado. */
+  waMessageId?: string;
   phoneNumberId?: string;
   senderPhone: string;
   buttonId: string;
@@ -1315,13 +1321,26 @@ function extractWebhookEvents(body: MetaWebhookBody, paramSalonId?: string): Nor
         const phoneNumberId = value?.metadata?.phone_number_id;
         const messages = Array.isArray(value?.messages) ? value.messages : [];
         for (const msg of messages) {
+          const mediaLabel: Record<string, string> = {
+            audio: "[áudio]",
+            voice: "[áudio]",
+            image: "[imagem]",
+            video: "[vídeo]",
+            document: "[documento]",
+            sticker: "[figurinha]",
+          };
           events.push({
             provider: "WhatsApp Oficial",
+            waMessageId: msg.id ? String(msg.id) : undefined,
             phoneNumberId,
             senderPhone: String(msg.from || ""),
             buttonId: String(msg.interactive?.button_reply?.id || msg.button?.payload || ""),
             textBody: String(
-              msg.text?.body || msg.interactive?.button_reply?.title || msg.button?.text || ""
+              msg.text?.body ||
+                msg.interactive?.button_reply?.title ||
+                msg.button?.text ||
+                mediaLabel[String(msg.type || "")] ||
+                ""
             ),
             // Eventos da Meta são roteados SOMENTE pelo phone_number_id assinado.
             explicitSalonId: undefined,
@@ -1629,7 +1648,7 @@ async function handleWebhookEvents(req: Request, res: Response) {
       // Sempre registrar a mensagem recebida na Caixa de Entrada e Funil do CRM
       if (ev.senderPhone || ev.textBody) {
         const matchedData = matchedDoc?.data();
-        await recordInboundWhatsAppToCrm(adminDb, {
+        const crmResult = await recordInboundWhatsAppToCrm(adminDb, {
           salonId: resolvedSalonId,
           senderPhone: normalizeBrazilPhone(ev.senderPhone) || ev.senderPhone,
           textBody: ev.textBody || (decision === "confirm" ? "Confirmado" : "Mensagem recebida"),
@@ -1642,7 +1661,25 @@ async function handleWebhookEvents(req: Request, res: Response) {
           linkedAppointmentService: matchedData?.serviceName
             ? String(matchedData.serviceName)
             : undefined,
+          waMessageId: ev.waMessageId,
         }).catch(() => null);
+
+        // Lumi Atendente: responde mensagens de conversa (não as respostas de confirmação "SIM"/"NÃO").
+        // Roda depois do 200 para a Meta (waitUntil mantém a função viva na Vercel).
+        // Um "sim" que confirmou um horário existente é tratado pelo fluxo de confirmação; os demais vão para a Lumi.
+        const handledAsConfirmation = Boolean(decision && matchedDoc);
+        // Marcado DEPOIS de gravar: uma mensagem mais nova do cliente terá lastInboundAt maior que isto
+        const receivedAt = Date.now();
+        if (crmResult?.conversationId && !handledAsConfirmation && ev.phoneNumberId) {
+          scheduleBackground(
+            handleInboundForAutoReply({
+              salonId: resolvedSalonId,
+              conversationId: crmResult.conversationId,
+              waMessageId: ev.waMessageId,
+              receivedAt,
+            })
+          );
+        }
       }
     }
 
@@ -1655,6 +1692,16 @@ async function handleWebhookEvents(req: Request, res: Response) {
   } catch (err) {
     console.error("[WhatsApp Webhook POST]", err);
     return res.status(200).json({ received: true, processedCount: 0, updatedAppointments: [] });
+  }
+}
+
+/** Trabalho depois da resposta HTTP: na Vercel usa waitUntil; fora dela a promessa segue no processo. */
+function scheduleBackground(task: Promise<unknown>) {
+  const safe = task.catch((err) => console.error("[Lumi Atendente] tarefa em segundo plano", err));
+  try {
+    waitUntil(safe);
+  } catch {
+    void safe;
   }
 }
 

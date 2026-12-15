@@ -719,6 +719,53 @@ export async function requestAiAssistApi(params: {
 }
 
 // =====================================================
+// LUMI ATENDENTE (WhatsApp automático)
+// =====================================================
+
+export interface LumiAttendantSimulation {
+  outcome: 'replied' | 'booked' | 'slot_taken' | 'handoff';
+  reply: string;
+  action: 'reply' | 'book' | 'handoff';
+  handoffReason: string;
+  booking: { serviceName?: string; date?: string; time?: string; professionalName?: string } | null;
+  creditsCharged: number;
+}
+
+export async function simulateLumiAttendantApi(params: {
+  salonId: string;
+  clientName?: string;
+  messages: Array<{ from: 'client' | 'salon'; text: string }>;
+}): Promise<LumiAttendantSimulation> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/crm/lumi-attendant/simulate', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(params),
+  });
+  const data = (await res.json().catch(() => ({}))) as Partial<LumiAttendantSimulation> & { error?: string };
+  if (!res.ok) throw new Error(data.error || 'Não foi possível testar a Lumi agora.');
+  return data as LumiAttendantSimulation;
+}
+
+export interface LumiAttendantStats {
+  since: string;
+  counts: { replied: number; booked: number; slot_taken: number; handoff: number; no_credits: number; error: number; skipped: number };
+  bookedValue: number;
+  credits: number;
+  conversations: number;
+  whatsappConnected: boolean;
+  enabled: boolean;
+}
+
+export async function fetchLumiAttendantStats(salonId: string): Promise<LumiAttendantStats> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/crm/lumi-attendant/stats?salonId=${encodeURIComponent(salonId)}`, { headers });
+  const data = (await res.json().catch(() => ({}))) as Partial<LumiAttendantStats> & { error?: string };
+  if (!res.ok) throw new Error(data.error || 'Não foi possível carregar os resultados da Lumi.');
+  return data as LumiAttendantStats;
+}
+
+// =====================================================
 // FUNNEL OPPORTUNITIES
 // =====================================================
 

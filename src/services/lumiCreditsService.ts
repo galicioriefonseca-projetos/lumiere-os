@@ -26,7 +26,7 @@ export interface LumiCreditPack {
   active: boolean;
 }
 
-export type LumiFeature = 'daily_insights' | 'campaign_copy' | 'report_diagnosis' | 'catalog_pdf' | 'crm_assist';
+export type LumiFeature = 'daily_insights' | 'campaign_copy' | 'report_diagnosis' | 'catalog_pdf' | 'crm_assist' | 'auto_reply';
 
 export interface LumiCreditConfig {
   enabled: boolean;
@@ -134,6 +134,7 @@ export const LUMI_FEATURE_LABELS: Record<string, string> = {
   crm_assist: 'Sugestão de resposta no CRM',
   pro_caption: 'Legenda para Instagram',
   pro_followup: 'Mensagem de retorno ao cliente',
+  auto_reply: 'Resposta automática no WhatsApp',
 };
 
 export function describeLedgerEntry(e: LumiLedgerEntry): string {

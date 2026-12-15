@@ -1582,6 +1582,9 @@ export interface CrmSettings {
     handoffOnHumanRequest: boolean;
     workingHoursOnly: boolean;
     autoScheduleViaWhatsapp?: boolean;
+    /** Lumi Atendente: responde sozinha no WhatsApp (desligada por padrão). */
+    autoReplyEnabled?: boolean;
+    autoReplySchedule?: 'always' | 'outside_hours' | 'inside_hours';
     includeOptOutFooter?: boolean;
     optOutPhrase?: string;
   };

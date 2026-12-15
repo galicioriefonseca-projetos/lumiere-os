@@ -32,6 +32,7 @@ import {
   saveQuickReply,
   seedDefaultQuickReplies,
 } from '@/services/crmService';
+import LumiAttendantPanel from './LumiAttendantPanel';
 
 interface ProfessionalSummary {
   id: string;
@@ -667,6 +668,12 @@ export function CrmTeamAndSettingsView({
               Ativar Copiloto Lumi IA
             </label>
           </div>
+
+          <LumiAttendantPanel
+            salonId={salonId}
+            aiConfig={draftSettings.aiConfig}
+            onChange={(next) => setDraftSettings({ ...draftSettings, aiConfig: next })}
+          />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
