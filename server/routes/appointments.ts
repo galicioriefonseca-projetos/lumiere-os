@@ -366,6 +366,124 @@ const whatsappSettingsBodySchema = z.object({
   confirmationTemplateLanguage: z.string().trim().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/).optional(),
 });
 
+// =====================================================
+// MIGRAÇÃO DA AGENDA DO AVEC
+// =====================================================
+
+const avecImportSchema = z.object({
+  salonId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
+  rows: z
+    .array(
+      z.object({
+        key: z.string().regex(/^[a-z0-9]{4,40}$/),
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        time: z.string().regex(/^\d{2}:\d{2}$/),
+        professionalId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
+        serviceId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
+        clientId: z.string().regex(/^[a-zA-Z0-9_-]{0,128}$/).optional(),
+        clientName: z.string().trim().min(1).max(120),
+        price: z.number().min(0).max(100000),
+        status: z.enum(["scheduled", "confirmed"]),
+        avecStatus: z.string().max(40).optional(),
+      })
+    )
+    .min(1)
+    .max(1500),
+});
+
+/**
+ * Grava a agenda vinda do Avec. O id de cada agendamento vem da linha do Avec
+ * (data, hora, profissional, cliente e serviço), então importar de novo não duplica.
+ */
+router.post("/import-avec", adminLimiter, async (req: Request, res: Response) => {
+  const parsed = avecImportSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Dados da importação inválidos." });
+  const { salonId, rows } = parsed.data;
+  const auth = await authorizeSalonAccess(req, salonId, SALON_MANAGEMENT_ROLES);
+  if (auth.ok === false) return res.status(auth.status).json({ error: auth.error });
+
+  try {
+    const adminDb = getAdminDb();
+    const base = `salons/${salonId}`;
+    const uniq = <T,>(arr: T[]) => [...new Set(arr)];
+    const getMany = async (col: string, ids: string[]) => {
+      const out = new Map<string, Record<string, any>>();
+      for (let i = 0; i < ids.length; i += 200) {
+        const refs = ids.slice(i, i + 200).map((id) => adminDb.doc(`${base}/${col}/${id}`));
+        if (!refs.length) continue;
+        const snaps = await adminDb.getAll(...refs);
+        snaps.forEach((s) => s.exists && out.set(s.id, s.data() || {}));
+      }
+      return out;
+    };
+
+    const [pros, svcs, clients, existing] = await Promise.all([
+      getMany("professionals", uniq(rows.map((r) => r.professionalId))),
+      getMany("services", uniq(rows.map((r) => r.serviceId))),
+      getMany("clients", uniq(rows.map((r) => r.clientId || "").filter(Boolean))),
+      getMany("appointments", uniq(rows.map((r) => `avec_${r.key}`))),
+    ]);
+
+    const now = Date.now();
+    const toWrite: Array<{ id: string; data: Record<string, unknown> }> = [];
+    const rejected: Array<{ key: string; reason: string }> = [];
+    let alreadyImported = 0;
+    for (const r of rows) {
+      const id = `avec_${r.key}`;
+      if (existing.has(id)) {
+        alreadyImported += 1;
+        continue;
+      }
+      const pro = pros.get(r.professionalId);
+      const svc = svcs.get(r.serviceId);
+      if (!pro || !svc) {
+        rejected.push({ key: r.key, reason: !pro ? "profissional inexistente" : "serviço inexistente" });
+        continue;
+      }
+      const client = r.clientId ? clients.get(r.clientId) : undefined;
+      toWrite.push({
+        id,
+        data: {
+          id,
+          clientId: client ? r.clientId : `client_guest_avec_${r.key}`,
+          clientName: client?.name ? String(client.name) : r.clientName,
+          clientPhone: client?.phone ? String(client.phone) : "",
+          professionalId: r.professionalId,
+          professionalName: String(pro.name || ""),
+          serviceId: r.serviceId,
+          serviceName: String(svc.name || ""),
+          serviceDuration: Number(svc.durationMinutes || 30),
+          price: r.price,
+          date: r.date,
+          time: r.time,
+          status: r.status,
+          source: "avec_import",
+          notes: r.avecStatus && !/^(agendado|confirmado)$/i.test(r.avecStatus) ? `Migrado do Avec (status lá: ${r.avecStatus})` : "Migrado do Avec",
+          createdBy: auth.ctx.uid,
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
+    }
+
+    for (let i = 0; i < toWrite.length; i += 400) {
+      const batch = adminDb.batch();
+      toWrite.slice(i, i + 400).forEach((w) => batch.create(adminDb.doc(`${base}/appointments/${w.id}`), w.data));
+      await batch.commit();
+    }
+
+    return res.json({
+      created: toWrite.length,
+      alreadyImported,
+      rejected,
+      withoutPhone: toWrite.filter((w) => !w.data.clientPhone).length,
+    });
+  } catch (err: unknown) {
+    console.error("[import-avec]", salonId, err);
+    return res.status(500).json({ error: "Não foi possível gravar a importação. Nada foi duplicado; tente de novo." });
+  }
+});
+
 router.post("/whatsapp-settings", adminLimiter, async (req: Request, res: Response) => {
   try {
     const parsed = whatsappSettingsBodySchema.safeParse(req.body);
