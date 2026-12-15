@@ -1,0 +1,295 @@
+import React, { useMemo, useState } from 'react';
+import { AlertTriangle, ArrowRight, CheckCircle2, FileSpreadsheet, Upload } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import type { Client, Professional, Service } from '@/types';
+import { parseClientSpreadsheet } from '@/lib/clientSpreadsheetParser';
+import {
+  buildImportPlan,
+  normalizeName,
+  parseAvecTable,
+  resolvePlanRow,
+  splitPastedTable,
+  summarizePlan,
+  type AvecRawRow,
+  type ImportPlanRow,
+} from '@/lib/avecImport';
+import { importAvecAgendaApi, type AvecImportResult } from '@/services/appointmentsService';
+
+interface Props {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  salonId: string;
+  clients: Client[];
+  professionals: Professional[];
+  services: Service[];
+}
+
+const todayYmd = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const br = (ymd: string) => (ymd ? ymd.split('-').reverse().join('/') : '');
+
+export function AvecAgendaImportDialog({ open, onOpenChange, salonId, clients, professionals, services }: Props) {
+  const [rawRows, setRawRows] = useState<AvecRawRow[]>([]);
+  const [sources, setSources] = useState<string[]>([]);
+  const [pasted, setPasted] = useState('');
+  const [fromDate, setFromDate] = useState(todayYmd());
+  const [overrides, setOverrides] = useState<Record<string, Partial<Pick<ImportPlanRow, 'professionalId' | 'serviceId' | 'clientId'>>>>({});
+  const [reading, setReading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [result, setResult] = useState<AvecImportResult | null>(null);
+
+  const refs = useMemo(
+    () => ({
+      clients: clients.map((c) => ({ id: c.id, name: c.name })),
+      professionals: professionals.filter((p) => p.isActive !== false).map((p) => ({ id: p.id, name: p.name })),
+      services: services.filter((s) => s.isActive !== false && s.type !== 'product').map((s) => ({ id: s.id, name: s.name })),
+    }),
+    [clients, professionals, services]
+  );
+
+  const plan = useMemo(() => {
+    const base = buildImportPlan({ rows: rawRows, ...refs, fromDate });
+    return base.map((r) => (overrides[r.key] ? resolvePlanRow(r, overrides[r.key]) : r));
+  }, [rawRows, refs, fromDate, overrides]);
+  const summary = summarizePlan(plan);
+  const reviewRows = plan.filter((r) => r.state === 'review');
+
+  const addRows = (rows: AvecRawRow[], source: string) => {
+    setRawRows((prev) => [...prev, ...rows]);
+    setSources((prev) => [...prev, source]);
+    setResult(null);
+  };
+
+  const handleFiles = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setReading(true);
+    let added = 0;
+    for (const file of Array.from(files)) {
+      try {
+        const parsed = await parseClientSpreadsheet(file);
+        const table = parseAvecTable(parsed.headers, parsed.rows, file.name);
+        if (table.error) toast.error(table.error);
+        else {
+          addRows(table.rows, file.name);
+          added += table.rows.length;
+        }
+      } catch (err: unknown) {
+        toast.error(`${file.name}: ${err instanceof Error ? err.message : 'não consegui ler o arquivo.'}`);
+      }
+    }
+    setReading(false);
+    if (added) toast.success(`${added} linhas lidas de ${files.length} arquivo(s).`);
+  };
+
+  const handlePaste = () => {
+    const { headers, rows } = splitPastedTable(pasted);
+    const table = parseAvecTable(headers, rows, 'texto colado');
+    if (table.error || !table.rows.length) {
+      toast.error(table.error || 'Não encontrei agendamentos no texto. Copie a tabela com o cabeçalho.');
+      return;
+    }
+    addRows(table.rows, 'texto colado');
+    setPasted('');
+    toast.success(`${table.rows.length} linhas lidas.`);
+  };
+
+  const setOverride = (key: string, patch: Partial<Pick<ImportPlanRow, 'professionalId' | 'serviceId' | 'clientId'>>) =>
+    setOverrides((prev) => ({ ...prev, [key]: { ...prev[key], ...patch } }));
+
+  const handleImport = async () => {
+    const ready = plan.filter((r) => r.state === 'ready');
+    if (!ready.length) return;
+    setSaving(true);
+    try {
+      const res = await importAvecAgendaApi({
+        salonId,
+        rows: ready.map((r) => ({
+          key: r.key,
+          date: r.date,
+          time: r.time,
+          professionalId: r.professionalId,
+          serviceId: r.serviceId,
+          clientId: r.clientId || undefined,
+          clientName: r.client,
+          price: r.price,
+          status: r.targetStatus,
+          avecStatus: r.status.slice(0, 40),
+        })),
+      });
+      setResult(res);
+      toast.success(`${res.created} agendamentos importados.`);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Falha na importação.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const reset = () => {
+    setRawRows([]);
+    setSources([]);
+    setOverrides({});
+    setResult(null);
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto bg-white">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-[#171717]">
+            <FileSpreadsheet className="w-5 h-5 text-[#8A6D36]" /> Migrar agenda do Avec
+          </DialogTitle>
+          <DialogDescription>
+            No Avec, abra a agenda em lista, escolha 500 por página e baixe o Excel de cada dia com horários. Envie todos os
+            arquivos juntos: o sistema junta, tira duplicados e liga às clientes, profissionais e serviços já cadastrados.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <label className="flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#E5E2DC] bg-[#FAF9F7] p-5 cursor-pointer text-center">
+            <Upload className="w-5 h-5 text-[#8A6D36]" />
+            <span className="text-xs font-semibold text-[#171717]">{reading ? 'Lendo…' : 'Escolher arquivos Excel ou CSV'}</span>
+            <span className="text-[11px] text-[#6B6B6B]">Pode selecionar vários de uma vez</span>
+            <input type="file" multiple accept=".xlsx,.xls,.csv" className="hidden" onChange={(e) => { void handleFiles(e.target.files); e.target.value = ''; }} />
+          </label>
+          <div className="space-y-1.5">
+            <Textarea
+              value={pasted}
+              onChange={(e) => setPasted(e.target.value)}
+              rows={4}
+              placeholder="Ou cole aqui a tabela copiada do Avec (com o cabeçalho Data/Hora, Profissional, Cliente, Serviço…)"
+              className="text-xs"
+            />
+            <Button type="button" size="sm" variant="outline" disabled={!pasted.trim()} onClick={handlePaste} className="w-full text-xs">
+              Ler texto colado
+            </Button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-end gap-3">
+          <div>
+            <Label className="text-xs">Importar a partir de</Label>
+            <Input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="h-9 text-xs mt-1 w-40" />
+          </div>
+          <p className="text-[11px] text-[#6B6B6B] flex-1 min-w-[200px]">
+            Use o dia da virada. Agendamentos antes dessa data, cancelados, faltas e bloqueios ficam de fora.
+          </p>
+          {sources.length > 0 && (
+            <button type="button" className="text-[11px] underline text-[#6B6B6B]" onClick={reset}>
+              Limpar {sources.length} arquivo(s)
+            </button>
+          )}
+        </div>
+
+        {plan.length > 0 && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {[
+              { label: 'Prontos', value: summary.ready, tone: '#20A070' },
+              { label: 'Para revisar', value: summary.review, tone: '#B7791F' },
+              { label: 'Ficam de fora', value: summary.skipped, tone: '#6B6B6B' },
+              { label: 'Clientes novas', value: summary.newClients, tone: '#8A6D36' },
+            ].map((k) => (
+              <div key={k.label} className="rounded-lg border border-[#E5E2DC] bg-[#FAF9F7] p-2.5">
+                <p className="text-lg font-bold" style={{ color: k.tone }}>{k.value}</p>
+                <p className="text-[11px] text-[#6B6B6B]">{k.label}</p>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {summary.newClients > 0 && (
+          <p className="text-[11px] text-[#6B6B6B]">
+            “Clientes novas” não foram encontradas pelo nome no cadastro: entram só com o nome, sem telefone, e por isso não
+            recebem confirmação pelo WhatsApp até alguém completar o cadastro.
+          </p>
+        )}
+
+        {reviewRows.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-xs font-semibold text-[#171717] flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-600" /> Resolva antes de importar
+            </p>
+            <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
+              {reviewRows.map((r) => (
+                <div key={r.key} className="rounded-lg border border-amber-200 bg-amber-50/60 p-2.5 space-y-1.5">
+                  <p className="text-xs text-[#171717]">
+                    <strong>{br(r.date)} {r.time}</strong> · {r.client} · {r.service} · {r.professional}
+                  </p>
+                  <p className="text-[11px] text-amber-800">{r.reasons.join(' · ')}</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {!r.professionalId && (
+                      <select
+                        className="h-8 rounded-md border border-[#E5E2DC] bg-white px-2 text-xs"
+                        value=""
+                        onChange={(e) => setOverride(r.key, { professionalId: e.target.value })}
+                      >
+                        <option value="">Profissional no LumièreOS…</option>
+                        {refs.professionals.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                      </select>
+                    )}
+                    {r.reasons.some((x) => x.includes('mais de uma cliente')) && (
+                      <select
+                        className="h-8 rounded-md border border-[#E5E2DC] bg-white px-2 text-xs"
+                        value=""
+                        onChange={(e) => setOverride(r.key, { clientId: e.target.value })}
+                      >
+                        <option value="">Qual {r.client}?</option>
+                        {clients
+                          .filter((c) => normalizeName(c.name) === normalizeName(r.client))
+                          .map((c) => <option key={c.id} value={c.id}>{c.name}{c.phone ? ` · ${c.phone}` : ''}</option>)}
+                      </select>
+                    )}
+                    {!r.serviceId && (
+                      <select
+                        className="h-8 rounded-md border border-[#E5E2DC] bg-white px-2 text-xs"
+                        value=""
+                        onChange={(e) => setOverride(r.key, { serviceId: e.target.value })}
+                      >
+                        <option value="">Serviço no LumièreOS…</option>
+                        {refs.services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                      </select>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <p className="text-[11px] text-[#6B6B6B]">
+              Dica: se o mesmo serviço aparece em várias linhas, vale cadastrá-lo em Serviços com o mesmo nome do Avec e reabrir esta tela.
+            </p>
+          </div>
+        )}
+
+        {result && (
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900 space-y-1">
+            <p className="font-semibold flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" /> Importação concluída</p>
+            <p>{result.created} agendamentos novos · {result.alreadyImported} já estavam importados (não duplicaram)</p>
+            {result.withoutPhone > 0 && <p>{result.withoutPhone} sem telefone da cliente: complete o cadastro para receberem confirmação.</p>}
+            {result.rejected.length > 0 && <p>{result.rejected.length} recusados pelo servidor (profissional ou serviço apagado).</p>}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <p className="text-[11px] text-[#6B6B6B]">
+            {summary.ready > 0 ? `${summary.ready} agendamentos em ${summary.days} dia(s), até ${br(summary.lastDate)}.` : 'Nada para importar ainda.'}
+          </p>
+          <Button
+            type="button"
+            disabled={saving || summary.ready === 0}
+            onClick={handleImport}
+            style={{ backgroundColor: '#171717', color: '#FFFFFF' }}
+            className="gap-1.5 text-xs"
+          >
+            {saving ? 'Importando…' : `Importar ${summary.ready} agendamentos`} <ArrowRight className="w-3.5 h-3.5" />
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

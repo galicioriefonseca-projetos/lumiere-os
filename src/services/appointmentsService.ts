@@ -386,3 +386,33 @@ export async function submitPublicConfirmation(payload: {
     confirmationStatus: data.confirmationStatus || 'confirmed_by_client',
   };
 }
+
+export interface AvecImportResult {
+  created: number;
+  alreadyImported: number;
+  rejected: Array<{ key: string; reason: string }>;
+  withoutPhone: number;
+}
+
+/** Grava no servidor as linhas da agenda do Avec já conferidas na tela. */
+export async function importAvecAgendaApi(payload: {
+  salonId: string;
+  rows: Array<{
+    key: string;
+    date: string;
+    time: string;
+    professionalId: string;
+    serviceId: string;
+    clientId?: string;
+    clientName: string;
+    price: number;
+    status: 'scheduled' | 'confirmed';
+    avecStatus?: string;
+  }>;
+}): Promise<AvecImportResult> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/appointments/import-avec', { method: 'POST', headers, body: JSON.stringify(payload) });
+  const data = (await res.json().catch(() => ({}))) as Partial<AvecImportResult> & { error?: string };
+  if (!res.ok) throw new Error(data.error || 'Não foi possível importar a agenda.');
+  return data as AvecImportResult;
+}
