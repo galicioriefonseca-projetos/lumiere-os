@@ -29,6 +29,7 @@ export const DEFAULT_CRM_SETTINGS: CrmSettings = {
     workingHoursOnly: false,
     autoScheduleViaWhatsapp: true,
     autoReplyEnabled: false,
+    autoReplyMode: 'approve',
     autoReplySchedule: 'always',
     includeOptOutFooter: true,
     optOutPhrase: 'Caso prefira não receber avisos automáticos, responda "Parar de receber".',

@@ -79,12 +79,24 @@ describe('Lumi Atendente: decisão da IA', () => {
     const { system, user } = buildAttendantPrompt({
       agentName: 'Lumi', tone: 'acolhedor', salonName: 'Essenza', handoffOnPriceObjection: true, handoffOnHumanRequest: false,
       workingHoursText: 'seg: 09:00-18:00', services, professionals: pros, availabilityText: 'ter 15/12: livre',
-      upcomingAppointments: [], transcript: [{ from: 'client', text: 'Quanto custa a escova?' }], isFirstReply: true, clock,
+      upcomingAppointments: [], transcript: [{ from: 'client', text: 'Quanto custa a escova?' }], isFirstReply: true, sendsDirectly: true, clock,
     });
     expect(system).toContain('desconto');
     expect(system).not.toContain('falar com uma pessoa');
-    expect(system).toContain('apresente-se como a assistente virtual');
+    expect(system).toContain('assistente virtual do Essenza');
+    expect(system).toContain('nunca minta');
+    expect(system).toContain('Exemplo robótico (NÃO)');
     expect(user).toContain('Escova [id esc]: R$ 60,00, 60 min');
     expect(user).toContain('Cliente: Quanto custa a escova?');
+  });
+
+  it('no modo aprovar a mensagem sai com a cara da recepção', () => {
+    const { system } = buildAttendantPrompt({
+      agentName: 'Lumi', tone: 'acolhedor', salonName: 'Essenza', handoffOnPriceObjection: true, handoffOnHumanRequest: true,
+      workingHoursText: '', services, professionals: pros, availabilityText: '', upcomingAppointments: [],
+      transcript: [{ from: 'client', text: 'oi' }], isFirstReply: true, sendsDirectly: false, clock,
+    });
+    expect(system).toContain('sem se apresentar');
+    expect(system).not.toContain('Aqui é a Lumi');
   });
 });

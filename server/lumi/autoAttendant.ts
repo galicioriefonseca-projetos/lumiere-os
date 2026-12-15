@@ -43,8 +43,12 @@ const SAFE_ID = /^[a-zA-Z0-9_-]{1,128}$/;
 const DEBOUNCE_MS = 4_000;
 const ATTENDANT_UID = "lumi_attendant";
 
+/** send: responde sozinha · approve: escreve a resposta e a equipe aprova com um toque. */
+export type AutoReplyMode = "send" | "approve";
+
 export interface AttendantSettings {
   autoReplyEnabled: boolean;
+  autoReplyMode: AutoReplyMode;
   autoReplySchedule: AutoReplySchedule;
   agentName: string;
   tone: string;
@@ -62,6 +66,8 @@ export async function loadAttendantSettings(adminDb: Firestore, salonId: string)
   return {
     autoReplyEnabled: ai.autoReplyEnabled === true,
     autoReplySchedule: schedule as AutoReplySchedule,
+    // Começa no modo "aprovar": a equipe vê a resposta antes de ir para a cliente
+    autoReplyMode: ai.autoReplyMode === "send" ? "send" : "approve",
     agentName: String(ai.agentName || "Lumi").slice(0, 40),
     tone: ["acolhedor", "sofisticado", "objetivo"].includes(ai.tone) ? ai.tone : "acolhedor",
     greetingMessage: String(ai.greetingMessage || ""),
@@ -139,7 +145,7 @@ async function loadTranscript(adminDb: Firestore, salonId: string, conversationI
 }
 
 export interface AttendantOutcome {
-  outcome: "replied" | "booked" | "slot_taken" | "handoff" | "skipped" | "error" | "no_credits";
+  outcome: "replied" | "booked" | "slot_taken" | "handoff" | "skipped" | "error" | "no_credits" | "drafted";
   reply: string;
   decision?: AttendantDecision | null;
   booking?: { appointmentId?: string; serviceName: string; date: string; time: string; professionalName: string; price: number } | null;
@@ -190,6 +196,7 @@ export async function decideAttendantReply(params: {
     upcomingAppointments: upcoming,
     transcript: params.transcript,
     isFirstReply: !params.transcript.some((m) => m.from === "salon"),
+    sendsDirectly: params.settings.autoReplyMode === "send",
     clock,
   });
 
@@ -246,6 +253,7 @@ export async function decideAttendantReply(params: {
           time: String(b?.time),
           professionalName: check.professional.name,
           salonName: ctx.salonName,
+          clientName: String(b?.clientName || params.clientName || ""),
         }),
         decision,
         creditsCharged,
@@ -260,6 +268,245 @@ export async function decideAttendantReply(params: {
   const reply = decision.reply.trim();
   if (!reply) return { outcome: "handoff", reply: HANDOFF_DEFAULT_TEXT, decision, creditsCharged, detail: "Resposta vazia." };
   return { outcome: "replied", reply, decision, creditsCharged };
+}
+
+export interface LumiDraft {
+  text: string;
+  kind: "reply" | "booking";
+  booking: {
+    serviceId: string;
+    serviceName: string;
+    professionalId: string;
+    professionalName: string;
+    date: string;
+    time: string;
+    price: number;
+    clientName: string;
+  } | null;
+  runId: string;
+  createdAt: number;
+}
+
+type ConvData = Record<string, any>;
+
+/** Grava um agendamento conferido (usado pela Lumi e pela aprovação no Inbox). */
+async function createLumiAppointment(params: {
+  adminDb: Firestore;
+  salonId: string;
+  conversationId: string;
+  conv: ConvData;
+  check: Extract<ReturnType<typeof checkBooking>, { ok: true }>;
+  date: string;
+  time: string;
+  clientName: string;
+  createdBy: string;
+  note: string;
+}) {
+  const { adminDb, salonId, conv, check } = params;
+  const clientName = String(params.clientName || conv.clientName || "Cliente WhatsApp").trim().slice(0, 80);
+  const apptRef = adminDb.collection(`salons/${salonId}/appointments`).doc();
+  const now = Date.now();
+  await apptRef.set({
+    id: apptRef.id,
+    clientId: String(conv.clientId || "") || `client_guest_${apptRef.id.slice(0, 10)}`,
+    clientName,
+    clientPhone: String(conv.clientPhone || ""),
+    professionalId: check.professional.id,
+    professionalName: check.professional.name,
+    serviceId: check.service.id,
+    serviceName: check.service.name,
+    serviceDuration: check.service.durationMinutes,
+    price: check.service.price,
+    date: params.date,
+    time: params.time,
+    status: "scheduled",
+    source: "whatsapp_lumi",
+    createdBy: params.createdBy,
+    notes: params.note,
+    createdAt: now,
+    updatedAt: now,
+  });
+  if (conv.opportunityId && SAFE_ID.test(String(conv.opportunityId))) {
+    await adminDb
+      .doc(`salons/${salonId}/crmOpportunities/${String(conv.opportunityId)}`)
+      .set(
+        {
+          stage: "scheduled",
+          linkedAppointmentId: apptRef.id,
+          linkedAppointmentDate: params.date,
+          linkedAppointmentTime: params.time,
+          estimatedValue: check.service.price,
+          valueSource: "appointment",
+          serviceInterest: check.service.name,
+          waitingSince: 0,
+          updatedAt: now,
+        },
+        { merge: true }
+      )
+      .catch(() => null);
+  }
+  if (clientName && (!conv.clientName || /^Contato /.test(String(conv.clientName)))) {
+    await adminDb.doc(`salons/${salonId}/crmConversations/${params.conversationId}`).set({ clientName }, { merge: true }).catch(() => null);
+  }
+  return { appointmentId: apptRef.id };
+}
+
+/** Envia um texto pelo WhatsApp oficial e registra no CRM. */
+async function sendAndRecordOutbound(params: {
+  adminDb: Firestore;
+  salonId: string;
+  conversationId: string;
+  conv: ConvData;
+  wa: Record<string, any>;
+  text: string;
+  sender: { type: "ai" | "attendant"; id: string; name: string };
+  handlingMode: "ai" | "handoff" | "human";
+  status: "awaiting_reply" | "in_service";
+}): Promise<{ ok: boolean; error?: string }> {
+  const { adminDb, salonId, conversationId, conv, wa } = params;
+  const accessToken = decryptSecret(wa.accessToken);
+  const toPhone = formatBrazilPhoneE164(String(conv.clientPhone || ""));
+  if (!accessToken || !toPhone) return { ok: false, error: "token ou telefone ausente" };
+  const sent = await sendCloudText(String(wa.phoneNumberId), accessToken, toPhone, params.text);
+  const now = Date.now();
+  const msgRef = adminDb.collection(`salons/${salonId}/crmConversations/${conversationId}/messages`).doc();
+  await msgRef.set({
+    id: msgRef.id,
+    conversationId,
+    direction: "outbound",
+    senderType: params.sender.type,
+    senderId: params.sender.id,
+    senderName: params.sender.name,
+    body: params.text,
+    mediaType: "text",
+    deliveryStatus: sent.ok ? "sent" : "failed",
+    ...(sent.waMessageId ? { waMessageId: sent.waMessageId } : {}),
+    ...(sent.ok ? {} : { deliveryError: sent.error || "Falha no envio." }),
+    createdAt: now,
+  });
+  if (sent.waMessageId) {
+    await adminDb
+      .doc(`salons/${salonId}/whatsappMessages/${sent.waMessageId}`)
+      .set({ waMessageId: sent.waMessageId, kind: "lumi_attendant", sentWith: "text", conversationId, crmMessageId: msgRef.id, toPhone, status: "accepted", createdAt: now, updatedAt: now })
+      .catch(() => null);
+    await recordWhatsAppSend(salonId, "service").catch(() => null);
+  }
+  await adminDb.doc(`salons/${salonId}/crmConversations/${conversationId}`).set(
+    {
+      status: params.status,
+      handlingMode: params.handlingMode,
+      lumiDraft: null,
+      lastMessageText: params.text.slice(0, 500),
+      lastMessageAt: now,
+      lastMessageDirection: "outbound",
+      ...(conv.firstResponseAt ? {} : { firstResponseAt: now, firstResponseMs: Math.max(1000, now - Number(conv.lastInboundAt || now)) }),
+      updatedAt: now,
+    },
+    { merge: true }
+  );
+  return { ok: Boolean(sent.ok), error: sent.ok ? undefined : sent.error || "falha no envio" };
+}
+
+/**
+ * Inbox: a equipe aprova (e pode editar) o rascunho da Lumi.
+ * Se o rascunho marca horário, a agenda é conferida de novo antes de gravar.
+ */
+export async function sendLumiDraft(params: {
+  salonId: string;
+  conversationId: string;
+  text: string;
+  book: boolean;
+  actor: { uid: string; name: string };
+}): Promise<
+  | { ok: true; appointmentId?: string }
+  | { ok: false; status: number; error: string; alternatives?: string[] }
+> {
+  const adminDb = getAdminDb();
+  const { salonId, conversationId } = params;
+  if (!SAFE_ID.test(salonId) || !SAFE_ID.test(conversationId)) return { ok: false, status: 400, error: "Conversa inválida." };
+  const convRef = adminDb.doc(`salons/${salonId}/crmConversations/${conversationId}`);
+  const conv = (await convRef.get()).data();
+  if (!conv) return { ok: false, status: 404, error: "Conversa não encontrada." };
+  const draft = conv.lumiDraft as LumiDraft | null | undefined;
+  if (!draft) return { ok: false, status: 409, error: "Esse rascunho já foi enviado ou descartado." };
+  const text = String(params.text || "").trim().slice(0, 1000);
+  if (!text) return { ok: false, status: 400, error: "Escreva a mensagem antes de enviar." };
+
+  const wa = (await adminDb.doc(`salons/${salonId}/integrations/whatsapp`).get()).data() || {};
+  if (!wa.enabled || !wa.phoneNumberId || !wa.accessToken) return { ok: false, status: 409, error: "O WhatsApp oficial não está conectado." };
+
+  let appointmentId: string | undefined;
+  if (params.book && draft.booking) {
+    const clock = saoPauloClock();
+    const ctx = await loadSalonContext(adminDb, salonId, clock);
+    const check = checkBooking({
+      serviceId: draft.booking.serviceId,
+      date: draft.booking.date,
+      time: draft.booking.time,
+      professionalId: draft.booking.professionalId,
+      services: ctx.services,
+      professionals: ctx.professionals,
+      workingHours: ctx.workingHours,
+      appointments: ctx.appointments,
+      clock,
+    });
+    if (check.ok !== true) {
+      return { ok: false, status: 409, error: "Esse horário não está mais livre. Escolha outro com a cliente.", alternatives: check.alternatives };
+    }
+    const created = await createLumiAppointment({
+      adminDb,
+      salonId,
+      conversationId,
+      conv,
+      check,
+      date: draft.booking.date,
+      time: draft.booking.time,
+      clientName: draft.booking.clientName,
+      createdBy: params.actor.uid,
+      note: `Sugerido pela Lumi e aprovado por ${params.actor.name}`,
+    });
+    appointmentId = created.appointmentId;
+  }
+
+  const sent = await sendAndRecordOutbound({
+    adminDb,
+    salonId,
+    conversationId,
+    conv,
+    wa,
+    text,
+    sender: { type: "attendant", id: params.actor.uid, name: params.actor.name },
+    handlingMode: "ai",
+    status: "in_service",
+  });
+  if (SAFE_ID.test(draft.runId)) {
+    await adminDb
+      .doc(`salons/${salonId}/lumiAttendantRuns/${draft.runId}`)
+      .set(
+        {
+          outcome: appointmentId ? "booked" : "replied",
+          approvedBy: params.actor.uid,
+          edited: text !== draft.text,
+          ...(appointmentId && draft.booking ? { booking: { ...draft.booking, appointmentId } } : {}),
+          approvedAt: Date.now(),
+        },
+        { merge: true }
+      )
+      .catch(() => null);
+  }
+  if (!sent.ok) return { ok: false, status: 502, error: `Não foi possível enviar pelo WhatsApp: ${sent.error}` };
+  return { ok: true, appointmentId };
+}
+
+export async function discardLumiDraft(salonId: string, conversationId: string) {
+  const adminDb = getAdminDb();
+  if (!SAFE_ID.test(salonId) || !SAFE_ID.test(conversationId)) return;
+  const convRef = adminDb.doc(`salons/${salonId}/crmConversations/${conversationId}`);
+  const draft = (await convRef.get()).data()?.lumiDraft as LumiDraft | undefined;
+  await convRef.set({ lumiDraft: null, updatedAt: Date.now() }, { merge: true });
+  if (draft?.runId && SAFE_ID.test(draft.runId)) {
+    await adminDb.doc(`salons/${salonId}/lumiAttendantRuns/${draft.runId}`).set({ outcome: "discarded" }, { merge: true }).catch(() => null);
+  }
 }
 
 /**
@@ -356,55 +603,21 @@ export async function handleInboundForAutoReply(params: {
         ctx,
       });
 
-      // 4) Agendamento: grava só depois da conferência do servidor
-      if (outcome.outcome === "booked" && outcome.check?.ok === true && outcome.booking) {
-        const b = outcome.decision?.booking;
-        const clientName = String(b?.clientName || conv.clientName || "Cliente WhatsApp").trim().slice(0, 80);
-        const apptRef = adminDb.collection(`salons/${salonId}/appointments`).doc();
-        const now = Date.now();
-        await apptRef.set({
-          id: apptRef.id,
-          clientId: String(conv.clientId || "") || `client_guest_${apptRef.id.slice(0, 10)}`,
-          clientName,
-          clientPhone: String(conv.clientPhone || ""),
-          professionalId: outcome.check.professional.id,
-          professionalName: outcome.check.professional.name,
-          serviceId: outcome.check.service.id,
-          serviceName: outcome.check.service.name,
-          serviceDuration: outcome.check.service.durationMinutes,
-          price: outcome.check.service.price,
+      // 4) Modo "enviar": grava o agendamento só depois da conferência do servidor
+      if (settings.autoReplyMode === "send" && outcome.outcome === "booked" && outcome.check?.ok === true && outcome.booking) {
+        const created = await createLumiAppointment({
+          adminDb,
+          salonId,
+          conversationId,
+          conv,
+          check: outcome.check,
           date: outcome.booking.date,
           time: outcome.booking.time,
-          status: "scheduled",
-          source: "whatsapp_lumi",
+          clientName: String(outcome.decision?.booking?.clientName || ""),
           createdBy: ATTENDANT_UID,
-          notes: "Agendado pela Lumi Atendente no WhatsApp",
-          createdAt: now,
-          updatedAt: now,
+          note: "Agendado pela Lumi Atendente no WhatsApp",
         });
-        outcome.booking.appointmentId = apptRef.id;
-        if (conv.opportunityId && SAFE_ID.test(String(conv.opportunityId))) {
-          await adminDb
-            .doc(`salons/${salonId}/crmOpportunities/${String(conv.opportunityId)}`)
-            .set(
-              {
-                stage: "scheduled",
-                linkedAppointmentId: apptRef.id,
-                linkedAppointmentDate: outcome.booking.date,
-                linkedAppointmentTime: outcome.booking.time,
-                estimatedValue: outcome.booking.price,
-                valueSource: "appointment",
-                serviceInterest: outcome.booking.serviceName,
-                waitingSince: 0,
-                updatedAt: now,
-              },
-              { merge: true }
-            )
-            .catch(() => null);
-        }
-        if (clientName && (!conv.clientName || /^Contato /.test(String(conv.clientName)))) {
-          await convRef.set({ clientName }, { merge: true }).catch(() => null);
-        }
+        outcome.booking.appointmentId = created.appointmentId;
       }
     }
 
@@ -427,47 +640,64 @@ export async function handleInboundForAutoReply(params: {
       return finish(outcome);
     }
 
-    // 6) Envia pelo WhatsApp e registra no CRM
-    const accessToken = decryptSecret(wa.accessToken);
-    const toPhone = formatBrazilPhoneE164(String(conv.clientPhone || ""));
-    if (!accessToken || !toPhone) return finish({ ...outcome, outcome: "error", detail: "token ou telefone ausente" });
-    const sent = await sendCloudText(String(wa.phoneNumberId), accessToken, toPhone, outcome.reply);
-    const now = Date.now();
-    const msgRef = adminDb.collection(`salons/${salonId}/crmConversations/${conversationId}/messages`).doc();
-    await msgRef.set({
-      id: msgRef.id,
-      conversationId,
-      direction: "outbound",
-      senderType: "ai",
-      senderId: ATTENDANT_UID,
-      senderName: settings.agentName,
-      body: outcome.reply,
-      mediaType: "text",
-      deliveryStatus: sent.ok ? "sent" : "failed",
-      ...(sent.waMessageId ? { waMessageId: sent.waMessageId } : {}),
-      ...(sent.ok ? {} : { deliveryError: sent.error || "Falha no envio." }),
-      createdAt: now,
-    });
-    if (sent.waMessageId) {
-      await adminDb
-        .doc(`salons/${salonId}/whatsappMessages/${sent.waMessageId}`)
-        .set({ waMessageId: sent.waMessageId, kind: "lumi_attendant", sentWith: "text", conversationId, crmMessageId: msgRef.id, toPhone, status: "accepted", createdAt: now, updatedAt: now })
-        .catch(() => null);
-      await recordWhatsAppSend(salonId, "service").catch(() => null);
+    // 6a) Modo "aprovar": a resposta fica como rascunho no Inbox; nada vai para a cliente sem a equipe
+    if (settings.autoReplyMode === "approve") {
+      const now = Date.now();
+      if (outcome.outcome === "handoff") {
+        await convRef.set({ handlingMode: "handoff", status: "awaiting_reply", lumiDraft: null, updatedAt: now }, { merge: true });
+      } else {
+        const b = outcome.decision?.booking;
+        const draft: LumiDraft = {
+          text: outcome.reply.slice(0, 1000),
+          kind: outcome.outcome === "booked" ? "booking" : "reply",
+          booking:
+            outcome.outcome === "booked" && outcome.check?.ok === true && outcome.booking
+              ? {
+                  serviceId: outcome.check.service.id,
+                  serviceName: outcome.check.service.name,
+                  professionalId: outcome.check.professional.id,
+                  professionalName: outcome.check.professional.name,
+                  date: outcome.booking.date,
+                  time: outcome.booking.time,
+                  price: outcome.check.service.price,
+                  clientName: String(b?.clientName || "").slice(0, 80),
+                }
+              : null,
+          runId,
+          createdAt: now,
+        };
+        await convRef.set({ lumiDraft: draft, updatedAt: now }, { merge: true });
+      }
+      const name = String(conv.clientName || "Uma cliente");
+      await notifySalonManagers({
+        salonId,
+        title: outcome.outcome === "handoff" ? `${name} precisa da equipe no WhatsApp` : `A Lumi escreveu uma resposta para ${name}`,
+        body:
+          outcome.outcome === "handoff"
+            ? outcome.decision?.handoffReason || outcome.detail || "A Lumi passou a conversa para vocês."
+            : `Confira e envie com um toque: “${outcome.reply.slice(0, 90)}${outcome.reply.length > 90 ? "…" : ""}”`,
+        type: outcome.outcome === "handoff" ? "lumi_attendant_handoff" : "lumi_attendant_draft",
+        actionUrl: "/dashboard/crm",
+        tag: `lumi-${conversationId}`,
+        urgent: outcome.outcome === "handoff",
+      }).catch(() => null);
+      return finish(outcome.outcome === "handoff" ? outcome : { ...outcome, outcome: "drafted", detail: `rascunho: ${outcome.outcome}` });
     }
+
+    // 6b) Modo "enviar": envia pelo WhatsApp e registra no CRM
     const handoff = outcome.outcome === "handoff";
-    await convRef.set(
-      {
-        status: handoff ? "awaiting_reply" : "in_service",
-        handlingMode: handoff ? "handoff" : "ai",
-        lastMessageText: outcome.reply.slice(0, 500),
-        lastMessageAt: now,
-        lastMessageDirection: "outbound",
-        ...(conv.firstResponseAt ? {} : { firstResponseAt: now, firstResponseMs: Math.max(1000, now - Number(conv.lastInboundAt || now)) }),
-        updatedAt: now,
-      },
-      { merge: true }
-    );
+    const sent = await sendAndRecordOutbound({
+      adminDb,
+      salonId,
+      conversationId,
+      conv,
+      wa,
+      text: outcome.reply,
+      sender: { type: "ai", id: ATTENDANT_UID, name: settings.agentName },
+      handlingMode: handoff ? "handoff" : "ai",
+      status: handoff ? "awaiting_reply" : "in_service",
+    });
+    if (!sent.ok && sent.error === "token ou telefone ausente") return finish({ ...outcome, outcome: "error", detail: sent.error });
 
     if (handoff) {
       await notifySalonManagers({
@@ -502,7 +732,7 @@ export async function attendantStats(adminDb: Firestore, salonId: string) {
   const clock = saoPauloClock();
   const since = addDaysYmd(clock.today, -29);
   const snap = await adminDb.collection(`salons/${salonId}/lumiAttendantRuns`).where("day", ">=", since).get();
-  const counts = { replied: 0, booked: 0, slot_taken: 0, handoff: 0, no_credits: 0, error: 0, skipped: 0 };
+  const counts = { replied: 0, booked: 0, slot_taken: 0, handoff: 0, no_credits: 0, error: 0, skipped: 0, drafted: 0, discarded: 0 };
   let bookedValue = 0;
   let credits = 0;
   const conversations = new Set<string>();
