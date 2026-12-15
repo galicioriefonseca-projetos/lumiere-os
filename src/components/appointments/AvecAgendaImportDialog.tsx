@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowRight, CheckCircle2, FileSpreadsheet, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -45,6 +45,28 @@ export function AvecAgendaImportDialog({ open, onOpenChange, salonId, clients, p
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<AvecImportResult | null>(null);
   const [sync, setSync] = useState(false);
+  // "MADU" no Avec = "Maria Eduarda" no LumièreOS: liga uma vez e vale para todas as linhas (fica salvo neste navegador)
+  const mapKey = `avecNameMap:${salonId}`;
+  const [nameMap, setNameMap] = useState<{ pro: Record<string, string>; svc: Record<string, string> }>({ pro: {}, svc: {} });
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(mapKey);
+      setNameMap(raw ? JSON.parse(raw) : { pro: {}, svc: {} });
+    } catch {
+      setNameMap({ pro: {}, svc: {} });
+    }
+  }, [mapKey]);
+  const setNameLink = (kind: 'pro' | 'svc', name: string, id: string) => {
+    setNameMap((prev) => {
+      const next = { ...prev, [kind]: { ...prev[kind], [normalizeName(name)]: id } };
+      try {
+        localStorage.setItem(mapKey, JSON.stringify(next));
+      } catch {
+        /* sem armazenamento: vale só nesta tela */
+      }
+      return next;
+    });
+  };
 
   const refs = useMemo(
     () => ({
@@ -57,10 +79,28 @@ export function AvecAgendaImportDialog({ open, onOpenChange, salonId, clients, p
 
   const plan = useMemo(() => {
     const base = buildImportPlan({ rows: rawRows, ...refs, fromDate });
-    return base.map((r) => (overrides[r.key] ? resolvePlanRow(r, overrides[r.key]) : r));
-  }, [rawRows, refs, fromDate, overrides]);
+    const validPro = new Set(refs.professionals.map((p) => p.id));
+    const validSvc = new Set(refs.services.map((x) => x.id));
+    return base.map((r) => {
+      if (r.state === 'skipped') return r;
+      const patch: Partial<Pick<ImportPlanRow, 'professionalId' | 'serviceId' | 'clientId'>> = { ...overrides[r.key] };
+      const pro = nameMap.pro[normalizeName(r.professional)];
+      const svc = nameMap.svc[normalizeName(r.service)];
+      if (!r.professionalId && !patch.professionalId && pro && validPro.has(pro)) patch.professionalId = pro;
+      if (!r.serviceId && !patch.serviceId && svc && validSvc.has(svc)) patch.serviceId = svc;
+      return Object.keys(patch).length ? resolvePlanRow(r, patch) : r;
+    });
+  }, [rawRows, refs, fromDate, overrides, nameMap]);
   const summary = summarizePlan(plan);
   const reviewRows = plan.filter((r) => r.state === 'review');
+  const countBy = (values: string[]) => {
+    const m = new Map<string, number>();
+    values.forEach((v) => m.set(v, (m.get(v) || 0) + 1));
+    return [...m.entries()].sort((a, b) => b[1] - a[1]);
+  };
+  const unmatchedPros = countBy(reviewRows.filter((r) => !r.professionalId).map((r) => r.professional));
+  const unmatchedSvcs = countBy(reviewRows.filter((r) => !r.serviceId).map((r) => r.service));
+  const rowOnlyReview = reviewRows.filter((r) => r.professionalId && r.serviceId);
 
   const addRows = (rows: AvecRawRow[], source: string) => {
     setRawRows((prev) => [...prev, ...rows]);
@@ -221,13 +261,39 @@ export function AvecAgendaImportDialog({ open, onOpenChange, salonId, clients, p
           </p>
         )}
 
-        {reviewRows.length > 0 && (
+        {(unmatchedPros.length > 0 || unmatchedSvcs.length > 0) && (
+          <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50/60 p-3">
+            <p className="text-xs font-semibold text-[#171717] flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-600" /> Ligue os nomes do Avec aos cadastros (vale para todas as linhas)
+            </p>
+            {[
+              ...unmatchedPros.map(([name, n]) => ({ kind: 'pro' as const, name, n, label: 'Profissional', options: refs.professionals })),
+              ...unmatchedSvcs.map(([name, n]) => ({ kind: 'svc' as const, name, n, label: 'Serviço', options: refs.services })),
+            ].map((item) => (
+              <div key={item.kind + item.name} className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-center">
+                <p className="text-xs text-[#171717]">
+                  {item.label} no Avec: <strong>{item.name}</strong> <span className="text-[#6B6B6B]">({item.n} agendamento{item.n > 1 ? 's' : ''})</span>
+                </p>
+                <select
+                  className="h-8 rounded-md border border-[#E5E2DC] bg-white px-2 text-xs"
+                  value=""
+                  onChange={(e) => e.target.value && setNameLink(item.kind, item.name, e.target.value)}
+                >
+                  <option value="">É quem no LumièreOS?</option>
+                  {item.options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                </select>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {rowOnlyReview.length > 0 && (
           <div className="space-y-2">
             <p className="text-xs font-semibold text-[#171717] flex items-center gap-1.5">
               <AlertTriangle className="w-3.5 h-3.5 text-amber-600" /> Resolva antes de importar
             </p>
             <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
-              {reviewRows.map((r) => (
+              {rowOnlyReview.map((r) => (
                 <div key={r.key} className="rounded-lg border border-amber-200 bg-amber-50/60 p-2.5 space-y-1.5">
                   <p className="text-xs text-[#171717]">
                     <strong>{br(r.date)} {r.time}</strong> · {r.client} · {r.service} · {r.professional}
