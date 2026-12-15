@@ -12,6 +12,8 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import {
+  LUMI_DOCUMENT_REQUIRED,
+  LumiApiError,
   describeLedgerEntry,
   getLumiWallet,
   purchaseLumiCredits,
@@ -19,6 +21,7 @@ import {
   type LumiWalletResponse,
 } from '@/services/lumiCreditsService';
 import { LumiTeamBonusCard } from './LumiTeamBonusCard';
+import { formatDocument } from '@/lib/formatters';
 
 const money = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const dateTime = (ts: number) =>
@@ -40,15 +43,22 @@ export function LumiCreditsPanel() {
   const [limitInput, setLimitInput] = useState('');
   const [savingLimit, setSavingLimit] = useState(false);
   const [buyingPack, setBuyingPack] = useState<string | null>(null);
+  // Pacote aguardando o CPF/CNPJ (o cadastro de cobrança do salão não tem um válido).
+  const [documentPackId, setDocumentPackId] = useState<string | null>(null);
+  const [documentInput, setDocumentInput] = useState('');
+  const [documentError, setDocumentError] = useState<string | null>(null);
 
-  const buyPack = async (packId: string) => {
+  const buyPack = async (packId: string, cpfCnpj?: string) => {
     // Abre a aba antes do await para o navegador não bloquear como pop-up.
     const tab = window.open('', '_blank');
     setBuyingPack(packId);
     try {
-      const { invoiceUrl, reused } = await purchaseLumiCredits(packId);
+      const { invoiceUrl, reused } = await purchaseLumiCredits(packId, cpfCnpj);
       if (tab) tab.location.href = invoiceUrl;
       else window.location.href = invoiceUrl;
+      setDocumentPackId(null);
+      setDocumentInput('');
+      setDocumentError(null);
       toast.success(
         reused
           ? 'Abrimos a fatura que você já tinha gerado para este pacote.'
@@ -57,10 +67,26 @@ export function LumiCreditsPanel() {
       await load();
     } catch (err) {
       tab?.close();
+      if (err instanceof LumiApiError && err.code === LUMI_DOCUMENT_REQUIRED) {
+        // Mostra o campo de CPF/CNPJ no próprio pacote, sem mandar para outra tela.
+        setDocumentPackId(packId);
+        setDocumentError(cpfCnpj ? err.message : null);
+        return;
+      }
       toast.error(err instanceof Error ? err.message : 'Não foi possível gerar a fatura.');
     } finally {
       setBuyingPack(null);
     }
+  };
+
+  const submitDocument = (packId: string) => {
+    const digits = documentInput.replace(/\D/g, '');
+    if (digits.length !== 11 && digits.length !== 14) {
+      setDocumentError('Digite um CPF (11 números) ou CNPJ (14 números).');
+      return;
+    }
+    setDocumentError(null);
+    void buyPack(packId, digits);
   };
 
   const load = async () => {
@@ -345,6 +371,49 @@ export function LumiCreditsPanel() {
               >
                 {!data.enabled ? 'Em breve' : buyingPack === p.id ? 'Gerando fatura...' : 'Comprar'}
               </button>
+              {documentPackId === p.id && (
+                <form
+                  className="mt-3 space-y-2 border-t border-zinc-800 pt-3"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    submitDocument(p.id);
+                  }}
+                >
+                  <label htmlFor={`lumi-doc-${p.id}`} className="block text-[11px] text-zinc-400">
+                    Para emitir a fatura, informe o CPF ou CNPJ de quem vai pagar. Ele fica salvo nos dados de
+                    faturamento do salão.
+                  </label>
+                  <input
+                    id={`lumi-doc-${p.id}`}
+                    inputMode="numeric"
+                    autoComplete="off"
+                    placeholder="CPF ou CNPJ"
+                    value={documentInput}
+                    onChange={(e) => setDocumentInput(formatDocument(e.target.value))}
+                    className="w-full rounded-xl border border-zinc-700 bg-black/40 px-3 py-2 text-sm outline-none focus:border-[#D4AF37]"
+                  />
+                  {documentError && <p className="text-[11px] text-red-400">{documentError}</p>}
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      disabled={buyingPack !== null}
+                      className="flex-1 rounded-xl bg-[#D4AF37] px-3 py-2 text-xs font-bold text-black transition hover:bg-[#c49f2c] disabled:opacity-50"
+                    >
+                      {buyingPack === p.id ? 'Gerando fatura...' : 'Gerar fatura'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDocumentPackId(null);
+                        setDocumentError(null);
+                      }}
+                      className="rounded-xl border border-zinc-700 px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-900"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </form>
+              )}
             </div>
           ))}
         </div>

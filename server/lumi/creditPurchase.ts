@@ -1,7 +1,8 @@
 import { getAdminDb } from "../shared/firebaseAdmin.js";
 import { asaasProvider } from "../billing/AsaasProvider.js";
 import { getAsaasSettings } from "../billing/asaasConfig.js";
-import { billingService } from "../billing/BillingService.js";
+import { BillingDocumentMissingError, billingService } from "../billing/BillingService.js";
+import { parseTaxDocument } from "../billing/BillingCustomerService.js";
 import { getLumiCreditConfig } from "./creditConfig.js";
 import { isClaudeConfigured } from "./claudeClient.js";
 import { addCredits, getWallet } from "./creditWallet.js";
@@ -23,10 +24,25 @@ const SAFE_ID = /^[a-zA-Z0-9_-]{1,128}$/;
 
 export class PurchaseError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  code?: string;
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
+}
+
+/** A tela de compra mostra o campo de CPF/CNPJ quando recebe este código. */
+export const DOCUMENT_REQUIRED_CODE = "BILLING_DOCUMENT_REQUIRED";
+
+function documentRequiredError(message = "Informe o CPF ou CNPJ de quem vai pagar para emitirmos a cobrança.") {
+  return new PurchaseError(422, message, DOCUMENT_REQUIRED_CODE);
+}
+
+/** Primeira descrição de erro que o Asaas devolveu, se houver. */
+function asaasErrorDescription(err: unknown): string {
+  const body = (err as { responseBody?: { errors?: Array<{ description?: string }> } })?.responseBody;
+  return String(body?.errors?.[0]?.description || "");
 }
 
 /** Data de hoje (YYYY-MM-DD) no fuso de São Paulo. */
@@ -59,7 +75,8 @@ export async function createCreditPurchase(
   salonId: string,
   salonData: Record<string, unknown>,
   uid: string,
-  packId: string
+  packId: string,
+  documentInput?: string
 ): Promise<{ purchaseId: string; invoiceUrl: string; reused: boolean }> {
   const config = await getLumiCreditConfig();
   // Não vende créditos enquanto a IA não puder ser entregue.
@@ -88,10 +105,31 @@ export async function createCreditPurchase(
     throw new PurchaseError(503, "O pagamento online ainda não está configurado. Fale com o suporte para recarregar.");
   }
 
+  // CPF/CNPJ digitado na tela de compra (só quando o cadastro não tem um válido).
+  let typedDocument: { document: string; documentType: "CPF" | "CNPJ" } | null = null;
+  if (documentInput && documentInput.trim()) {
+    typedDocument = parseTaxDocument(documentInput);
+    if (!typedDocument) throw documentRequiredError("CPF ou CNPJ inválido. Confira os números e tente de novo.");
+  }
+  const salonForBilling: Record<string, unknown> = typedDocument
+    ? {
+        ...salonData,
+        billing: {
+          ...((salonData.billing as Record<string, unknown>) || {}),
+          document: typedDocument.document,
+          documentType: typedDocument.documentType,
+        },
+      }
+    : salonData;
+
   let customerId: string;
   try {
-    customerId = await billingService.ensureCustomer(salonId, salonData);
+    customerId = await billingService.ensureCustomer(salonId, salonForBilling);
   } catch (err) {
+    if (err instanceof BillingDocumentMissingError) throw documentRequiredError();
+    console.error("[Lumi compra] Falha ao preparar o cliente no Asaas", salonId, err);
+    const asaasDesc = asaasErrorDescription(err);
+    if (/CPF|CNPJ/i.test(asaasDesc)) throw documentRequiredError();
     throw new PurchaseError(
       400,
       err instanceof Error && /CPF|CNPJ|e-mail/i.test(err.message)
@@ -100,14 +138,38 @@ export async function createCreditPurchase(
     );
   }
 
+  // Guarda o documento no cadastro do salão para as próximas cobranças (o Asaas já foi atualizado acima).
+  if (typedDocument) {
+    await db.doc(`salons/${salonId}`).set(
+      {
+        billing: { document: typedDocument.document, documentType: typedDocument.documentType, updatedAt: new Date().toISOString() },
+        updatedAt: Date.now(),
+      },
+      { merge: true }
+    );
+  }
+
   const ref = purchases.doc();
-  const payment = await asaasProvider.createPayment(settings.mode, settings.apiKey, {
-    customer: customerId,
-    value: pack.priceBrl,
-    dueDate: todayYmd(1),
-    description: `LumièreOS — ${pack.credits} créditos da Lumi IA`,
-    externalReference: buildPurchaseReference(salonId, ref.id),
-  });
+  let payment: Awaited<ReturnType<typeof asaasProvider.createPayment>>;
+  try {
+    payment = await asaasProvider.createPayment(settings.mode, settings.apiKey, {
+      customer: customerId,
+      value: pack.priceBrl,
+      dueDate: todayYmd(1),
+      description: `LumièreOS — ${pack.credits} créditos da Lumi IA`,
+      externalReference: buildPurchaseReference(salonId, ref.id),
+    });
+  } catch (err) {
+    console.error("[Lumi compra] Asaas recusou a cobrança", salonId, err);
+    const asaasDesc = asaasErrorDescription(err);
+    if (/CPF|CNPJ/i.test(asaasDesc)) throw documentRequiredError();
+    throw new PurchaseError(
+      502,
+      asaasDesc
+        ? `O sistema de pagamento recusou a cobrança: ${asaasDesc}`
+        : "O sistema de pagamento não conseguiu gerar a fatura agora. Tente novamente em alguns minutos."
+    );
+  }
   if (!payment?.id || !payment.invoiceUrl) {
     throw new PurchaseError(502, "O sistema de pagamento não retornou a fatura. Tente novamente.");
   }
