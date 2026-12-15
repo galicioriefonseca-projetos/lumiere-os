@@ -2,6 +2,7 @@ import { env } from "../config/env.js";
 import { getAdminDb } from '../shared/firebaseAdmin.js';
 import { getAsaasSettings } from './asaasConfig.js';
 import { asaasProvider } from './AsaasProvider.js';
+import { parseTaxDocument } from './BillingCustomerService.js';
 import { Plan, PaymentMethod, Subscription, BillingCycle } from './types.js';
 import crypto from 'crypto';
 
@@ -18,6 +19,30 @@ class CheckoutInProgressError extends Error {
     super('Já existe uma tentativa de checkout em andamento. Aguarde alguns segundos e tente novamente.');
     this.name = 'CheckoutInProgressError';
   }
+}
+
+/**
+ * O cliente do salão no Asaas não tem CPF/CNPJ e o salão também não tem um documento válido salvo.
+ * O Asaas recusa cobranças nesse caso; quem chama deve pedir o documento ao usuário.
+ */
+export class BillingDocumentMissingError extends Error {
+  code = 'BILLING_DOCUMENT_REQUIRED' as const;
+  constructor() {
+    super('Informe o CPF ou CNPJ do responsável pela cobrança em Dados de faturamento para continuar.');
+    this.name = 'BillingDocumentMissingError';
+  }
+}
+
+/** Documento válido salvo no salão (dados de faturamento), ou null. */
+export function salonTaxDocument(salonData: any): string | null {
+  const billing = salonData?.billing || {};
+  const customerData = billing?.customerData || salonData?.billingData;
+  const candidates = [billing?.document, customerData?.cpfCnpj, salonData?.document, salonData?.cnpj];
+  for (const candidate of candidates) {
+    const parsed = parseTaxDocument(candidate);
+    if (parsed) return parsed.document;
+  }
+  return null;
 }
 
 export class BillingService {
@@ -39,8 +64,16 @@ export class BillingService {
 
     if (customerId) {
       try {
-        await asaasProvider.getCustomer(settings.mode, settings.apiKey, customerId);
+        const existing = await asaasProvider.getCustomer(settings.mode, settings.apiKey, customerId);
+        // Clientes criados por fluxos antigos (cupom, migração, checkout sem documento) podem estar
+        // sem CPF/CNPJ no Asaas, e aí toda cobrança avulsa ou assinatura é recusada com erro 400.
+        if (!String(existing?.cpfCnpj || '').replace(/\D/g, '')) {
+          const document = salonTaxDocument(salonData);
+          if (!document) throw new BillingDocumentMissingError();
+          await asaasProvider.updateCustomer(settings.mode, settings.apiKey, customerId, { cpfCnpj: document });
+        }
       } catch (err: any) {
+        if (err instanceof BillingDocumentMissingError) throw err;
         const msg = String(err?.message || err);
         if (msg.includes('404')) {
           console.warn(`[Asaas] Cliente ${customerId} não encontrado no Asaas (404). Recriando...`);
@@ -59,6 +92,7 @@ export class BillingService {
       const cpfCnpj = billing?.document || customerData?.cpfCnpj || salonData?.document || salonData?.cnpj;
       const mobilePhone = billing?.mobilePhone || customerData?.mobilePhone || salonData?.phone || salonData?.whatsapp;
 
+      if (name && email && !cpfCnpj) throw new BillingDocumentMissingError();
       if (!name || !email || !cpfCnpj) {
         throw new Error('Complete nome, e-mail e CPF/CNPJ em Dados de faturamento antes de configurar a forma de pagamento.');
       }

@@ -22,7 +22,7 @@ function onlyDigits(value: string): string {
   return String(value || '').replace(/\D/g, '');
 }
 
-function isValidCpf(value: string): boolean {
+export function isValidCpf(value: string): boolean {
   const cpf = onlyDigits(value);
   if (cpf.length !== 11 || /^([0-9])\1+$/.test(cpf)) return false;
   let sum = 0;
@@ -37,7 +37,7 @@ function isValidCpf(value: string): boolean {
   return digit === Number(cpf[10]);
 }
 
-function isValidCnpj(value: string): boolean {
+export function isValidCnpj(value: string): boolean {
   const cnpj = onlyDigits(value);
   if (cnpj.length !== 14 || /^([0-9])\1+$/.test(cnpj)) return false;
   const calc = (length: number) => {
@@ -48,6 +48,17 @@ function isValidCnpj(value: string): boolean {
     return mod < 2 ? 0 : 11 - mod;
   };
   return calc(12) === Number(cnpj[12]) && calc(13) === Number(cnpj[13]);
+}
+
+/**
+ * Valida um CPF ou CNPJ (com ou sem máscara). Devolve só os dígitos e o tipo,
+ * ou null quando o documento é inválido.
+ */
+export function parseTaxDocument(value: unknown): { document: string; documentType: 'CPF' | 'CNPJ' } | null {
+  const document = onlyDigits(String(value ?? ''));
+  if (document.length === 11 && isValidCpf(document)) return { document, documentType: 'CPF' };
+  if (document.length === 14 && isValidCnpj(document)) return { document, documentType: 'CNPJ' };
+  return null;
 }
 
 export function normalizeBillingCustomerData(input: any): BillingCustomerData {

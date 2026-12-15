@@ -141,16 +141,19 @@ router.get("/wallet", adminLimiter, async (req: Request, res: Response) => {
   }
 });
 
-const purchaseSchema = z.object({ packId: z.string().regex(/^[a-z0-9_-]{2,40}$/) });
+const purchaseSchema = z.object({
+  packId: z.string().regex(/^[a-z0-9_-]{2,40}$/),
+  cpfCnpj: z.string().max(20).optional(),
+});
 
 router.post("/purchase", adminLimiter, async (req: Request, res: Response) => {
   try {
     const caller = await resolveLumiCaller(req, new Set(["owner", "admin"]), req.body?.salonId);
-    const { packId } = purchaseSchema.parse(req.body);
-    const result = await createCreditPurchase(caller.salonId, caller.salonData, caller.uid, packId);
+    const { packId, cpfCnpj } = purchaseSchema.parse(req.body);
+    const result = await createCreditPurchase(caller.salonId, caller.salonData, caller.uid, packId, cpfCnpj);
     return res.json(result);
   } catch (err) {
-    if (err instanceof PurchaseError) return res.status(err.status).json({ error: err.message });
+    if (err instanceof PurchaseError) return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) });
     return handleError(res, err);
   }
 });

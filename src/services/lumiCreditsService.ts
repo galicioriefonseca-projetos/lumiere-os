@@ -95,6 +95,19 @@ export interface LumiAdminView {
   }>;
 }
 
+/** Erro da API da Lumi com o código opcional enviado pelo servidor. */
+export class LumiApiError extends Error {
+  code?: string;
+  constructor(message: string, code?: string) {
+    super(message);
+    this.name = 'LumiApiError';
+    this.code = code;
+  }
+}
+
+/** O servidor pede CPF/CNPJ quando o cadastro de cobrança do salão não tem um válido. */
+export const LUMI_DOCUMENT_REQUIRED = 'BILLING_DOCUMENT_REQUIRED';
+
 async function authedFetch<T>(url: string, init: RequestInit = {}): Promise<T> {
   const token = await auth.currentUser?.getIdToken();
   if (!token) throw new Error('Sessão expirada. Faça login novamente.');
@@ -102,10 +115,13 @@ async function authedFetch<T>(url: string, init: RequestInit = {}): Promise<T> {
     ...init,
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...(init.headers || {}) },
   });
-  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string; code?: string };
   if (!res.ok) {
     const problems = (data as { problems?: string[] })?.problems;
-    throw new Error(problems?.length ? problems.join(' ') : data?.error || 'Falha na comunicação com o servidor.');
+    throw new LumiApiError(
+      problems?.length ? problems.join(' ') : data?.error || 'Falha na comunicação com o servidor.',
+      data?.code
+    );
   }
   return data;
 }
@@ -133,10 +149,10 @@ export function getLumiWallet() {
   return authedFetch<LumiWalletResponse>('/api/lumi/wallet');
 }
 
-export function purchaseLumiCredits(packId: string) {
+export function purchaseLumiCredits(packId: string, cpfCnpj?: string) {
   return authedFetch<{ purchaseId: string; invoiceUrl: string; reused: boolean }>('/api/lumi/purchase', {
     method: 'POST',
-    body: JSON.stringify({ packId }),
+    body: JSON.stringify(cpfCnpj ? { packId, cpfCnpj } : { packId }),
   });
 }
 
