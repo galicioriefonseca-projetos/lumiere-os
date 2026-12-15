@@ -54,6 +54,7 @@ export default function LumiAttendantPanel({ salonId, aiConfig, onChange }: Lumi
 
   const enabled = aiConfig.autoReplyEnabled === true;
   const schedule = aiConfig.autoReplySchedule || 'always';
+  const mode = aiConfig.autoReplyMode === 'send' ? 'send' : 'approve';
   const canBook = aiConfig.autoScheduleViaWhatsapp !== false;
   const set = (patch: Partial<AiConfig>) => onChange({ ...aiConfig, ...patch });
 
@@ -114,8 +115,8 @@ export default function LumiAttendantPanel({ salonId, aiConfig, onChange }: Lumi
           <div>
             <h4 className="text-sm font-semibold text-[#171717]">Lumi Atendente no WhatsApp</h4>
             <p className="text-xs text-[#525252] max-w-xl">
-              Responde sozinha às clientes com os serviços, preços e horários reais do salão, e marca na agenda quando a cliente
-              confirma. Reclamações, dúvidas de saúde, remarcações e o que ela não souber vão para a equipe, com aviso no celular.
+              Escreve como a recepção: mensagens curtas, naturais, com o nome da cliente, usando só os serviços, preços e horários
+              reais do salão. Reclamações, dúvidas de saúde, remarcações e o que ela não souber vão para a equipe, com aviso no celular.
             </p>
           </div>
         </div>
@@ -131,6 +132,35 @@ export default function LumiAttendantPanel({ salonId, aiConfig, onChange }: Lumi
           o teste abaixo funciona mesmo assim.
         </div>
       )}
+
+      <div className="space-y-2">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-[#525252]">Como a resposta chega na cliente</p>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+          {([
+            {
+              value: 'approve',
+              title: 'A Lumi escreve, a equipe envia',
+              badge: 'Recomendado para começar',
+              text: 'A resposta (e o horário, se for agendamento) aparece pronta no Inbox. A recepção confere, ajusta se quiser e envia com um toque, com o próprio nome. Atendimento 100% humano, sem digitar do zero.',
+            },
+            {
+              value: 'send',
+              title: 'A Lumi responde sozinha',
+              badge: 'Bom para noite e fim de semana',
+              text: 'A resposta vai direto para a cliente e o horário já entra na agenda. Na primeira mensagem ela se apresenta como assistente virtual do salão.',
+            },
+          ] as const).map((opt) => (
+            <label key={opt.value} className={`rounded-lg border p-3 cursor-pointer bg-white ${mode === opt.value ? 'border-[#9F844A] ring-1 ring-[#9F844A]' : 'border-border'}`}>
+              <span className="flex items-center gap-2">
+                <input type="radio" name="lumi-mode" checked={mode === opt.value} onChange={() => set({ autoReplyMode: opt.value })} className="accent-[#9F844A]" />
+                <span className="text-xs font-semibold text-[#171717]">{opt.title}</span>
+              </span>
+              <span className="mt-1 inline-block rounded-full bg-[#F3EEE2] px-2 py-0.5 text-[10px] font-medium text-[#8A6D2B]">{opt.badge}</span>
+              <span className="block text-[11px] text-[#525252] mt-1.5">{opt.text}</span>
+            </label>
+          ))}
+        </div>
+      </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         <div className="space-y-2">
@@ -169,8 +199,8 @@ export default function LumiAttendantPanel({ salonId, aiConfig, onChange }: Lumi
           />
           <div className="flex items-start gap-2 rounded-lg bg-white border border-border p-2.5 text-[11px] text-[#525252]">
             <ShieldCheck className="h-3.5 w-3.5 mt-0.5 text-[#20A070] shrink-0" />
-            Ela se apresenta como assistente virtual, nunca pede CPF nem cartão e para de responder assim que alguém da equipe
-            assume a conversa no Inbox. Cada resposta usa 1 crédito da Lumi.
+            Nunca inventa preço nem horário, nunca pede CPF ou cartão, não mente se perguntarem se é robô e para assim que alguém
+            da equipe responde à mão. Cada resposta escrita usa 1 crédito da Lumi.
           </div>
         </div>
       </div>
@@ -202,6 +232,7 @@ export default function LumiAttendantPanel({ salonId, aiConfig, onChange }: Lumi
                   >
                     {m.text}
                   </div>
+                  {m.from === 'salon' && mode === 'approve' && !m.note && <p className="text-[10px] text-[#8A6D2B] px-1">No modo aprovar, isto apareceria no Inbox para a equipe enviar.</p>}
                   {m.note && <p className="text-[10px] text-[#8A6D2B] px-1">{m.note}</p>}
                 </div>
               </div>
@@ -232,7 +263,7 @@ export default function LumiAttendantPanel({ salonId, aiConfig, onChange }: Lumi
             <div className="grid grid-cols-2 gap-2">
               {[
                 { icon: MessageCircle, label: 'Conversas atendidas', value: String(stats.conversations) },
-                { icon: Send, label: 'Respostas enviadas', value: String(answered) },
+                { icon: Send, label: mode === 'approve' ? 'Respostas escritas' : 'Respostas enviadas', value: String(answered + (c?.drafted || 0)) },
                 { icon: CalendarCheck, label: 'Agendamentos feitos', value: String(c?.booked || 0) },
                 { icon: Wallet, label: 'Valor agendado', value: currency(stats.bookedValue) },
                 { icon: UserRound, label: 'Passadas para a equipe', value: String(c?.handoff || 0) },

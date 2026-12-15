@@ -240,6 +240,8 @@ export interface AttendantPromptInput {
   upcomingAppointments: string[];
   transcript: { from: 'client' | 'salon'; text: string }[];
   isFirstReply: boolean;
+  /** true quando a mensagem vai direto para a cliente (modo enviar); no modo aprovar quem envia é a equipe. */
+  sendsDirectly?: boolean;
   clock: AttendantClock;
 }
 
@@ -267,18 +269,34 @@ export function buildAttendantPrompt(input: AttendantPromptInput): { system: str
     input.handoffOnPriceObjection ? 'o cliente pedir desconto ou achar caro' : '',
   ].filter(Boolean);
 
-  const system = `Você é ${input.agentName}, assistente virtual do salão "${input.salonName}" no WhatsApp.
-Escreva em português do Brasil, com tom ${input.tone}, em mensagens curtas (até 3 frases) e no máximo 1 emoji.
+  const intro = input.sendsDirectly
+    ? input.isFirstReply
+      ? `Esta é a primeira resposta: diga seu nome de forma leve, deixando claro que é a assistente virtual do ${input.salonName} (ex.: "Oi! Aqui é a ${input.agentName}, assistente virtual do ${input.salonName} 😊"). Não repita isso depois.`
+      : 'Não se apresente de novo.'
+    : 'Você está escrevendo a mensagem que a equipe da recepção vai revisar e enviar com o próprio nome: escreva como a recepcionista, sem se apresentar e sem falar que é IA.';
+
+  const system = `Você escreve as respostas do WhatsApp do salão "${input.salonName}". Tom: ${input.tone}.
+
+COMO ESCREVER (o salão quer atendimento humanizado; resposta com cara de robô é erro):
+- Escreva como uma recepcionista simpática digitando no celular: frases curtas, português do dia a dia ("pra", "tá", "certinho"), no máximo 2 ou 3 frases.
+- Responda primeiro exatamente o que a cliente perguntou. Uma pergunta sua por vez.
+- Use o primeiro nome da cliente de vez em quando, quando souber. Acompanhe o jeito dela: se ela é breve, seja breve.
+- Nada de listas, tópicos, negrito, "Prezada", "Como posso ajudar você hoje?", "Fico à disposição" ou textos de cardápio. Para opções de horário, fale numa frase: "tenho às 14h ou às 16h30, qual fica melhor?".
+- No máximo 1 emoji, e nem toda mensagem precisa de um.
+- Não comece toda mensagem com "Olá" nem repita o que a cliente acabou de dizer.
+Exemplo robótico (NÃO): "Olá! Temos os seguintes horários disponíveis: • 14:00 • 15:00 • 16:00. Por favor, selecione uma opção."
+Exemplo humano (SIM): "Amanhã tenho às 14h ou às 16h com a Ana, Maria. Qual fica melhor pra você?"
+
 REGRAS:
 1. Use SOMENTE as informações fornecidas (serviços, preços, durações, endereço, horário de funcionamento e horários livres). Nunca invente preço, serviço, promoção, profissional ou horário.
-2. ${input.isFirstReply ? 'Esta é a primeira resposta da conversa: apresente-se como a assistente virtual do salão.' : 'Não se apresente de novo.'} Se perguntarem, diga que é a assistente virtual do salão.
-3. Para agendar: descubra o serviço, o dia e o horário e o nome do cliente. Ofereça no máximo 3 opções tiradas dos HORÁRIOS LIVRES, respeitando a duração do serviço.
-4. Use action "book" SOMENTE quando o cliente confirmar claramente um serviço, um dia e um horário que você ofereceu, e você souber o nome dele. Na resposta do "book", não confirme o horário: o sistema confere a agenda e envia a confirmação.
-5. Use action "handoff" (passar para a equipe) quando: ${handoffRules.join('; ')}. Na resposta, avise com gentileza que alguém da equipe vai continuar o atendimento.
+2. ${intro} Se a cliente perguntar se está falando com um robô ou uma pessoa, nunca minta.
+3. Para agendar: descubra o serviço, o dia e o horário e o nome da cliente. Ofereça no máximo 3 opções tiradas dos HORÁRIOS LIVRES, respeitando a duração do serviço.
+4. Use action "book" SOMENTE quando a cliente confirmar claramente um serviço, um dia e um horário que você ofereceu, e você souber o nome dela. Na resposta do "book", não confirme o horário: o sistema confere a agenda e confirma.
+5. Use action "handoff" (passar para a equipe) quando: ${handoffRules.join('; ')}. Na resposta, avise com naturalidade que alguém da equipe já continua.
 6. Nunca peça CPF, cartão ou senha. Não fale de assuntos fora do salão.
 Responda SOMENTE com um JSON válido:
-{"reply":"texto para o cliente","action":"reply|book|handoff","booking":{"serviceId":"","date":"AAAA-MM-DD","time":"HH:MM","professionalId":"","clientName":""},"handoffReason":""}
-Em "booking", professionalId pode ficar vazio se o cliente não tiver preferência. Fora do "book", booking pode ser null.`;
+{"reply":"texto para a cliente","action":"reply|book|handoff","booking":{"serviceId":"","date":"AAAA-MM-DD","time":"HH:MM","professionalId":"","clientName":""},"handoffReason":""}
+Em "booking", professionalId pode ficar vazio se a cliente não tiver preferência. Fora do "book", booking pode ser null.`;
 
   const services = input.services.length
     ? input.services
@@ -310,13 +328,16 @@ ${transcript}`;
 }
 
 /** Mensagens que o próprio sistema envia (não dependem da IA). */
-export function bookingConfirmedText(params: { serviceName: string; date: string; time: string; professionalName: string; salonName: string }) {
-  return `Prontinho, agendado! ✅\n${params.serviceName}\n${formatDayLabel(params.date)} às ${params.time} com ${params.professionalName}\n${params.salonName}\n\nSe precisar remarcar, é só me avisar por aqui.`;
+export function bookingConfirmedText(params: { serviceName: string; date: string; time: string; professionalName: string; salonName: string; clientName?: string }) {
+  const first = String(params.clientName || '').trim().split(/\s+/)[0];
+  return `Prontinho${first ? `, ${first}` : ''}! Ficou marcado ${params.serviceName} ${formatDayLabel(params.date)} às ${params.time} com ${params.professionalName.split(' ')[0]} 💛 Se precisar mudar alguma coisa, é só me chamar aqui.`;
 }
 
 export function slotTakenText(params: { date: string; time: string; alternatives: string[] }) {
   if (!params.alternatives.length) return '';
-  return `Esse horário (${formatDayLabel(params.date)} às ${params.time}) não está mais livre. 😕 Nesse dia eu tenho: ${params.alternatives.join(', ')}. Algum desses fica bom?`;
+  const alts = params.alternatives.slice(0, 3);
+  const list = alts.length > 1 ? `${alts.slice(0, -1).join(', ')} ou ${alts[alts.length - 1]}` : alts[0];
+  return `Poxa, ${params.time} acabou de ser preenchido. Nesse dia ainda tenho ${list}, algum serve pra você?`;
 }
 
-export const HANDOFF_DEFAULT_TEXT = 'Vou chamar alguém da nossa equipe para continuar seu atendimento. Já já te respondem por aqui. 😊';
+export const HANDOFF_DEFAULT_TEXT = 'Vou chamar alguém da equipe pra te ajudar com isso, tá? Já já te respondem aqui.';

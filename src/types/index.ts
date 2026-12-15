@@ -1395,8 +1395,27 @@ export interface CrmConversation {
   origin: CrmOrigin;
   opportunityId?: string;
   opportunityNumber?: number;
+  /** Resposta que a Lumi escreveu e espera a aprovação da equipe. */
+  lumiDraft?: CrmLumiDraft | null;
   createdAt: number;
   updatedAt: number;
+}
+
+export interface CrmLumiDraft {
+  text: string;
+  kind: 'reply' | 'booking';
+  booking: {
+    serviceId: string;
+    serviceName: string;
+    professionalId: string;
+    professionalName: string;
+    date: string;
+    time: string;
+    price: number;
+    clientName: string;
+  } | null;
+  runId: string;
+  createdAt: number;
 }
 
 export interface CrmMessage {
@@ -1584,6 +1603,8 @@ export interface CrmSettings {
     autoScheduleViaWhatsapp?: boolean;
     /** Lumi Atendente: responde sozinha no WhatsApp (desligada por padrão). */
     autoReplyEnabled?: boolean;
+    /** send: a Lumi responde direto · approve: a Lumi escreve e a equipe aprova no Inbox. */
+    autoReplyMode?: 'send' | 'approve';
     autoReplySchedule?: 'always' | 'outside_hours' | 'inside_hours';
     includeOptOutFooter?: boolean;
     optOutPhrase?: string;

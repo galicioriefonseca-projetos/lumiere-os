@@ -9,7 +9,7 @@ import { decryptSecret, sendCloudText } from "../whatsapp/cloudApi.js";
 import { extractJson } from "../lumi/claudeClient.js";
 import { lumiErrorResponse, runLumi } from "../lumi/runLumi.js";
 import { recordWhatsAppSend } from "../lumi/creditWallet.js";
-import { attendantStats, decideAttendantReply, loadAttendantSettings } from "../lumi/autoAttendant.js";
+import { attendantStats, decideAttendantReply, discardLumiDraft, loadAttendantSettings, sendLumiDraft } from "../lumi/autoAttendant.js";
 
 const router = Router();
 
@@ -182,6 +182,8 @@ router.post("/messages/send", adminLimiter, async (req: Request, res: Response) 
       {
         status: "in_service",
         handlingMode: finalSenderType === "ai" ? "ai" : "human",
+        // Quem respondeu à mão: o rascunho da Lumi para esta conversa perde o sentido
+        lumiDraft: null,
         assignedAttendantId: convData.assignedAttendantId || attendantId || uid,
         assignedAttendantName: convData.assignedAttendantName || resolvedName,
         unreadCount: 0,
@@ -824,6 +826,36 @@ router.get("/lumi-attendant/stats", adminLimiter, async (req: Request, res: Resp
   } catch (err: unknown) {
     const status = typeof (err as { status?: number })?.status === "number" ? (err as { status: number }).status : 500;
     return res.status(status).json({ error: (err as { message?: string })?.message || "Erro ao carregar resultados." });
+  }
+});
+
+const draftActionSchema = z.object({
+  salonId: z.string().regex(SAFE_ID_REGEX),
+  conversationId: z.string().regex(SAFE_ID_REGEX),
+  action: z.enum(["send", "discard"]),
+  text: z.string().max(1000).optional(),
+  book: z.boolean().optional(),
+});
+
+/** Inbox: enviar (editado ou não) ou descartar a resposta que a Lumi escreveu. */
+router.post("/lumi-attendant/draft", adminLimiter, async (req: Request, res: Response) => {
+  try {
+    const parsed = draftActionSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "Pedido inválido." });
+    const { salonId, conversationId, action, text, book } = parsed.data;
+    const { uid, adminDb } = await authorizeSalon(req, salonId);
+    if (action === "discard") {
+      await discardLumiDraft(salonId, conversationId);
+      return res.json({ ok: true });
+    }
+    const userData = (await adminDb.doc(`users/${uid}`).get().catch(() => null))?.data() || {};
+    const actorName = String(userData.name || userData.displayName || "Equipe").split(" ")[0].slice(0, 40);
+    const result = await sendLumiDraft({ salonId, conversationId, text: text || "", book: book !== false, actor: { uid, name: actorName } });
+    if (result.ok === false) return res.status(result.status).json({ error: result.error, alternatives: result.alternatives || [] });
+    return res.json({ ok: true, appointmentId: result.appointmentId || null });
+  } catch (err: unknown) {
+    const status = typeof (err as { status?: number })?.status === "number" ? (err as { status: number }).status : 500;
+    return res.status(status).json({ error: (err as { message?: string })?.message || "Erro ao enviar o rascunho." });
   }
 });
 

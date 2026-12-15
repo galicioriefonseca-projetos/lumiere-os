@@ -64,6 +64,7 @@ import {
   toggleConversationPin,
 } from '@/services/crmService';
 import { formatWhatsAppHref, normalizePhoneKey } from '@/services/clientsService';
+import LumiDraftCard from './LumiDraftCard';
 
 interface CrmInboxViewProps {
   salonId: string;
@@ -691,6 +692,9 @@ export function CrmInboxView({
                   <p className="text-[11px] text-muted-foreground truncate">
                     {conv.lastMessageText || 'Sem mensagens'}
                   </p>
+                  {conv.lumiDraft && (
+                    <p className="text-[10px] font-semibold text-[#8A6D2B]">✍️ Resposta da Lumi esperando aprovação</p>
+                  )}
 
                   <div className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
                     <span className="flex items-center gap-1 truncate">
@@ -1023,6 +1027,8 @@ export function CrmInboxView({
                 )}
               </div>
             )}
+
+            {activeConversation.lumiDraft && <LumiDraftCard salonId={salonId} conversation={activeConversation} />}
 
             <form onSubmit={handleSendMessage} className="p-3 bg-card border-t border-border relative">
               {slashFilter && slashFilter.length > 0 && (
