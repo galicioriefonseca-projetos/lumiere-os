@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
   Bot,
+  Plug,
   Plus,
   Settings,
   Sparkles,
@@ -33,6 +34,7 @@ import {
   seedDefaultQuickReplies,
 } from '@/services/crmService';
 import LumiAttendantPanel from './LumiAttendantPanel';
+import ClaudeConnectorPanel from './ClaudeConnectorPanel';
 
 interface ProfessionalSummary {
   id: string;
@@ -51,7 +53,7 @@ interface CrmTeamAndSettingsViewProps {
   professionals: ProfessionalSummary[];
 }
 
-type SettingsTab = 'attendants' | 'quick_replies' | 'automations' | 'ai' | 'guide';
+type SettingsTab = 'attendants' | 'quick_replies' | 'automations' | 'ai' | 'claude' | 'guide';
 
 const GUIDE_SECTIONS = [
   {
@@ -220,6 +222,7 @@ export function CrmTeamAndSettingsView({
             { id: 'quick_replies', label: 'Respostas Rápidas (/)', icon: Zap },
             { id: 'automations', label: 'Regras & Automações', icon: Settings },
             { id: 'ai', label: 'Lumi IA no CRM', icon: Bot },
+            { id: 'claude', label: 'Conectar ao Claude', icon: Plug },
             { id: 'guide', label: 'Guia do CRM', icon: BookOpen },
           ] as const
         ).map((t) => (
@@ -238,6 +241,8 @@ export function CrmTeamAndSettingsView({
           </button>
         ))}
       </div>
+
+      {tab === 'claude' && <ClaudeConnectorPanel salonId={salonId} />}
 
       {tab === 'attendants' && (
         <div className="space-y-4">
