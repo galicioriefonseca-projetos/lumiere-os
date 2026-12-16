@@ -64,3 +64,19 @@ export const adminLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
 });
+
+// 6. Claude connector (MCP). The connector key may travel in the URL path, so this
+// handler never logs the path.
+const connectorHandler = (req: Request, res: Response, _next: unknown, options: Options) => {
+  console.warn(`[Rate Limit Exceeded] IP: ${req.ip}, Route: claude-connector`);
+  res.status(options.statusCode || 429).json(options.message);
+};
+
+export const connectorLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 300,
+  message: createRateLimitResponse('Muitas requisições do conector. Tente novamente mais tarde.'),
+  handler: connectorHandler,
+  standardHeaders: true,
+  legacyHeaders: false,
+});

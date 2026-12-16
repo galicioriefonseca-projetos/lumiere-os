@@ -35,6 +35,13 @@ export const FUNNEL_STAGE_META: Record<
   CrmFunnelStage,
   { id: CrmFunnelStage; label: string; shortLabel: string; dotColor: string; accentClass: string }
 > = {
+  new_lead: {
+    id: 'new_lead',
+    label: 'Novo lead',
+    shortLabel: 'Novo',
+    dotColor: '#7C3AED',
+    accentClass: 'text-violet-700 bg-violet-50 border-violet-200',
+  },
   awaiting_reply: {
     id: 'awaiting_reply',
     label: 'Aguardando resposta',
@@ -63,6 +70,20 @@ export const FUNNEL_STAGE_META: Record<
     dotColor: '#16A34A',
     accentClass: 'text-emerald-700 bg-emerald-50 border-emerald-200',
   },
+  proposal_sent: {
+    id: 'proposal_sent',
+    label: 'Proposta enviada',
+    shortLabel: 'Proposta',
+    dotColor: '#0F766E',
+    accentClass: 'text-teal-700 bg-teal-50 border-teal-200',
+  },
+  won: {
+    id: 'won',
+    label: 'Cliente fechado',
+    shortLabel: 'Fechado',
+    dotColor: '#15803D',
+    accentClass: 'text-green-800 bg-green-50 border-green-300',
+  },
   lost: {
     id: 'lost',
     label: 'Perdido',
@@ -84,7 +105,20 @@ export const ORIGIN_LABELS: Record<CrmOrigin, string> = {
   confirmacao: 'Confirmação',
   marketing: 'Marketing',
   attendant: 'Atendente',
+  prospecting: 'Prospecção ativa',
+  referral: 'Indicação',
+  instagram: 'Instagram',
 };
+
+/**
+ * Etapas da prospecção ativa (agência). As colunas só aparecem no funil quando há cards nelas,
+ * para não mudar o quadro de quem usa o CRM só para o atendimento no WhatsApp.
+ */
+export const PROSPECTING_ONLY_STAGES: ReadonlySet<CrmFunnelStage> = new Set<CrmFunnelStage>([
+  'new_lead',
+  'proposal_sent',
+  'won',
+]);
 
 export const CLOSE_REASONS_BY_STAGE: Record<'scheduled' | 'lost' | 'other', string[]> = {
   scheduled: ['Agendou pela conversa', 'Agendou por outro canal', 'Remarcou'],
@@ -794,7 +828,8 @@ export async function moveOpportunityStage(
   options?: { closeReason?: string; closeComment?: string; manual?: boolean }
 ): Promise<void> {
   const now = Date.now();
-  const isClosed = targetStage === 'scheduled' || targetStage === 'lost' || targetStage === 'other';
+  const isClosed =
+    targetStage === 'scheduled' || targetStage === 'won' || targetStage === 'lost' || targetStage === 'other';
   const nextHistory = [
     ...(opportunity.history || []).slice(-35),
     {
@@ -1348,10 +1383,13 @@ export function computeFunnelAnalytics(
   const convs = conversations.filter((c) => c.lastMessageAt >= cutoff || c.createdAt >= cutoff);
 
   const stageCounts: Record<CrmFunnelStage, number> = {
+    new_lead: 0,
     awaiting_reply: 0,
     in_service: 0,
     interested: 0,
     scheduled: 0,
+    proposal_sent: 0,
+    won: 0,
     lost: 0,
     other: 0,
   };
@@ -1365,7 +1403,7 @@ export function computeFunnelAnalytics(
     const val = Number(o.estimatedValue || 0);
     if (o.stage === 'scheduled') scheduledRevenue += val;
     else if (o.stage === 'lost') lostRevenue += val;
-    else if (o.stage !== 'other') pipelinePotentialValue += val;
+    else if (o.stage !== 'other' && o.stage !== 'won') pipelinePotentialValue += val;
   });
 
   const closedDecisionTotal = stageCounts.scheduled + stageCounts.lost;

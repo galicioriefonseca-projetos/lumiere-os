@@ -1359,13 +1359,23 @@ export interface NfeParsedInvoice {
 // LUMIÈRE CRM 360° (OMNICHANNEL WHATSAPP, FUNIL & IA)
 // =====================================================
 
-export type CrmOrigin = 'receptivo' | 'confirmacao' | 'marketing' | 'attendant';
+export type CrmOrigin =
+  | 'receptivo'
+  | 'confirmacao'
+  | 'marketing'
+  | 'attendant'
+  | 'prospecting'
+  | 'referral'
+  | 'instagram';
 
 export type CrmFunnelStage =
+  | 'new_lead'
   | 'awaiting_reply'
   | 'in_service'
   | 'interested'
   | 'scheduled'
+  | 'proposal_sent'
+  | 'won'
   | 'lost'
   | 'other';
 
@@ -1473,6 +1483,11 @@ export interface CrmOpportunity {
   notes?: CrmOpportunityNote[];
   history?: CrmOpportunityHistoryEntry[];
   closedAt?: number;
+  /** Nicho ou ramo do lead (prospecção ativa). */
+  businessNiche?: string;
+  city?: string;
+  /** Próximo contato combinado, em YYYY-MM-DD (fuso de São Paulo). */
+  nextFollowUpDate?: string;
   createdAt: number;
   updatedAt: number;
 }

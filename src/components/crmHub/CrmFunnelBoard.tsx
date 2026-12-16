@@ -39,6 +39,7 @@ import {
   FUNNEL_STAGE_META,
   moveOpportunityStage,
   ORIGIN_LABELS,
+  PROSPECTING_ONLY_STAGES,
   requestAiAssistApi,
   updateOpportunityValue,
 } from '@/services/crmService';
@@ -61,13 +62,32 @@ interface CrmFunnelBoardProps {
 }
 
 const ORDERED_STAGES: CrmFunnelStage[] = [
+  'new_lead',
   'awaiting_reply',
   'in_service',
   'interested',
   'scheduled',
+  'proposal_sent',
+  'won',
   'lost',
   'other',
 ];
+
+const BOARD_GRID_BY_COLUMNS: Record<number, string> = {
+  6: 'md:grid-cols-6 md:min-w-[1180px]',
+  7: 'md:grid-cols-7 md:min-w-[1380px]',
+  8: 'md:grid-cols-8 md:min-w-[1580px]',
+  9: 'md:grid-cols-9 md:min-w-[1780px]',
+};
+
+function todayInSaoPaulo(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+}
+
+function formatShortDate(isoDate: string): string {
+  const [, month, day] = isoDate.split('-');
+  return day && month ? `${day}/${month}` : isoDate;
+}
 
 function formatMoney(v: number): string {
   return Number(v || 0).toLocaleString('pt-BR', {
@@ -153,12 +173,25 @@ export function CrmFunnelBoard({
           o.clientName.toLowerCase().includes(q) ||
           o.clientPhone.toLowerCase().includes(q) ||
           String(o.opportunityNumber).includes(q) ||
-          (o.serviceInterest || '').toLowerCase().includes(q);
+          (o.serviceInterest || '').toLowerCase().includes(q) ||
+          (o.businessNiche || '').toLowerCase().includes(q) ||
+          (o.city || '').toLowerCase().includes(q);
         if (!hit) return false;
       }
       return true;
     });
   }, [opportunities, search, originFilter, periodDays, attendantFilter]);
+
+  const visibleStages = useMemo(
+    () =>
+      ORDERED_STAGES.filter(
+        (stageId) =>
+          !PROSPECTING_ONLY_STAGES.has(stageId) || opportunities.some((o) => o.stage === stageId)
+      ),
+    [opportunities]
+  );
+  const boardGridClass = BOARD_GRID_BY_COLUMNS[visibleStages.length] || BOARD_GRID_BY_COLUMNS[9];
+  const todayIso = todayInSaoPaulo();
 
   const selectedOpp = useMemo(
     () => opportunities.find((o) => o.id === selectedOpportunityId) || null,
@@ -401,7 +434,7 @@ export function CrmFunnelBoard({
 
       {/* Mobile Stage Selector Strip */}
       <div className="flex md:hidden items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-        {ORDERED_STAGES.map((stageId) => {
+        {visibleStages.map((stageId) => {
           const meta = FUNNEL_STAGE_META[stageId];
           const count = filteredOpps.filter((o) => o.stage === stageId).length;
           const isActive = mobileStage === stageId;
@@ -430,8 +463,8 @@ export function CrmFunnelBoard({
       </div>
 
       <div className="md:overflow-x-auto pb-2">
-        <div className="grid grid-cols-1 md:grid-cols-6 gap-3 md:min-w-[1180px]">
-          {ORDERED_STAGES.map((stageId) => {
+        <div className={`grid grid-cols-1 gap-3 ${boardGridClass}`}>
+          {visibleStages.map((stageId) => {
             const meta = FUNNEL_STAGE_META[stageId];
             const columnOpps = filteredOpps.filter((o) => o.stage === stageId);
             const columnRevenue = columnOpps.reduce(
@@ -533,6 +566,23 @@ export function CrmFunnelBoard({
                             </p>
                           )}
 
+                          {(opp.businessNiche || opp.city) && (
+                            <p className="text-[11px] text-muted-foreground truncate">
+                              {[opp.businessNiche, opp.city].filter(Boolean).join(' · ')}
+                            </p>
+                          )}
+
+                          {opp.nextFollowUpDate && (
+                            <p
+                              className={`text-[11px] font-medium tabular-nums ${
+                                opp.nextFollowUpDate < todayIso ? 'text-rose-700' : 'text-sky-700'
+                              }`}
+                            >
+                              Próximo contato: {formatShortDate(opp.nextFollowUpDate)}
+                              {opp.nextFollowUpDate < todayIso ? ' (atrasado)' : ''}
+                            </p>
+                          )}
+
                           <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-muted-foreground">
                             <span>
                               {visits > 0 ? `Já é cliente · ${visits} visitas` : 'Novo contato'}
@@ -614,6 +664,19 @@ export function CrmFunnelBoard({
                       {selectedOpp.clientPhone} · Origem: {ORIGIN_LABELS[selectedOpp.origin]} ·
                       Responsável: {selectedOpp.assignedAttendantName || 'Não atribuído'}
                     </DialogDescription>
+                    {(selectedOpp.businessNiche || selectedOpp.city || selectedOpp.nextFollowUpDate) && (
+                      <p className="text-xs text-muted-foreground mt-1 tabular-nums">
+                        {[
+                          selectedOpp.businessNiche,
+                          selectedOpp.city,
+                          selectedOpp.nextFollowUpDate
+                            ? `Próximo contato: ${formatShortDate(selectedOpp.nextFollowUpDate)}`
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    )}
                   </div>
                 </div>
               </DialogHeader>
