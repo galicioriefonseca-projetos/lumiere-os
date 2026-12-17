@@ -789,6 +789,14 @@ router.post("/send-whatsapp-confirmation", adminLimiter, async (req: Request, re
       adminDb.doc(`salons/${salonId}/integrations/whatsapp`).get(),
     ]);
 
+    // As clientes são do salão: profissional só fala com elas se a proprietária liberar.
+    if (
+      auth.ctx.role === "professional" &&
+      (salonSnap.data()?.teamPolicy || {}).professionalsCanContactClients !== true
+    ) {
+      return res.status(403).json({ error: "O contato com as clientes é feito pelo salão. Peça à recepção para confirmar." });
+    }
+
     if (!apptSnap.exists) {
       return res.status(404).json({ error: "Agendamento não encontrado." });
     }

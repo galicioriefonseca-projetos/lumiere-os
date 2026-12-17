@@ -23,6 +23,8 @@ interface TeamAccessPanelProps {
   /** Quem pode bloquear o login (dona e gerente). */
   canBlock: boolean;
   onUserChanged: (userId: string, patch: Partial<User>) => void;
+  /** Regra do salão: profissionais podem ver os dados e falar com as clientes. Padrão: não. */
+  professionalsCanContactClients?: boolean;
 }
 
 const GROUPS = ['Agenda', 'Comandas e caixa', 'Clientes', 'Áreas do sistema'] as const;
@@ -51,7 +53,29 @@ export function TeamAccessPanel({
   canEditPermissions,
   canBlock,
   onUserChanged,
+  professionalsCanContactClients = false,
 }: TeamAccessPanelProps) {
+  const [contactPolicy, setContactPolicy] = useState(professionalsCanContactClients);
+  const [savingPolicy, setSavingPolicy] = useState(false);
+  React.useEffect(() => setContactPolicy(professionalsCanContactClients), [professionalsCanContactClients]);
+
+  const togglePolicy = async () => {
+    const next = !contactPolicy;
+    setSavingPolicy(true);
+    try {
+      await postTeam('policy', { salonId, professionalsCanContactClients: next });
+      setContactPolicy(next);
+      toast.success(
+        next
+          ? 'As profissionais agora podem ver os dados e falar com as clientes.'
+          : 'Dados e contato das clientes restritos ao salão.'
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Não foi possível salvar.');
+    } finally {
+      setSavingPolicy(false);
+    }
+  };
   const [editing, setEditing] = useState<User | null>(null);
   const [draft, setDraft] = useState<MemberPermissions>({});
   const [saving, setSaving] = useState(false);
@@ -137,6 +161,24 @@ export function TeamAccessPanel({
           </p>
         </div>
       </div>
+
+      {canEditPermissions && (
+        <label className="flex items-start justify-between gap-3 rounded-xl border border-[#E5E2DC] bg-[#FAF9F7] px-4 py-3 cursor-pointer">
+          <span>
+            <span className="text-sm font-semibold text-[#171717] block">Profissionais podem falar com as clientes</span>
+            <span className="text-[11px] text-[#6B6B6B]">
+              Desligado: as clientes são do salão. A profissional não vê telefone nem dados delas e não manda WhatsApp; o contato é feito pela recepção.
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            className="mt-1 h-4 w-4 accent-[#8A6D36]"
+            checked={contactPolicy}
+            disabled={savingPolicy}
+            onChange={togglePolicy}
+          />
+        </label>
+      )}
 
       <div className="divide-y divide-[#E5E2DC] border border-[#E5E2DC] rounded-xl">
         {members.map((u) => {
