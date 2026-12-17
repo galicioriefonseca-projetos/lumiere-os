@@ -33,7 +33,7 @@ import { contextConfigRoutes } from "./routes/contextConfig.js";
 import { pwaRoutes } from "./routes/pwa.js";
 import { brandingRoutes } from "./routes/branding.js";
 import { clientsRoutes } from "./routes/clients.js";
-import { appointmentsRoutes } from "./routes/appointments.js";
+import { appointmentsRoutes, runDayBeforeConfirmations } from "./routes/appointments.js";
 import { operationsRoutes } from "./routes/operations.js";
 import { inventoryRoutes } from "./routes/inventory.js";
 import { crmRoutes } from "./routes/crm.js";
@@ -150,6 +150,24 @@ app.get(["/api/cron/demo-seed", "/cron/demo-seed"], publicLimiter, async (req, r
   } catch (err) {
     console.error("[Cron demo-seed]", err);
     return res.status(500).json({ ok: false, error: "Falha ao preparar a conta demonstração." });
+  }
+});
+
+// Cron diário: pede confirmação pelo WhatsApp dos agendamentos de amanhã (salões que ligaram a opção).
+app.get(["/api/cron/day-before-confirmations", "/cron/day-before-confirmations"], publicLimiter, async (req, res) => {
+  const secret = process.env.CRON_SECRET || "";
+  const auth = String(req.headers.authorization || "");
+  const ua = String(req.headers["user-agent"] || "");
+  const allowed = secret ? auth === `Bearer ${secret}` : ua.startsWith("vercel-cron/");
+  if (!allowed) return res.status(401).json({ ok: false, error: "Não autorizado." });
+  try {
+    const base = process.env.APP_URL || "https://lumiere-os.vercel.app";
+    const summary = await runDayBeforeConfirmations(base);
+    console.log("[Cron confirmação da véspera]", summary);
+    return res.json({ ok: true, ...summary });
+  } catch (err) {
+    console.error("[Cron confirmação da véspera]", err);
+    return res.status(500).json({ ok: false, error: "Falha na rotina de confirmação." });
   }
 });
 

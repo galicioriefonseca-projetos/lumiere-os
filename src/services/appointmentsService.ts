@@ -183,6 +183,7 @@ export interface WhatsAppSettingsData {
   tokenUnreadable?: boolean;
   confirmationTemplateName?: string;
   confirmationTemplateLanguage?: string;
+  autoConfirmDayBefore?: boolean;
   serverChecks?: {
     tokenEncryptionConfigured: boolean;
     metaAppSecretConfigured: boolean;
@@ -282,6 +283,7 @@ export async function saveWhatsAppSettings(payload: {
   webhookVerifyToken?: string;
   confirmationTemplateName?: string;
   confirmationTemplateLanguage?: string;
+  autoConfirmDayBefore?: boolean;
 }): Promise<{
   success: boolean;
   webhookVerifyToken: string;

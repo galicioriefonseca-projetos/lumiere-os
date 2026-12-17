@@ -73,6 +73,8 @@ interface WhatsAppIntegrationConfig {
   confirmationTemplateName?: string;
   /** Código do idioma do modelo (ex.: pt_BR). */
   confirmationTemplateLanguage?: string;
+  /** Rotina diária: pede confirmação na véspera de cada agendamento (precisa do modelo aprovado). */
+  autoConfirmDayBefore?: boolean;
   lastWebhookEvent?: LastWebhookEvent;
   updatedAt?: number;
   updatedBy?: string;
@@ -338,6 +340,7 @@ router.get("/whatsapp-settings", adminLimiter, async (req: Request, res: Respons
       maskedAccessToken,
       confirmationTemplateName: data.confirmationTemplateName || "",
       confirmationTemplateLanguage: data.confirmationTemplateLanguage || "pt_BR",
+      autoConfirmDayBefore: data.autoConfirmDayBefore === true,
       serverChecks: {
         tokenEncryptionConfigured: isTokenEncryptionConfigured(),
         metaAppSecretConfigured: Boolean(getMetaAppSecret()),
@@ -370,6 +373,7 @@ const whatsappSettingsBodySchema = z.object({
     .regex(/^[a-z0-9_]*$/, "Use apenas letras minúsculas, números e _ (como na Meta).")
     .optional(),
   confirmationTemplateLanguage: z.string().trim().regex(/^[a-z]{2,3}(_[A-Z]{2})?$/).optional(),
+  autoConfirmDayBefore: z.boolean().optional(),
 });
 
 // =====================================================
@@ -657,6 +661,7 @@ router.post("/whatsapp-settings", adminLimiter, async (req: Request, res: Respon
       webhookVerifyToken,
       confirmationTemplateName,
       confirmationTemplateLanguage,
+      autoConfirmDayBefore,
     } = parsed.data;
 
     const auth = await authorizeSalonAccess(req, salonId, SALON_MANAGEMENT_ROLES);
@@ -716,6 +721,8 @@ router.post("/whatsapp-settings", adminLimiter, async (req: Request, res: Respon
             : existing.confirmationTemplateName || "",
         confirmationTemplateLanguage:
           confirmationTemplateLanguage || existing.confirmationTemplateLanguage || "pt_BR",
+        autoConfirmDayBefore:
+          autoConfirmDayBefore !== undefined ? autoConfirmDayBefore : existing.autoConfirmDayBefore === true,
         updatedAt: Date.now(),
         updatedBy: auth.ctx.uid,
       },
@@ -768,47 +775,22 @@ const sendConfirmationSchema = z.object({
   origin: z.string().url().optional(),
 });
 
-router.post("/send-whatsapp-confirmation", adminLimiter, async (req: Request, res: Response) => {
-  try {
-    const parsed = sendConfirmationSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({ error: "Parâmetros inválidos para envio de confirmação." });
-    }
+interface ConfirmationDispatchInput {
+  adminDb: ReturnType<typeof getAdminDb>;
+  salonId: string;
+  appointmentId: string;
+  apptRef: FirebaseFirestore.DocumentReference;
+  apptData: FirebaseFirestore.DocumentData;
+  salonSnap: FirebaseFirestore.DocumentSnapshot;
+  waSnap: FirebaseFirestore.DocumentSnapshot;
+  baseOrigin: string;
+  /** Rotina automática: só grava algo no agendamento se a mensagem saiu pela API oficial. */
+  onlyIfCloudSent?: boolean;
+}
 
-    const { salonId, appointmentId, origin } = parsed.data;
-    const auth = await authorizeSalonAccess(req, salonId, SALON_OPERATIONAL_ROLES);
-    if ("error" in auth) {
-      return res.status(auth.status).json({ error: auth.error });
-    }
-
-    const adminDb = getAdminDb();
-    const apptRef = adminDb.doc(`salons/${salonId}/appointments/${appointmentId}`);
-    const [apptSnap, salonSnap, waSnap] = await Promise.all([
-      apptRef.get(),
-      adminDb.doc(`salons/${salonId}`).get(),
-      adminDb.doc(`salons/${salonId}/integrations/whatsapp`).get(),
-    ]);
-
-    // As clientes são do salão: profissional só fala com elas se a proprietária liberar.
-    if (
-      auth.ctx.role === "professional" &&
-      (salonSnap.data()?.teamPolicy || {}).professionalsCanContactClients !== true
-    ) {
-      return res.status(403).json({ error: "O contato com as clientes é feito pelo salão. Peça à recepção para confirmar." });
-    }
-
-    if (!apptSnap.exists) {
-      return res.status(404).json({ error: "Agendamento não encontrado." });
-    }
-
-    const apptData = apptSnap.data() || {};
-    if (apptData.isBlock || apptData.status === "blocked") {
-      return res.status(400).json({ error: "Bloqueios de horário não aceitam confirmação de cliente." });
-    }
-    if (apptData.status === "canceled" || apptData.status === "completed") {
-      return res.status(400).json({ error: "Não é possível solicitar confirmação para agendamentos concluídos ou cancelados." });
-    }
-
+/** Envia o pedido de confirmação de um agendamento (usado pelo botão da recepção e pela rotina da véspera). */
+async function dispatchAppointmentConfirmation(input: ConfirmationDispatchInput) {
+  const { adminDb, salonId, appointmentId, apptRef, apptData, salonSnap, waSnap, baseOrigin } = input;
     let rawPhone = String(apptData.clientPhone || "").trim();
     if (!rawPhone && apptData.clientId && apptData.clientId !== "consumidor-final" && apptData.clientId !== "manual") {
       const clientSnap = await adminDb.doc(`salons/${salonId}/clients/${apptData.clientId}`).get();
@@ -824,7 +806,6 @@ router.post("/send-whatsapp-confirmation", adminLimiter, async (req: Request, re
         ? apptData.confirmToken
         : crypto.randomBytes(16).toString("hex");
 
-    const baseOrigin = resolvePublicOrigin(req, origin);
     const confirmUrl = `${baseOrigin}/confirmar-agendamento?salon=${encodeURIComponent(
       salonId
     )}&id=${encodeURIComponent(appointmentId)}&token=${encodeURIComponent(confirmToken)}`;
@@ -928,6 +909,10 @@ router.post("/send-whatsapp-confirmation", adminLimiter, async (req: Request, re
       }
     }
 
+    if (input.onlyIfCloudSent && !sentViaCloudApi) {
+      return { sentViaCloudApi, sentWith, cloudApiError, whatsappUrl, confirmUrl, messageText, phoneFound: Boolean(cleanPhone) };
+    }
+
     await apptRef.set(
       {
         confirmToken,
@@ -944,16 +929,122 @@ router.post("/send-whatsapp-confirmation", adminLimiter, async (req: Request, re
       { merge: true }
     );
 
+    return { sentViaCloudApi, sentWith, cloudApiError, whatsappUrl, confirmUrl, messageText, phoneFound: Boolean(cleanPhone) };
+}
+
+/** Data de amanhã no fuso de Brasília (AAAA-MM-DD). */
+function tomorrowInSaoPaulo(now = new Date()): string {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(now);
+  const d = new Date(`${today}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Rotina diária (cron da Vercel): para cada salão com a confirmação da véspera ligada e o modelo
+ * aprovado, envia o pedido de confirmação dos agendamentos de amanhã que ainda não receberam.
+ * Idempotente: quem já recebeu (whatsappSentAt) ou já confirmou não recebe de novo.
+ */
+export async function runDayBeforeConfirmations(baseOrigin: string) {
+  const adminDb = getAdminDb();
+  const date = tomorrowInSaoPaulo();
+  const summary = { date, salons: 0, sent: 0, skipped: 0, failed: 0 };
+  // Lê os salões e a integração de cada um (evita índice de grupo de coleções, publicado à mão).
+  const salons = await adminDb.collection("salons").select("name").get();
+  for (const salonSnap of salons.docs) {
+    const salonId = salonSnap.id;
+    const waSnap = await adminDb.doc(`salons/${salonId}/integrations/whatsapp`).get();
+    if (!waSnap.exists) continue;
+    const wa = waSnap.data() as Partial<WhatsAppIntegrationConfig>;
+    if (wa.autoConfirmDayBefore !== true) continue;
+    if (!wa.enabled || !wa.phoneNumberId || !String(wa.confirmationTemplateName || "").trim()) continue;
+    summary.salons += 1;
+    const appts = await adminDb.collection(`salons/${salonId}/appointments`).where("date", "==", date).get();
+    for (const apptDoc of appts.docs) {
+      const a = apptDoc.data();
+      if (a.isBlock || a.status !== "scheduled" || a.whatsappSentAt || a.confirmationStatus === "confirmed_by_client") {
+        summary.skipped += 1;
+        continue;
+      }
+      try {
+        const r = await dispatchAppointmentConfirmation({
+          adminDb,
+          salonId,
+          appointmentId: apptDoc.id,
+          apptRef: apptDoc.ref,
+          apptData: a,
+          salonSnap,
+          waSnap,
+          baseOrigin,
+          onlyIfCloudSent: true,
+        });
+        if (r.sentViaCloudApi) summary.sent += 1;
+        else summary.failed += 1;
+      } catch (err) {
+        summary.failed += 1;
+        console.error("[Confirmação da véspera]", salonId, apptDoc.id, err);
+      }
+    }
+  }
+  return summary;
+}
+
+router.post("/send-whatsapp-confirmation", adminLimiter, async (req: Request, res: Response) => {
+  try {
+    const parsed = sendConfirmationSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: "Parâmetros inválidos para envio de confirmação." });
+    }
+
+    const { salonId, appointmentId, origin } = parsed.data;
+    const auth = await authorizeSalonAccess(req, salonId, SALON_OPERATIONAL_ROLES);
+    if ("error" in auth) {
+      return res.status(auth.status).json({ error: auth.error });
+    }
+
+    const adminDb = getAdminDb();
+    const apptRef = adminDb.doc(`salons/${salonId}/appointments/${appointmentId}`);
+    const [apptSnap, salonSnap, waSnap] = await Promise.all([
+      apptRef.get(),
+      adminDb.doc(`salons/${salonId}`).get(),
+      adminDb.doc(`salons/${salonId}/integrations/whatsapp`).get(),
+    ]);
+
+    // As clientes são do salão: profissional só fala com elas se a proprietária liberar.
+    if (
+      auth.ctx.role === "professional" &&
+      (salonSnap.data()?.teamPolicy || {}).professionalsCanContactClients !== true
+    ) {
+      return res.status(403).json({ error: "O contato com as clientes é feito pelo salão. Peça à recepção para confirmar." });
+    }
+
+    if (!apptSnap.exists) {
+      return res.status(404).json({ error: "Agendamento não encontrado." });
+    }
+
+    const apptData = apptSnap.data() || {};
+    if (apptData.isBlock || apptData.status === "blocked") {
+      return res.status(400).json({ error: "Bloqueios de horário não aceitam confirmação de cliente." });
+    }
+    if (apptData.status === "canceled" || apptData.status === "completed") {
+      return res.status(400).json({ error: "Não é possível solicitar confirmação para agendamentos concluídos ou cancelados." });
+    }
+
+    const result = await dispatchAppointmentConfirmation({
+      adminDb,
+      salonId,
+      appointmentId,
+      apptRef,
+      apptData,
+      salonSnap,
+      waSnap,
+      baseOrigin: resolvePublicOrigin(req, origin),
+    });
+
     return res.json({
       success: true,
-      mode: sentViaCloudApi ? "whatsapp_cloud" : "wa_link",
-      sentViaCloudApi,
-      sentWith,
-      cloudApiError,
-      whatsappUrl,
-      confirmUrl,
-      messageText,
-      phoneFound: Boolean(cleanPhone),
+      mode: result.sentViaCloudApi ? "whatsapp_cloud" : "wa_link",
+      ...result,
     });
   } catch (err) {
     console.error("[Appointments Send WhatsApp Confirmation]", err);
