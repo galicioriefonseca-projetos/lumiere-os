@@ -436,7 +436,7 @@ export default function ProfessionalDashboard() {
   };
 
   const myCompletedAppts = useMemo(
-    () => myAppointments.filter(a => a.status === 'completed'),
+    () => myAppointments.filter(a => a.status === 'completed' && !a.isInternal),
     [myAppointments]
   );
 
@@ -703,7 +703,7 @@ export default function ProfessionalDashboard() {
           salonName={salonData?.name}
           todayGoal={currentGoal?.targetValue ? Math.round(currentGoal.targetValue / 26) : 400}
           todayAchieved={todayAppointments.reduce((sum, appt) => {
-            if (appt.status === 'completed') {
+            if (appt.status === 'completed' && !appt.isInternal) {
               const s = services.find(srv => srv.id === appt.serviceId);
               return sum + (appt.price !== undefined ? appt.price : (s?.price || 0));
             }

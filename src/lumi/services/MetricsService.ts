@@ -10,13 +10,13 @@ export class MetricsService {
     // 1. Total Revenue calculation
     // Revenue from completed comandas
     const completedComandas = context.comandas.filter(
-      (c) => c.status === 'completed' && (!c.date || c.date.startsWith(currentMonthStr))
+      (c) => c.status === 'completed' && !c.isInternal && (!c.date || c.date.startsWith(currentMonthStr))
     );
     const comandasRevenue = completedComandas.reduce((sum, c) => sum + (c.totalAmount || 0), 0);
 
     // Revenue from completed appointments
     const completedAppointments = context.appointments.filter(
-      (a) => a.status === 'completed' && (!a.date || a.date.startsWith(currentMonthStr))
+      (a) => a.status === 'completed' && !a.isInternal && (!a.date || a.date.startsWith(currentMonthStr))
     );
     const appointmentsRevenue = completedAppointments.reduce((sum, a) => sum + (a.price || 0), 0);
 

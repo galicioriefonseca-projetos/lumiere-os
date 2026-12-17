@@ -19,6 +19,7 @@ export type MemberPermissionKey =
   | 'comanda_discount'
   | 'comanda_close'
   | 'comanda_cancel'
+  | 'comanda_internal'
   | 'clients_edit'
   | 'clients_delete'
   | 'area_crm'
@@ -50,6 +51,7 @@ export const MEMBER_PERMISSIONS: MemberPermissionDef[] = [
   { key: 'comanda_discount', group: 'Comandas e caixa', label: 'Dar desconto na comanda' },
   { key: 'comanda_close', group: 'Comandas e caixa', label: 'Fechar comanda e receber pagamento' },
   { key: 'comanda_cancel', group: 'Comandas e caixa', label: 'Cancelar ou excluir comanda' },
+  { key: 'comanda_internal', group: 'Comandas e caixa', label: 'Lançar comanda interna (uso da casa)', hint: 'Não entra no faturamento; gera só a comissão.' },
   { key: 'clients_edit', group: 'Clientes', label: 'Cadastrar e editar clientes' },
   { key: 'clients_delete', group: 'Clientes', label: 'Excluir clientes' },
   { key: 'area_crm', group: 'Áreas do sistema', label: 'CRM e atendimento' },
@@ -77,6 +79,7 @@ const FRONT_DESK = new Set<MemberPermissionKey>([
   'comanda_discount',
   'comanda_close',
   'comanda_cancel',
+  'comanda_internal',
   'clients_edit',
   'area_crm',
   'area_checklist',

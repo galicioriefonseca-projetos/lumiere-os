@@ -102,6 +102,9 @@ export const ComandaModal360: React.FC<ComandaModal360Props> = ({
 }) => {
   const can = useMemberPermission();
   const canDiscount = can('comanda_discount');
+  // Comanda interna (uso da casa): não entra no faturamento, gera só a comissão.
+  const [isInternal, setIsInternal] = useState(false);
+  const [internalReason, setInternalReason] = useState('Proprietária');
   const [activeTab, setActiveTab] = useState<'items' | 'payment' | 'prontuario' | 'info'>(initialTab);
   const [saving, setSaving] = useState(false);
   const [finalizing, setFinalizing] = useState(false);
@@ -158,6 +161,8 @@ export const ComandaModal360: React.FC<ComandaModal360Props> = ({
     setNotes(comanda.notes || '');
     setSaveDifferenceToClientBalance(false);
     setShowImportAppts(false);
+    setIsInternal(comanda.isInternal === true);
+    setInternalReason(comanda.internalReason || 'Proprietária');
 
     if (comanda.paymentSplits && comanda.paymentSplits.length > 0) {
       setPaymentSplits(comanda.paymentSplits);
@@ -482,6 +487,8 @@ export const ComandaModal360: React.FC<ComandaModal360Props> = ({
           paymentSplits,
           prontuarioNotes,
           notes,
+          isInternal,
+          internalReason: isInternal ? internalReason : '',
           updatedByName: currentUserName,
           lastItemUpdatedByName: currentUserName,
           lastItemUpdatedAt: now,
@@ -517,14 +524,15 @@ export const ComandaModal360: React.FC<ComandaModal360Props> = ({
       toast.info('Preenchendo pagamento integral no método selecionado...');
     }
 
-    if (!can('comanda_close')) {
+    if (!can(isInternal ? 'comanda_internal' : 'comanda_close')) {
       toast.error(NO_PERMISSION_MESSAGE);
       return;
     }
     setFinalizing(true);
     try {
-      const splitsToSend: ComandaPaymentSplit[] =
-        activeSplits.length > 0
+      const splitsToSend: ComandaPaymentSplit[] = isInternal
+        ? []
+        : activeSplits.length > 0
           ? activeSplits
           : totals.finalTotal > 0
             ? [{ id: 'split-auto', method: paymentSplits[0]?.method || 'pix', amount: totals.finalTotal, info: '' }]
@@ -540,16 +548,20 @@ export const ComandaModal360: React.FC<ComandaModal360Props> = ({
         cashRegisterName,
         discountAmount: totals.discountAmount,
         chargesAmount: totals.chargesAmount,
-        saveDifferenceToClientBalance,
+        saveDifferenceToClientBalance: isInternal ? false : saveDifferenceToClientBalance,
+        isInternal,
+        internalReason: isInternal ? internalReason : undefined,
         prontuarioNotes,
         notes,
         date,
       });
 
       toast.success(
-        `Comanda #${res.comandaNumber || comanda.comandaNumber || '—'} finalizada! Faturamento (${formatBRL(
-          res.finalTotal
-        )}) lançado no Financeiro e Comissões.`
+        isInternal
+          ? `Comanda interna #${res.comandaNumber || comanda.comandaNumber || '—'} fechada. Não entrou no faturamento; a comissão foi lançada.`
+          : `Comanda #${res.comandaNumber || comanda.comandaNumber || '—'} finalizada! Faturamento (${formatBRL(
+              res.finalTotal
+            )}) lançado no Financeiro e Comissões.`
       );
       onOpenChange(false);
       onFinalized?.();
@@ -660,6 +672,42 @@ export const ComandaModal360: React.FC<ComandaModal360Props> = ({
             trigger="onComanda"
             theme="light"
           />
+
+          <div
+            className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border p-3 ${
+              isInternal ? 'border-[#D4AF37] bg-[#FAF7EE]' : 'border-[#E5E2DC] bg-white'
+            }`}
+          >
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 accent-[#8A6D36]"
+                checked={isInternal}
+                disabled={isCompleted}
+                onChange={(e) => setIsInternal(e.target.checked)}
+              />
+              <span>
+                <span className="font-semibold text-[#171717] block">Comanda interna (uso da casa)</span>
+                <span className="text-[11px] text-[#6B6B6B]">
+                  Não entra no faturamento, no caixa nem nas metas. Gera só a comissão dos serviços. Produtos usados saem do estoque.
+                </span>
+              </span>
+            </label>
+            {isInternal && (
+              <select
+                value={internalReason}
+                disabled={isCompleted}
+                onChange={(e) => setInternalReason(e.target.value)}
+                className="h-8 px-2.5 rounded-lg border border-[#E5E2DC] bg-white text-xs text-[#171717]"
+                aria-label="Para quem é a comanda interna"
+              >
+                <option>Proprietária</option>
+                <option>Familiar</option>
+                <option>Equipe</option>
+                <option>Outro</option>
+              </select>
+            )}
+          </div>
 
           {/* ================= TAB 1: ITENS ================= */}
           {activeTab === 'items' && (
@@ -1027,6 +1075,11 @@ export const ComandaModal360: React.FC<ComandaModal360Props> = ({
           {/* ================= TAB 2: PAGAMENTO ================= */}
           {activeTab === 'payment' && (
             <div className="space-y-5">
+              {isInternal && (
+                <div className="rounded-xl border border-[#D4AF37] bg-[#FAF7EE] p-3 text-[#6B5320]">
+                  Comanda interna: não há pagamento a receber. Ao fechar, nada entra no caixa nem no faturamento; a comissão dos serviços vai para o relatório de comissões.
+                </div>
+              )}
               {/* Top Financial Summary Strip */}
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-[#FAF9F7] border border-[#E5E2DC] p-4 rounded-xl">
                 <div>
@@ -1480,7 +1533,9 @@ export const ComandaModal360: React.FC<ComandaModal360Props> = ({
                 ) : (
                   <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
                 )}
-                Finalizar Comanda ({formatBRL(totals.finalTotal)})
+                {isInternal
+                  ? 'Fechar comanda interna'
+                  : `Finalizar Comanda (${formatBRL(totals.finalTotal)})`}
               </Button>
             )}
           </div>

@@ -77,3 +77,22 @@ describe("permissões por pessoa", () => {
     expect(sanitizeMemberPermissions({ agenda_cancel: false, agenda_create: true, hack: false })).toEqual({ agenda_cancel: false });
   });
 });
+
+import { calculateCommission } from "../src/lib/commissions";
+
+describe("comanda interna (uso da casa)", () => {
+  const prof = { id: "p1", name: "Gislaine", commissionRate: 40 } as never;
+  const appts = [
+    { id: "a1", professionalId: "p1", status: "completed", price: 100, date: "2026-12-10" },
+    { id: "a2", professionalId: "p1", status: "completed", price: 0, isInternal: true, internalCommissionBase: 80, date: "2026-12-11" },
+  ] as never;
+
+  it("gera comissão sobre o serviço interno, sem somar na produção nem na meta", () => {
+    const goal = { professionalId: "p1", month: "2026-12", targetAmount: 1000, currentValue: 0 } as never;
+    const s = calculateCommission(prof, appts, goal, []);
+    expect(s.totalProduction).toBe(100);
+    expect(s.internalProduction).toBe(80);
+    expect(s.commissionValue).toBe(72);
+    expect(s.goalProgress).toBe(10);
+  });
+});

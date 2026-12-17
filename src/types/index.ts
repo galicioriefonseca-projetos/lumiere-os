@@ -433,6 +433,10 @@ export interface Appointment {
   whatsappSentAt?: number;
   confirmedAt?: number;
   canceledAt?: number;
+  /** Comanda interna (uso da casa): não conta como faturamento nem meta, só gera comissão. */
+  isInternal?: boolean;
+  /** Base da comissão de um item interno (valor do serviço, editável). O price fica 0. */
+  internalCommissionBase?: number;
   /** Quem agendou, abriu o atendimento ou cancelou (auditoria). */
   createdByUid?: string;
   createdByName?: string;
@@ -1014,6 +1018,9 @@ export interface ComandaPaymentSplit {
 }
 
 export interface ComandaFlow {
+  /** Comanda interna: uso da casa (proprietária, família, equipe). Não entra no faturamento. */
+  isInternal?: boolean;
+  internalReason?: string;
   id: string;
   comandaNumber?: number;
   clientId: string;

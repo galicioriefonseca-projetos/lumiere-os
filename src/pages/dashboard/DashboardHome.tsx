@@ -192,7 +192,7 @@ export default function DashboardHome() {
       let count = 0;
 
       appointments.forEach((ap) => {
-        if (ap.status !== 'completed') return;
+        if (ap.status !== 'completed' || ap.isInternal) return;
         const ymd = extractRecordYmd(ap);
         if (!predicate(ymd)) return;
         revenue += Number(ap.price) || 0;
@@ -200,7 +200,7 @@ export default function DashboardHome() {
       });
 
       comandas.forEach((c) => {
-        if (c.status !== 'completed') return;
+        if (c.status !== 'completed' || c.isInternal) return;
         const ymd = extractRecordYmd(c);
         if (!predicate(ymd)) return;
         revenue += Number(c.finalTotal ?? c.totalAmount ?? 0) || 0;

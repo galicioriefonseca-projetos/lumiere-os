@@ -7,7 +7,9 @@ export interface CommissionSummary {
   productionFromAppointments: number;  // soma de appointments completed no mês
   productionManual: number;            // currentValue de professionalGoals (se > appointments)
   totalProduction: number;             // max(appointments, manual)
-  commissionValue: number;             // totalProduction * commissionRate / 100
+  /** Serviços de comanda interna (uso da casa): geram comissão, mas não entram na produção nem na meta. */
+  internalProduction: number;
+  commissionValue: number;             // (totalProduction + internalProduction) * commissionRate / 100
   targetAmount: number;                // meta do mês
   goalProgress: number;                // totalProduction / targetAmount * 100
   month: string;                       // YYYY-MM
@@ -24,7 +26,11 @@ export function calculateCommission(
   goalInMonth: ProfessionalGoal | null,
   services: Service[]
 ): CommissionSummary {
-  const productionFromAppointments = appointmentsInMonth.reduce((acc, app) => {
+  const internalProduction = appointmentsInMonth
+    .filter((app) => app.isInternal)
+    .reduce((acc, app) => acc + Number(app.internalCommissionBase || 0), 0);
+
+  const productionFromAppointments = appointmentsInMonth.filter((app) => !app.isInternal).reduce((acc, app) => {
     const price = app.price !== undefined ? app.price : (services.find(s => s.id === app.serviceId)?.price || 0);
     return acc + price;
   }, 0);
@@ -33,7 +39,7 @@ export function calculateCommission(
   const totalProduction = Math.max(productionFromAppointments, productionManual);
 
   const commissionRate = professional.commissionRate !== undefined ? professional.commissionRate : 50;
-  const commissionValue = (totalProduction * commissionRate) / 100;
+  const commissionValue = ((totalProduction + internalProduction) * commissionRate) / 100;
   const targetAmount = goalInMonth?.targetAmount ?? 0;
   const goalProgress = targetAmount > 0 ? (totalProduction / targetAmount) * 100 : 0;
   const month = goalInMonth?.month || new Date().toISOString().substring(0, 7);
@@ -45,6 +51,7 @@ export function calculateCommission(
     productionFromAppointments,
     productionManual,
     totalProduction,
+    internalProduction,
     commissionValue,
     targetAmount,
     goalProgress,

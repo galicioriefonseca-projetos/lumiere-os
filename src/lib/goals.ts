@@ -212,6 +212,7 @@ export function calculateGoalPredictability(
   let pendingCount = 0;
 
   for (const app of relevant) {
+    if (app.isInternal) continue; // comanda interna não conta para meta nem faturamento
     const val = resolveAppointmentPrice(app, services);
     if (app.status === 'completed') {
       realizedRevenue += val;
@@ -347,7 +348,7 @@ export function calculateRevenueForDateRange(
   return appointments
     .filter((app) => {
       const matchProf = !profId || app.professionalId === profId;
-      const isCompleted = app.status === 'completed';
+      const isCompleted = app.status === 'completed' && !app.isInternal;
       const appDate = app.date ? String(app.date).substring(0, 10) : '';
       const inRange = appDate >= startDate && appDate <= endDate;
       return matchProf && isCompleted && inRange;

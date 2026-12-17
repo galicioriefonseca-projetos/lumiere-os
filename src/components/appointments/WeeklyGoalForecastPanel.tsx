@@ -536,7 +536,7 @@ export const WeeklyGoalForecastPanel: React.FC<WeeklyGoalForecastPanelProps> = (
             <div className="max-h-64 overflow-y-auto divide-y divide-[#E5E2DC]">
               {activeSummary.contributingAppointments.map((app: Appointment) => {
                 const meta = getAppointmentStatusMeta(app);
-                const priceVal = Number(app.price) || services.find((s) => s.id === app.serviceId)?.price || 0;
+                const priceVal = app.isInternal ? 0 : Number(app.price) || services.find((s) => s.id === app.serviceId)?.price || 0;
                 const dParts = String(app.date || '').substring(0, 10).split('-');
                 const brDate = dParts.length === 3 ? `${dParts[2]}/${dParts[1]}` : app.date;
                 return (
