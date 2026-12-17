@@ -1,4 +1,5 @@
 import { Role } from '../types';
+import { hasMemberPermission, ROUTE_PERMISSION, type MemberPermissions } from './memberPermissions';
 
 export const ROLES: Role[] = ['owner', 'manager', 'receptionist', 'attendant', 'professional', 'platform_admin'];
 
@@ -134,7 +135,19 @@ export function canAccessProfessionalDashboard(role: Role | string | undefined):
   return role === 'professional';
 }
 
-export function canAccessRoute(role: Role | undefined, route: string): boolean {
+/** Rota do papel e, se a proprietária tirou a área desta pessoa, bloqueia. */
+export function canAccessRoute(
+  role: Role | undefined,
+  route: string,
+  member?: { permissions?: MemberPermissions | null; isOwner?: boolean }
+): boolean {
+  if (!canAccessRouteByRole(role, route)) return false;
+  const key = ROUTE_PERMISSION[route.split('?')[0].replace(/\/$/, '')];
+  if (!key || !member) return true;
+  return hasMemberPermission({ role, permissions: member.permissions, isOwner: member.isOwner }, key);
+}
+
+function canAccessRouteByRole(role: Role | undefined, route: string): boolean {
   if (!role || !ROLES.includes(role)) return false;
   if (isPlatformAdmin(role)) return true;
 

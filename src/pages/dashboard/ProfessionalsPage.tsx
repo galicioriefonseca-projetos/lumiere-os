@@ -67,6 +67,7 @@ import { PROFESSIONAL_SPECIALTIES } from '../../data/professionalSpecialties';
 import { useLumiLexicon } from '../../hooks/useLumiLexicon';
 import { copyTextToClipboard, formatBRL } from '@/lib/utils';
 import AvatarUpload from '@/components/ui/AvatarUpload';
+import { TeamAccessPanel } from '@/components/team/TeamAccessPanel';
 import { ResolvedPresence, resolvePresenceState } from '@/lib/devicePresence';
 import { DeviceCategoryIcon, PresenceSummaryInline } from '@/components/DevicePresenceIndicator';
 
@@ -1889,6 +1890,20 @@ export default function ProfessionalsPage() {
             </CardContent>
           )}
         </Card>
+      )}
+
+      {canManageTeam && salonData && (
+        <TeamAccessPanel
+          salonId={salonData.id}
+          ownerId={salonData.ownerId}
+          currentUserId={currentUser?.uid}
+          users={salonUsers}
+          canEditPermissions={isAdmin || (!!currentUser?.uid && salonData.ownerId === currentUser.uid) || userData?.role === 'owner'}
+          canBlock={canManageTeam}
+          onUserChanged={(userId, patch) =>
+            setSalonUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, ...patch } : u)))
+          }
+        />
       )}
 
       {/* Search, Segmented Filter Tabs & View Toggle */}

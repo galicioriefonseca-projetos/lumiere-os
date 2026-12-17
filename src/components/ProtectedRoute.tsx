@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { executeManualCachePurge } from '../lib/cacheControl';
 
 export function ProtectedRoute({ children, requireAdmin = false }: { children: React.ReactNode; requireAdmin?: boolean }) {
-  const { currentUser, userData, isPlatformAdmin, loading, syncError, logout, diagnostics } = useAuth();
+  const { currentUser, userData, salonData, isPlatformAdmin, loading, syncError, logout, diagnostics } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [correcting, setCorrecting] = useState(false);
@@ -159,7 +159,10 @@ export function ProtectedRoute({ children, requireAdmin = false }: { children: R
 
   // Conta híbrida (admin da plataforma com salão próprio): o /master vale pela marcação de admin, não pelo papel
   const isMasterRouteForAdmin = isPlatformAdmin && location.pathname.startsWith('/master');
-  const isRouteAllowed = !userData ? true : isMasterRouteForAdmin || canAccessRoute(role, location.pathname);
+  const isRouteAllowed = !userData ? true : isMasterRouteForAdmin || canAccessRoute(role, location.pathname, {
+    permissions: userData?.permissions,
+    isOwner: !!currentUser?.uid && salonData?.ownerId === currentUser.uid,
+  });
   if (!isRouteAllowed) {
     return (
       <div className="min-h-dvh bg-[#061A14] text-[#F5F9F7] flex items-center justify-center p-4">

@@ -1007,6 +1007,18 @@ router.post("/update-status", adminLimiter, async (req: Request, res: Response) 
       }
     }
 
+    const actorDoc = auth.ctx.uid ? await adminDb.doc(`users/${auth.ctx.uid}`).get().catch(() => null) : null;
+    const actorData = actorDoc?.data() || {};
+    const actorPerms = (actorData.permissions || {}) as Record<string, unknown>;
+    if (
+      !auth.ctx.isPlatformAdmin &&
+      !auth.ctx.isSalonOwner &&
+      ((status === "canceled" && actorPerms.agenda_cancel === false) ||
+        (status === "no_show" && actorPerms.agenda_no_show === false))
+    ) {
+      return res.status(403).json({ error: "Você não tem permissão para isso. Fale com a proprietária." });
+    }
+
     const now = Date.now();
     const patch: Record<string, unknown> = {
       status,
@@ -1019,8 +1031,6 @@ router.post("/update-status", adminLimiter, async (req: Request, res: Response) 
     } else if (status === "canceled") {
       patch.canceledAt = now;
     }
-    const actorDoc = auth.ctx.uid ? await adminDb.doc(`users/${auth.ctx.uid}`).get().catch(() => null) : null;
-    const actorData = actorDoc?.data() || {};
     const actor = {
       uid: auth.ctx.uid,
       name: String(actorData.fullName || actorData.name || auth.ctx.email?.split("@")[0] || "Equipe").slice(0, 80),

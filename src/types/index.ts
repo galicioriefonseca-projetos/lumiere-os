@@ -57,6 +57,8 @@ export interface UserPresence {
 }
 
 export interface User {
+  /** Permissões tiradas pela proprietária (só guarda false). Ver src/lib/memberPermissions.ts. */
+  permissions?: import('../lib/memberPermissions').MemberPermissions;
   /** Acesso ao sistema bloqueado pela gerência (login desativado). */
   accessBlocked?: boolean;
   accessBlockedByName?: string;

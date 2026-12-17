@@ -23,6 +23,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { detectBusinessSegment, SEGMENTS } from '../../../config/segments';
+import { hasMemberPermission, ROUTE_PERMISSION } from '../../../lib/memberPermissions';
 
 export interface NavigationItem {
   name: string;
@@ -37,7 +38,7 @@ export interface NavigationCategory {
   items: NavigationItem[];
 }
 
-export const getNavigationByRole = (role: string | undefined, salonData?: any, userEmail?: string, userData?: any): NavigationCategory[] => {
+const buildNavigationByRole = (role: string | undefined, salonData?: any, userEmail?: string, userData?: any): NavigationCategory[] => {
   const segment = detectBusinessSegment(salonData);
   const cfg = SEGMENTS[segment] || SEGMENTS.beauty;
   const lex = cfg.lexicon;
@@ -234,4 +235,20 @@ export const getNavigationByRole = (role: string | undefined, salonData?: any, u
       items: servicesItems
     }] : [])
   ];
+};
+
+/** Menu do papel, sem as áreas que a proprietária tirou desta pessoa. */
+export const getNavigationByRole = (role: string | undefined, salonData?: any, userEmail?: string, userData?: any): NavigationCategory[] => {
+  const nav = buildNavigationByRole(role, salonData, userEmail, userData);
+  const isOwner = !!salonData?.ownerId && !!userData?.id && salonData.ownerId === userData.id;
+  const subject = { role, permissions: userData?.permissions, isOwner };
+  return nav
+    .map((cat) => ({
+      ...cat,
+      items: cat.items.filter((item) => {
+        const key = ROUTE_PERMISSION[item.href.split('?')[0].replace(/\/$/, '')];
+        return !key || hasMemberPermission(subject, key);
+      }),
+    }))
+    .filter((cat) => cat.items.length > 0);
 };

@@ -541,6 +541,37 @@ describe('LumièreOS Firestore Rules Tests', () => {
     })).rejects.toThrow();
   });
 
+  it('respeita as permissões que a proprietária tirou da recepção', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, 'salons', salonId), { ownerId: 'owner_x', name: 'Salão' });
+      await setDoc(doc(db, 'users', receptionistUid), {
+        fullName: 'Amanda', email: 'amanda@salao.com', role: 'receptionist', salonId,
+        permissions: { agenda_cancel: false, comanda_cancel: false },
+      });
+      await setDoc(doc(db, 'salons', salonId, 'appointments', 'a1'), { status: 'scheduled', date: '2026-12-20', time: '10:00' });
+      await setDoc(doc(db, 'salons', salonId, 'comandas', 'c1'), { status: 'checked_in', discount: 0 });
+    });
+    const db = testEnv.authenticatedContext(receptionistUid).firestore();
+    const appt = doc(db, 'salons', salonId, 'appointments', 'a1');
+    await expect(updateDoc(appt, { status: 'canceled' })).rejects.toThrow();
+    await expect(updateDoc(appt, { status: 'confirmed' })).resolves.toBeUndefined();
+    await expect(updateDoc(appt, { time: '11:00' })).resolves.toBeUndefined();
+    const { deleteDoc } = await import('firebase/firestore');
+    await expect(deleteDoc(doc(db, 'salons', salonId, 'comandas', 'c1'))).rejects.toThrow();
+  });
+
+  it('impede que a pessoa devolva a si mesma uma permissão tirada', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), 'users', receptionistUid), {
+        fullName: 'Amanda', email: 'amanda@salao.com', role: 'receptionist', salonId,
+        permissions: { agenda_cancel: false },
+      });
+    });
+    const db = testEnv.authenticatedContext(receptionistUid, { email: 'amanda@salao.com' }).firestore();
+    await expect(updateDoc(doc(db, 'users', receptionistUid), { permissions: {} })).rejects.toThrow();
+  });
+
   it('impede leitura pública de appointments e salão', async () => {
     await testEnv.withSecurityRulesDisabled(async (context) => {
       const db = context.firestore();
