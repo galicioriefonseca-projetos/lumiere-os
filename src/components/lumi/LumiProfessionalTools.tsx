@@ -16,7 +16,8 @@ const field =
 const money = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 /** Ferramentas da Lumi para o profissional, pagas pela carteira pessoal. */
-export function LumiProfessionalTools() {
+/** `canContactClients`: a proprietária liberou o contato direto das profissionais com as clientes do salão. */
+export function LumiProfessionalTools({ canContactClients = false }: { canContactClients?: boolean }) {
   const [wallet, setWallet] = useState<LumiPersonalWallet | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -194,6 +195,7 @@ export function LumiProfessionalTools() {
           )}
         </div>
 
+        {canContactClients && (
         <div className={card}>
           <div className="flex items-center gap-2">
             <MessageCircle className="h-5 w-5 text-[#D4AF37]" />
@@ -229,6 +231,7 @@ export function LumiProfessionalTools() {
             </div>
           )}
         </div>
+        )}
       </div>
 
       <div className={card}>

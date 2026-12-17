@@ -78,6 +78,8 @@ function formatBrDate(dateStr?: string): string {
 
 export default function ProfessionalDashboard() {
   const { userData, salonData } = useAuth();
+  // As clientes são do salão: sem liberação da proprietária, a profissional não manda WhatsApp para elas.
+  const canContactClients = salonData?.teamPolicy?.professionalsCanContactClients === true;
   const { activeAlerts, performanceData, dismissAlert } = useAlerts(salonData?.id, userData?.id, userData?.role);
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = searchParams.get("tab") || "painel";
@@ -1145,7 +1147,7 @@ export default function ProfessionalDashboard() {
             selectedProfessionalIds={myProfile ? [myProfile.id] : []}
             currentUserRole="professional"
             compact
-            onRequestWhatsAppConfirmation={handleRequestWhatsApp}
+            onRequestWhatsAppConfirmation={canContactClients ? handleRequestWhatsApp : undefined}
             onSelectAppointment={() => setTab("agenda")}
           />
 
@@ -1231,7 +1233,7 @@ export default function ProfessionalDashboard() {
             selectedProfessionalIds={myProfile ? [myProfile.id] : []}
             currentUserRole="professional"
             compact
-            onRequestWhatsAppConfirmation={handleRequestWhatsApp}
+            onRequestWhatsAppConfirmation={canContactClients ? handleRequestWhatsApp : undefined}
           />
 
           <Card className="border-border bg-card/50">
@@ -1326,7 +1328,7 @@ export default function ProfessionalDashboard() {
 
                           {canAct && (
                             <div className="flex flex-wrap gap-2 justify-end mt-4 pt-3 border-t border-[#E5E2DC]">
-                              {app.status === "scheduled" && (
+                              {app.status === "scheduled" && canContactClients && (
                                 <Button
                                   size="xs"
                                   variant="outline"
@@ -1629,7 +1631,7 @@ export default function ProfessionalDashboard() {
             goals={myGoals}
             selectedMonth={currentMonthStr}
             focusedProfessionalId={myProfile?.id}
-            onRequestWhatsAppConfirmation={handleRequestWhatsApp}
+            onRequestWhatsAppConfirmation={canContactClients ? handleRequestWhatsApp : undefined}
             onOpenAppointment={() => setTab("agenda")}
             title="Previsibilidade de Faturamento (Base Confirmados)"
           />
@@ -1863,7 +1865,7 @@ export default function ProfessionalDashboard() {
       )}
 
       {/* ==================== SCREEN: MEU PERFIL ==================== */}
-      {activeTab === 'lumi' && <LumiProfessionalTools />}
+      {activeTab === 'lumi' && <LumiProfessionalTools canContactClients={canContactClients} />}
 
       {activeTab === 'perfil' && (
         <div className="space-y-6 max-w-2xl mx-auto">

@@ -165,4 +165,63 @@ router.post("/permissions", adminLimiter, async (req: Request, res: Response) =>
   }
 });
 
+const policySchema = z.object({
+  salonId: z.string().regex(SAFE_ID),
+  professionalsCanContactClients: z.boolean(),
+});
+
+/** Regras do salão para a equipe. Só a proprietária (ou o admin da plataforma) muda. */
+router.post("/policy", adminLimiter, async (req: Request, res: Response) => {
+  const parsed = policySchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Pedido inválido." });
+  const { salonId, professionalsCanContactClients } = parsed.data;
+  try {
+    const decoded = (await verifyIdToken(req)) as { uid?: string; email?: string };
+    const callerUid = String(decoded.uid || "");
+    const adminDb = getAdminDb();
+    const [salonSnap, callerSnap] = await Promise.all([
+      adminDb.doc(`salons/${salonId}`).get(),
+      adminDb.doc(`users/${callerUid}`).get(),
+    ]);
+    const salon = salonSnap.data() || {};
+    const caller = callerSnap.data() || {};
+    const isMaster = await resolvePlatformAdmin(decoded, adminDb);
+    const callerIsOwner =
+      salon.ownerId === callerUid || (caller.salonId === salonId && (caller.role === "owner" || caller.role === "admin"));
+    if (!isMaster && !callerIsOwner) return res.status(403).json({ error: "Só a proprietária muda essa regra." });
+
+    const now = Date.now();
+    const byName = String(caller.fullName || caller.name || decoded.email?.split("@")[0] || "Proprietária").slice(0, 80);
+    await adminDb.doc(`salons/${salonId}`).set(
+      { teamPolicy: { professionalsCanContactClients, updatedAt: now, updatedByName: byName } },
+      { merge: true }
+    );
+    const logRef = adminDb.collection(`salons/${salonId}/auditLogs`).doc();
+    await logRef
+      .set({
+        id: logRef.id,
+        salonId,
+        userId: callerUid,
+        userName: byName,
+        userEmail: String(decoded.email || ""),
+        userRole: isMaster ? "platform_admin" : "owner",
+        action: "update",
+        targetEntity: "salon",
+        targetId: salonId,
+        description: professionalsCanContactClients
+          ? `${byName} liberou as profissionais para ver os dados e falar com as clientes.`
+          : `${byName} restringiu os dados e o contato das clientes ao salão.`,
+        createdAt: now,
+      })
+      .catch(() => null);
+    return res.json({ ok: true });
+  } catch (err: unknown) {
+    if (isFirebaseAdminCredentialError(err)) return res.status(503).json({ error: "Serviço administrativo indisponível." });
+    const message = err instanceof Error ? err.message : "";
+    const status = /token|auth/i.test(message) ? 401 : 500;
+    console.error("[team/policy]", salonId, err);
+    return res.status(status).json({ error: status === 401 ? "Sessão expirada. Entre de novo." : "Não foi possível salvar." });
+  }
+});
+
 export { router as teamRoutes };

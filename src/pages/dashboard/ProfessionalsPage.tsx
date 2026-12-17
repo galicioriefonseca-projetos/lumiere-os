@@ -1900,6 +1900,7 @@ export default function ProfessionalsPage() {
           users={salonUsers}
           canEditPermissions={isAdmin || (!!currentUser?.uid && salonData.ownerId === currentUser.uid) || userData?.role === 'owner'}
           canBlock={canManageTeam}
+          professionalsCanContactClients={salonData.teamPolicy?.professionalsCanContactClients === true}
           onUserChanged={(userId, patch) =>
             setSalonUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, ...patch } : u)))
           }

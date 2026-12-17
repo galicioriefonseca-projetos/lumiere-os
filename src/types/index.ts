@@ -109,6 +109,8 @@ export type WorkingHours = {
 };
 
 export interface Salon {
+  /** Regras da equipe definidas pela proprietária (gravadas pelo servidor). */
+  teamPolicy?: { professionalsCanContactClients?: boolean; updatedAt?: number; updatedByName?: string };
   id: string;
   name: string;
   /** Logo do próprio salão (white label do salão). Não substitui a marca LumièreOS. */

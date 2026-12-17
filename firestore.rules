@@ -301,7 +301,7 @@ service cloud.firestore {
           (exists(userDoc()) && userSalonId() == salonId && (userRole() == "owner" || userRole() == "manager" || userRole() == "admin"))
         ) && 
         (!request.resource.data.diff(resource.data).affectedKeys().hasAny([
-          'plan', 'subscriptionStatus', 'activationStatus', 'paymentStatus', 'isActive', 'billingProvider', 'billingMode', 'professionalLimit', 'professionalsLimit', 'maxProfessionals', 'founderAuthorized', 'isFounderAuthorized', 'isFounder', 'subscriptionId', 'planId', 'customerId', 'checkoutUrl', 'provider', 'nextBillingDate', 'currentPeriodStart', 'currentPeriodEnd', 'lastPaymentAt', 'lastPaymentAmount', 'billingSyncRequired', 'billingSyncReason', 'pendingPlan', 'pendingOfferId', 'pendingCheckoutUrl', 'pendingCheckoutEmail', 'pendingRequestedAt', 'pendingCheckoutPurpose', 'pendingBillingActivation', 'pendingPlanChange', 'ownerId', 'ownerEmail', 'deletedAt'
+          'plan', 'subscriptionStatus', 'activationStatus', 'paymentStatus', 'isActive', 'billingProvider', 'billingMode', 'professionalLimit', 'professionalsLimit', 'maxProfessionals', 'founderAuthorized', 'isFounderAuthorized', 'isFounder', 'subscriptionId', 'planId', 'customerId', 'checkoutUrl', 'provider', 'nextBillingDate', 'currentPeriodStart', 'currentPeriodEnd', 'lastPaymentAt', 'lastPaymentAmount', 'billingSyncRequired', 'billingSyncReason', 'pendingPlan', 'pendingOfferId', 'pendingCheckoutUrl', 'pendingCheckoutEmail', 'pendingRequestedAt', 'pendingCheckoutPurpose', 'pendingBillingActivation', 'pendingPlanChange', 'ownerId', 'ownerEmail', 'deletedAt', 'teamPolicy'
         ]))
       ));
                      
@@ -489,10 +489,18 @@ service cloud.firestore {
     }
 
     // 7. Clients
+    // As clientes são do salão: a profissional só vê os dados delas se a proprietária liberar
+    // (salons/{id}.teamPolicy.professionalsCanContactClients, gravado só pelo servidor).
+    function professionalsMayContactClients(salonId) {
+      return exists(/databases/$(database)/documents/salons/$(salonId)) &&
+        get(/databases/$(database)/documents/salons/$(salonId)).data.get('teamPolicy', {}).get('professionalsCanContactClients', false) == true;
+    }
+
     match /salons/{salonId}/clients/{clientId} {
-      allow get: if canOperateFrontDesk(salonId) || isSalonProfessional(salonId);
+      allow get: if canOperateFrontDesk(salonId) || (isSalonProfessional(salonId) && professionalsMayContactClients(salonId));
       allow list: if canOperateFrontDesk(salonId) || (
         isSalonProfessional(salonId) &&
+        professionalsMayContactClients(salonId) &&
         resource != null &&
         resource.data.responsibleId == request.auth.uid
       );
@@ -508,7 +516,7 @@ service cloud.firestore {
 
       // History logs subcollection
       match /history/{historyId} {
-        allow get, list: if canOperateFrontDesk(salonId) || isSalonProfessional(salonId);
+        allow get, list: if canOperateFrontDesk(salonId) || (isSalonProfessional(salonId) && professionalsMayContactClients(salonId));
         allow create, update: if canOperateFrontDesk(salonId) || isSalonProfessional(salonId);
         allow delete: if canManageSalon(salonId);
       }
