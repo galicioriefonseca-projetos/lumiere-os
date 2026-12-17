@@ -161,6 +161,72 @@ export async function sendCloudMessage(
   }
 }
 
+// ---------------------------------------------------------------------------
+// Mídia (fotos, áudios, documentos)
+// ---------------------------------------------------------------------------
+
+/** Tipos de mídia que a Meta aceita no envio (limites da Cloud API). */
+export const WHATSAPP_SEND_MEDIA: Record<string, { type: "image" | "document" | "audio"; maxBytes: number }> = {
+  "image/jpeg": { type: "image", maxBytes: 5 * 1024 * 1024 },
+  "image/png": { type: "image", maxBytes: 5 * 1024 * 1024 },
+  "application/pdf": { type: "document", maxBytes: 100 * 1024 * 1024 },
+  "audio/mpeg": { type: "audio", maxBytes: 16 * 1024 * 1024 },
+  "audio/mp4": { type: "audio", maxBytes: 16 * 1024 * 1024 },
+  "audio/aac": { type: "audio", maxBytes: 16 * 1024 * 1024 },
+  "audio/ogg": { type: "audio", maxBytes: 16 * 1024 * 1024 },
+};
+
+/**
+ * Baixa uma mídia recebida. A Meta guarda a mídia por cerca de 30 dias; a URL devolvida
+ * pelo id vale poucos minutos, por isso é pedida de novo a cada download.
+ */
+export async function downloadCloudMedia(
+  mediaId: string,
+  accessToken: string
+): Promise<{ ok: true; bytes: Buffer; mimeType: string } | { ok: false; status: number; error: string }> {
+  try {
+    const infoRes = await fetch(
+      `https://graph.facebook.com/${getGraphApiVersion()}/${encodeURIComponent(mediaId)}`,
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    );
+    const info = (await infoRes.json().catch(() => ({}))) as { url?: string; mime_type?: string; error?: { message?: string } };
+    if (!infoRes.ok || !info.url) {
+      return { ok: false, status: infoRes.status === 404 ? 410 : 502, error: "Mídia indisponível. A Meta guarda arquivos por cerca de 30 dias." };
+    }
+    const fileRes = await fetch(info.url, { headers: { Authorization: `Bearer ${accessToken}` } });
+    if (!fileRes.ok) return { ok: false, status: 502, error: "Não foi possível baixar a mídia da Meta." };
+    const bytes = Buffer.from(await fileRes.arrayBuffer());
+    return { ok: true, bytes, mimeType: info.mime_type || fileRes.headers.get("content-type") || "application/octet-stream" };
+  } catch (err) {
+    return { ok: false, status: 502, error: err instanceof Error ? err.message : "Erro de rede com a Meta." };
+  }
+}
+
+/** Sobe um arquivo para a Meta e devolve o id da mídia, usado no envio. */
+export async function uploadCloudMedia(
+  phoneNumberId: string,
+  accessToken: string,
+  bytes: Buffer,
+  mimeType: string,
+  fileName: string
+): Promise<{ ok: true; mediaId: string } | { ok: false; error: string }> {
+  try {
+    const form = new FormData();
+    form.append("messaging_product", "whatsapp");
+    form.append("type", mimeType);
+    form.append("file", new Blob([new Uint8Array(bytes)], { type: mimeType }), fileName);
+    const res = await fetch(
+      `https://graph.facebook.com/${getGraphApiVersion()}/${encodeURIComponent(phoneNumberId)}/media`,
+      { method: "POST", headers: { Authorization: `Bearer ${accessToken}` }, body: form }
+    );
+    const json = (await res.json().catch(() => ({}))) as { id?: string; error?: { message?: string; code?: number } };
+    if (res.ok && json.id) return { ok: true, mediaId: json.id };
+    return { ok: false, error: friendlyWhatsAppError(json.error?.code, json.error?.message || `HTTP ${res.status}`) };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Erro de rede com a Meta." };
+  }
+}
+
 export function sendCloudText(phoneNumberId: string, accessToken: string, to: string, body: string) {
   return sendCloudMessage(phoneNumberId, accessToken, {
     to,

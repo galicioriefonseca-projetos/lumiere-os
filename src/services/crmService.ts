@@ -1506,3 +1506,57 @@ export function computeFunnelAnalytics(
     attendantStats,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Mídia do WhatsApp (fotos, áudios, documentos)
+// ---------------------------------------------------------------------------
+
+/** Baixa a mídia de uma mensagem (a Meta guarda por cerca de 30 dias) e devolve um endereço local. */
+export async function fetchCrmMediaObjectUrl(salonId: string, conversationId: string, messageId: string): Promise<string> {
+  const headers = await getAuthHeaders();
+  const qs = new URLSearchParams({ salonId, conversationId, messageId });
+  const res = await fetch(`/api/crm/media?${qs.toString()}`, { headers });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error || 'Não foi possível abrir o arquivo.');
+  }
+  return URL.createObjectURL(await res.blob());
+}
+
+export const CRM_MEDIA_MAX_BYTES = 3 * 1024 * 1024;
+export const CRM_MEDIA_ACCEPT = 'image/jpeg,image/png,application/pdf,audio/mpeg,audio/mp4,audio/aac,audio/ogg';
+
+export async function sendCrmMediaApi(params: {
+  salonId: string;
+  conversationId: string;
+  file: Blob;
+  fileName: string;
+  caption?: string;
+  attendantName?: string;
+}): Promise<void> {
+  if (params.file.size > CRM_MEDIA_MAX_BYTES) throw new Error('O arquivo precisa ter até 3 MB.');
+  const dataBase64 = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '');
+    reader.onerror = () => reject(new Error('Não foi possível ler o arquivo.'));
+    reader.readAsDataURL(params.file);
+  });
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/crm/messages/send-media', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      salonId: params.salonId,
+      conversationId: params.conversationId,
+      fileName: params.fileName,
+      mimeType: params.file.type,
+      dataBase64,
+      caption: params.caption || undefined,
+      attendantName: params.attendantName,
+    }),
+  });
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error || 'Não foi possível enviar o arquivo.');
+  }
+}

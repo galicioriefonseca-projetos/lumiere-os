@@ -5,7 +5,14 @@ import { getAdminDb, isFirebaseAdminCredentialError } from "../shared/firebaseAd
 import { resolvePlatformAdmin, verifyIdToken } from "../shared/auth.js";
 import { adminLimiter, aiLimiter } from "../middleware/rateLimiter.js";
 import { formatBrazilPhoneE164 } from "../services/crmWebhookSync.js";
-import { decryptSecret, sendCloudText } from "../whatsapp/cloudApi.js";
+import {
+  decryptSecret,
+  downloadCloudMedia,
+  sendCloudMessage,
+  sendCloudText,
+  uploadCloudMedia,
+  WHATSAPP_SEND_MEDIA,
+} from "../whatsapp/cloudApi.js";
 import { extractJson } from "../lumi/claudeClient.js";
 import { lumiErrorResponse, runLumi } from "../lumi/runLumi.js";
 import { recordWhatsAppSend } from "../lumi/creditWallet.js";
@@ -232,6 +239,143 @@ router.post("/messages/send", adminLimiter, async (req: Request, res: Response) 
     }
     const status = typeof (err as { status?: number })?.status === "number" ? (err as { status: number }).status : 500;
     const message = err instanceof Error ? err.message : (err as { message?: string })?.message || "Erro ao enviar mensagem.";
+    return res.status(status).json({ error: message });
+  }
+});
+
+// =====================================================
+// 1b. MÍDIA: ver/ouvir o que a cliente mandou e enviar foto, PDF ou áudio
+// =====================================================
+
+const mediaQuerySchema = z.object({
+  salonId: z.string().regex(SAFE_ID_REGEX),
+  conversationId: z.string().regex(SAFE_ID_REGEX),
+  messageId: z.string().regex(SAFE_ID_REGEX),
+});
+
+/** Baixa da Meta a mídia de uma mensagem. Só a recepção e a gestão (o CRM) acessam. */
+router.get("/media", adminLimiter, async (req: Request, res: Response) => {
+  const parsed = mediaQuerySchema.safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ error: "Parâmetros inválidos." });
+  const { salonId, conversationId, messageId } = parsed.data;
+  try {
+    const { adminDb } = await authorizeSalon(req, salonId);
+    const [msgSnap, waSnap] = await Promise.all([
+      adminDb.doc(`salons/${salonId}/crmConversations/${conversationId}/messages/${messageId}`).get(),
+      adminDb.doc(`salons/${salonId}/integrations/whatsapp`).get(),
+    ]);
+    const mediaId = String(msgSnap.data()?.mediaId || "");
+    if (!mediaId) return res.status(404).json({ error: "Esta mensagem não tem arquivo." });
+    const token = decryptSecret(String(waSnap.data()?.accessToken || ""));
+    if (!token) return res.status(503).json({ error: "WhatsApp não configurado neste salão." });
+    const media = await downloadCloudMedia(mediaId, token);
+    if (media.ok === false) return res.status(media.status).json({ error: media.error });
+    res.setHeader("Content-Type", media.mimeType);
+    res.setHeader("Cache-Control", "private, max-age=3600");
+    return res.status(200).send(media.bytes);
+  } catch (err: unknown) {
+    const status = typeof (err as { status?: number })?.status === "number" ? (err as { status: number }).status : 500;
+    const message = (err as { message?: string })?.message || "Erro ao abrir o arquivo.";
+    return res.status(status).json({ error: message });
+  }
+});
+
+// Limite da Vercel: o corpo da requisição tem no máximo ~4,5 MB (o base64 cresce 33%).
+const MAX_UPLOAD_BYTES = 3 * 1024 * 1024;
+
+const sendMediaSchema = z.object({
+  salonId: z.string().regex(SAFE_ID_REGEX),
+  conversationId: z.string().regex(SAFE_ID_REGEX),
+  fileName: z.string().trim().min(1).max(200),
+  mimeType: z.string().trim().max(100),
+  dataBase64: z.string().min(1).max(Math.ceil((MAX_UPLOAD_BYTES * 4) / 3) + 16),
+  caption: z.string().max(1000).optional(),
+  attendantName: z.string().max(80).optional(),
+});
+
+router.post("/messages/send-media", adminLimiter, async (req: Request, res: Response) => {
+  const parsed = sendMediaSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Arquivo inválido ou maior que 3 MB." });
+  const { salonId, conversationId, fileName, caption, attendantName } = parsed.data;
+  const mimeType = parsed.data.mimeType.split(";")[0].trim().toLowerCase();
+  const kind = WHATSAPP_SEND_MEDIA[mimeType];
+  if (!kind) {
+    return res.status(415).json({ error: "Formato não aceito pelo WhatsApp. Envie JPG, PNG, PDF ou áudio MP3/M4A/OGG." });
+  }
+  try {
+    const { adminDb, uid } = await authorizeSalon(req, salonId);
+    const bytes = Buffer.from(parsed.data.dataBase64, "base64");
+    if (bytes.length === 0 || bytes.length > Math.min(MAX_UPLOAD_BYTES, kind.maxBytes)) {
+      return res.status(413).json({ error: "O arquivo precisa ter até 3 MB." });
+    }
+    const convRef = adminDb.doc(`salons/${salonId}/crmConversations/${conversationId}`);
+    const [convSnap, waSnap] = await Promise.all([convRef.get(), adminDb.doc(`salons/${salonId}/integrations/whatsapp`).get()]);
+    if (!convSnap.exists) return res.status(404).json({ error: "Conversa não encontrada." });
+    const conv = convSnap.data() || {};
+    const wa = waSnap.data() || {};
+    const to = formatBrazilPhoneE164(String(conv.clientPhone || ""));
+    const token = decryptSecret(String(wa.accessToken || ""));
+    if (!wa.enabled || !wa.phoneNumberId || !token || !to) {
+      return res.status(503).json({ error: "WhatsApp oficial não está conectado neste salão." });
+    }
+
+    const upload = await uploadCloudMedia(String(wa.phoneNumberId), token, bytes, mimeType, fileName);
+    if (upload.ok === false) return res.status(502).json({ error: upload.error });
+
+    const mediaObject: Record<string, unknown> = { id: upload.mediaId };
+    if (caption && kind.type !== "audio") mediaObject.caption = caption;
+    if (kind.type === "document") mediaObject.filename = fileName;
+    const sent = await sendCloudMessage(String(wa.phoneNumberId), token, { to, type: kind.type, [kind.type]: mediaObject });
+    if (!sent.ok) return res.status(502).json({ error: sent.error || "A Meta recusou o envio." });
+
+    const now = Date.now();
+    const name = attendantName?.trim() || "Equipe";
+    const label = kind.type === "image" ? "[foto]" : kind.type === "audio" ? "[áudio]" : `[${fileName}]`;
+    const msgRef = adminDb.collection(`salons/${salonId}/crmConversations/${conversationId}/messages`).doc();
+    await msgRef.set({
+      id: msgRef.id,
+      conversationId,
+      direction: "outbound",
+      senderType: "attendant",
+      senderId: uid,
+      senderName: name,
+      body: caption || label,
+      mediaType: kind.type,
+      mediaId: upload.mediaId,
+      mediaMime: mimeType,
+      mediaFileName: fileName,
+      mediaCaption: caption || "",
+      deliveryStatus: "sent",
+      waMessageId: sent.waMessageId,
+      createdAt: now,
+    });
+    if (sent.waMessageId) {
+      await adminDb
+        .doc(`salons/${salonId}/whatsappMessages/${sent.waMessageId}`)
+        .set({ waMessageId: sent.waMessageId, kind: "crm_reply", sentWith: kind.type, conversationId, crmMessageId: msgRef.id, toPhone: to, status: "accepted", createdAt: now, updatedAt: now })
+        .catch(() => null);
+      await recordWhatsAppSend(salonId, "service");
+    }
+    await convRef.set(
+      {
+        status: "in_service",
+        handlingMode: "human",
+        lumiDraft: null,
+        assignedAttendantId: conv.assignedAttendantId || uid,
+        assignedAttendantName: conv.assignedAttendantName || name,
+        unreadCount: 0,
+        lastMessageText: (caption || label).slice(0, 500),
+        lastMessageAt: now,
+        lastMessageDirection: "outbound",
+        updatedAt: now,
+      },
+      { merge: true }
+    );
+    return res.json({ success: true, messageId: msgRef.id });
+  } catch (err: unknown) {
+    if (isFirebaseAdminCredentialError(err)) return res.status(503).json({ error: "Serviço indisponível." });
+    const status = typeof (err as { status?: number })?.status === "number" ? (err as { status: number }).status : 500;
+    const message = (err as { message?: string })?.message || "Erro ao enviar o arquivo.";
     return res.status(status).json({ error: message });
   }
 });

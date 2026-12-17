@@ -15,6 +15,9 @@ import {
   Plus,
   Search,
   Send,
+  Paperclip,
+  Mic,
+  Square,
   Sparkles,
   User,
   UserCheck,
@@ -24,6 +27,7 @@ import {
 import { collection, doc, setDoc, updateDoc } from 'firebase/firestore';
 import { toast } from 'sonner';
 import { db } from '@/lib/firebase';
+import { CrmMediaContent } from './CrmMediaContent';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -59,6 +63,9 @@ import {
   requestAiAssistApi,
   returnConversationToAi,
   sendCrmMessageApi,
+  sendCrmMediaApi,
+  CRM_MEDIA_ACCEPT,
+  CRM_MEDIA_MAX_BYTES,
   subscribeCrmMessages,
   toggleClientAiPause,
   toggleConversationPin,
@@ -136,6 +143,64 @@ export function CrmInboxView({
 
   const [composerText, setComposerText] = useState('');
   const [sending, setSending] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const [recording, setRecording] = useState(false);
+  // Formatos de áudio que o WhatsApp aceita e que o navegador sabe gravar (Safari: mp4; Firefox: ogg).
+  const recordMime = useMemo(() => {
+    if (typeof window === 'undefined' || typeof MediaRecorder === 'undefined') return '';
+    return ['audio/mp4;codecs=mp4a.40.2', 'audio/ogg;codecs=opus'].find((t) => MediaRecorder.isTypeSupported(t)) || '';
+  }, []);
+
+  const sendMedia = async (file: Blob, fileName: string) => {
+    if (!activeConversation) return;
+    if (file.size > CRM_MEDIA_MAX_BYTES) {
+      toast.error('O arquivo precisa ter até 3 MB.');
+      return;
+    }
+    setSending(true);
+    try {
+      await sendCrmMediaApi({
+        salonId,
+        conversationId: activeConversation.id,
+        file,
+        fileName,
+        caption: composerText.trim() || undefined,
+        attendantName: currentUserName,
+      });
+      setComposerText('');
+      toast.success('Arquivo enviado.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Não foi possível enviar o arquivo.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const toggleRecording = async () => {
+    if (recording) {
+      recorderRef.current?.stop();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream, { mimeType: recordMime });
+      const chunks: Blob[] = [];
+      recorder.ondataavailable = (ev) => ev.data.size > 0 && chunks.push(ev.data);
+      recorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        setRecording(false);
+        const type = recordMime.split(';')[0];
+        const blob = new Blob(chunks, { type });
+        if (blob.size > 0) void sendMedia(blob, `audio-${Date.now()}.${type === 'audio/mp4' ? 'm4a' : 'ogg'}`);
+      };
+      recorderRef.current = recorder;
+      recorder.start();
+      setRecording(true);
+    } catch {
+      toast.error('Não foi possível usar o microfone. Libere o acesso no navegador.');
+    }
+  };
   const [lastWaLink, setLastWaLink] = useState<string | null>(null);
   const [useSignature, setUseSignature] = useState(settings.teamRules.requireSignature);
   const [showContextPanel, setShowContextPanel] = useState(true);
@@ -957,7 +1022,14 @@ export function CrmInboxView({
                             </span>
                           )}
                         </div>
-                        <p className="whitespace-pre-wrap break-words">{msg.body}</p>
+                        {msg.mediaId && (
+                          <div className="mb-1">
+                            <CrmMediaContent salonId={salonId} message={msg} />
+                          </div>
+                        )}
+                        {(!msg.mediaId || msg.mediaCaption) && (
+                          <p className="whitespace-pre-wrap break-words">{msg.mediaId ? msg.mediaCaption : msg.body}</p>
+                        )}
                         <div className="mt-1 flex items-center justify-end gap-1 text-[10px] opacity-70 tabular-nums">
                           <span>{formatMessageTime(msg.createdAt)}</span>
                           {isOutbound &&
@@ -1086,6 +1158,39 @@ export function CrmInboxView({
               </div>
 
               <div className="flex items-end gap-2">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept={CRM_MEDIA_ACCEPT}
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file) void sendMedia(file, file.name);
+                  }}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={sending || recording}
+                  onClick={() => fileInputRef.current?.click()}
+                  title="Enviar foto, PDF ou áudio (até 3 MB). O texto digitado vai como legenda."
+                  className="h-10 w-10 p-0 shrink-0 border-border"
+                >
+                  <Paperclip className="w-4 h-4" />
+                </Button>
+                {recordMime && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={sending}
+                    onClick={() => void toggleRecording()}
+                    title={recording ? 'Parar e enviar o áudio' : 'Gravar áudio'}
+                    className={`h-10 w-10 p-0 shrink-0 ${recording ? 'border-red-400 text-red-600 animate-pulse' : 'border-border'}`}
+                  >
+                    {recording ? <Square className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                  </Button>
+                )}
                 <Textarea
                   value={composerText}
                   onChange={(e) => setComposerText(e.target.value)}
