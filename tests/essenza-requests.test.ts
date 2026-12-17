@@ -46,3 +46,34 @@ describe("auditoria de agendamentos", () => {
     expect(sourceLabel("avec_import")).toBe("Migrado do Avec");
   });
 });
+
+import { hasMemberPermission, sanitizeMemberPermissions, roleAllows } from "../src/lib/memberPermissions";
+import { canAccessRoute } from "../src/lib/permissions";
+
+describe("permissões por pessoa", () => {
+  it("a proprietária pode tudo, mesmo com restrição gravada", () => {
+    expect(hasMemberPermission({ role: "owner", permissions: { agenda_cancel: false } }, "agenda_cancel")).toBe(true);
+    expect(hasMemberPermission({ role: "receptionist", isOwner: true, permissions: { agenda_cancel: false } }, "agenda_cancel")).toBe(true);
+  });
+
+  it("tirar cancelamento da recepção bloqueia só o cancelamento", () => {
+    const recep = { role: "receptionist", permissions: { agenda_cancel: false } };
+    expect(hasMemberPermission(recep, "agenda_cancel")).toBe(false);
+    expect(hasMemberPermission(recep, "agenda_create")).toBe(true);
+  });
+
+  it("não dá mais poder do que o papel", () => {
+    expect(roleAllows("receptionist", "area_financial")).toBe(false);
+    expect(hasMemberPermission({ role: "receptionist", permissions: { area_financial: true } }, "area_financial")).toBe(false);
+  });
+
+  it("a gerente perde o financeiro se a dona tirar", () => {
+    const gerente = { permissions: { area_financial: false } };
+    expect(canAccessRoute("manager", "/dashboard/financeiro", gerente)).toBe(false);
+    expect(canAccessRoute("manager", "/dashboard/estoque", gerente)).toBe(true);
+  });
+
+  it("só guarda chaves conhecidas e desligadas", () => {
+    expect(sanitizeMemberPermissions({ agenda_cancel: false, agenda_create: true, hack: false })).toEqual({ agenda_cancel: false });
+  });
+});

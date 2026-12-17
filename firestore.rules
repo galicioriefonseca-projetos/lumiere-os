@@ -426,9 +426,29 @@ service cloud.firestore {
     }
 
     // 2. Appointments & Appointments Scheduling
+    // Permissões que a proprietária tirou de uma pessoa (users/{uid}.permissions guarda só false).
+    function permOff(key) {
+      return exists(userDoc()) &&
+        get(userDoc()).data.get('permissions', {}) is map &&
+        get(userDoc()).data.get('permissions', {}).get(key, true) == false;
+    }
+
+    function statusChangedTo(st) {
+      return request.resource.data.get('status', '') == st && resource.data.get('status', '') != st;
+    }
+
     match /salons/{salonId}/appointments/{appointmentId} {
       allow read: if isSalonMember(salonId);
-      allow create, update, delete: if canOperateFrontDesk(salonId);
+      allow create: if canOperateFrontDesk(salonId) &&
+        !(request.resource.data.get('isBlock', false) == true && permOff('agenda_block')) &&
+        !(request.resource.data.get('isBlock', false) != true && permOff('agenda_create'));
+      allow update: if canOperateFrontDesk(salonId) &&
+        !(statusChangedTo('canceled') && permOff('agenda_cancel')) &&
+        !(statusChangedTo('no_show') && permOff('agenda_no_show')) &&
+        !(request.resource.data.diff(resource.data).affectedKeys().hasAny(['date', 'time', 'endTime', 'professionalId', 'serviceId']) && permOff('agenda_edit'));
+      allow delete: if canOperateFrontDesk(salonId) &&
+        !(resource.data.get('isBlock', false) == true && permOff('agenda_block')) &&
+        !(resource.data.get('isBlock', false) != true && permOff('agenda_delete'));
     }
 
     // Notifications
@@ -680,7 +700,12 @@ service cloud.firestore {
 
     // 17. Comandas / Active Bills
     match /salons/{salonId}/comandas/{comandaId} {
-      allow read, write: if isAuthenticated() && isSalonMember(salonId);
+      allow read, create: if isAuthenticated() && isSalonMember(salonId);
+      allow delete: if isAuthenticated() && isSalonMember(salonId) && !permOff('comanda_cancel');
+      allow update: if isAuthenticated() && isSalonMember(salonId) &&
+        !(statusChangedTo('canceled') && permOff('comanda_cancel')) &&
+        !(statusChangedTo('completed') && permOff('comanda_close')) &&
+        !(request.resource.data.get('discount', 0) != resource.data.get('discount', 0) && request.resource.data.get('discount', 0) > 0 && permOff('comanda_discount'));
     }
 
     // 18. Gamification Campaigns

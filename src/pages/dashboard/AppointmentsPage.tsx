@@ -1,3 +1,4 @@
+import { useMemberPermission, NO_PERMISSION_MESSAGE } from '@/hooks/useMemberPermission';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { db } from '@/lib/firebase';
@@ -78,6 +79,11 @@ export default function AppointmentsPage() {
   const userRole = userData?.role || 'professional';
   // Quem está usando o sistema agora: vai junto em cada agendamento criado, confirmado ou cancelado
   const auditActor = actorFrom(userData, currentUser?.uid);
+  const can = useMemberPermission();
+  const denied = () => {
+    toast.error(NO_PERMISSION_MESSAGE);
+    return false;
+  };
 
   const [activePageTab, setActivePageTab] = useState<'flow' | 'traditional'>(
     userRole === 'professional'
@@ -332,6 +338,8 @@ export default function AppointmentsPage() {
   // Handler para trocar status de agendamento tradicional
   const changeStatus = async (id: string, newStatus: AppointmentStatus) => {
     if (!salonData) return;
+    if (newStatus === 'canceled' && !can('agenda_cancel')) return void denied();
+    if (newStatus === 'no_show' && !can('agenda_no_show')) return void denied();
     try {
       const now = Date.now();
       const statusPatch: Record<string, unknown> = {
@@ -382,6 +390,21 @@ export default function AppointmentsPage() {
     try {
       const professional = professionals.find(p => p.id === formData.professionalId);
       const professionalName = professional ? professional.name : '';
+
+      if (formData.isBlock && !can('agenda_block')) return void denied();
+      if (!formData.isBlock && !editingItem && !can('agenda_create')) return void denied();
+      if (editingItem && !formData.isBlock) {
+        const scheduleChanged =
+          editingItem.date !== formData.date ||
+          editingItem.time !== formData.time ||
+          editingItem.professionalId !== formData.professionalId ||
+          editingItem.serviceId !== formData.serviceId;
+        if (scheduleChanged && !can('agenda_edit')) return void denied();
+        if (editingItem.status !== formData.status) {
+          if (formData.status === 'canceled' && !can('agenda_cancel')) return void denied();
+          if (formData.status === 'no_show' && !can('agenda_no_show')) return void denied();
+        }
+      }
 
       if (formData.isBlock) {
         if (!formData.professionalId || !formData.date || !formData.time) {
@@ -517,6 +540,7 @@ export default function AppointmentsPage() {
 
   const handleDeleteAppointment = async (app: Appointment) => {
     if (!salonData) return;
+    if (!can(app.isBlock ? 'agenda_block' : 'agenda_delete')) return void denied();
     try {
       if (
         !app.isBlock &&
@@ -566,6 +590,7 @@ export default function AppointmentsPage() {
     professionalId?: string;
     isBlock?: boolean;
   }) => {
+    if (!can(prefill.isBlock ? 'agenda_block' : 'agenda_create')) return void denied();
     setEditingItem(null);
     setFormData({
       clientId: '',
@@ -872,6 +897,7 @@ export default function AppointmentsPage() {
   // Cancelar/Descartar Comanda por completo
   const handleDeleteComanda = (comandaId: string) => {
     if (!salonData) return;
+    if (!can('comanda_cancel')) return void denied();
     setComandaToDeleteId(comandaId);
   };
 

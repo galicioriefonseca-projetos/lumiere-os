@@ -6,6 +6,7 @@ import {
 } from "../shared/firebaseAdmin.js";
 import { verifyIdToken, resolvePlatformAdmin } from "../shared/auth.js";
 import { adminLimiter } from "../middleware/rateLimiter.js";
+import { memberPermissionDenied, NO_PERMISSION_ERROR } from "../shared/memberPermissions.js";
 
 const router = Router();
 
@@ -111,6 +112,9 @@ async function authorizeSalonAccess(
     };
   }
 
+  if (uData.accessBlocked === true) {
+    return { ok: false, status: 403, error: "Seu acesso foi bloqueado pelo salão." };
+  }
   const userRole = String(uData.role || "").trim();
   if (uData.salonId !== salonId) {
     return { ok: false, status: 403, error: "Acesso negado para este estabelecimento." };
@@ -188,6 +192,15 @@ router.post("/comandas/finalize", adminLimiter, async (req: Request, res: Respon
   const auth = await authorizeSalonAccess(req, input.salonId, FRONTDESK_ROLES);
   if ("error" in auth) {
     return res.status(auth.status).json({ error: auth.error });
+  }
+
+  const needed: Array<"comanda_close" | "comanda_discount"> = ["comanda_close"];
+  if (input.discountAmount > 0 || input.items.some((i) => Number(i.discountPercent || 0) > 0)) {
+    needed.push("comanda_discount");
+  }
+  const ownerLike = auth.ctx.role === "owner" || auth.ctx.role === "admin" || auth.ctx.role === "platform_admin";
+  if (await memberPermissionDenied({ uid: auth.ctx.uid, isSalonOwner: ownerLike }, needed)) {
+    return res.status(403).json({ error: NO_PERMISSION_ERROR });
   }
 
   try {

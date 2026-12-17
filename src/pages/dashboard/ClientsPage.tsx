@@ -1,3 +1,4 @@
+import { useMemberPermission, NO_PERMISSION_MESSAGE } from '@/hooks/useMemberPermission';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
@@ -78,7 +79,8 @@ export default function ClientsPage() {
   const { salonData, currentUser, userData } = useAuth();
   const lex = useLumiLexicon();
   const userRole = userData?.role || 'professional';
-  const canBulkDelete = ['owner', 'admin', 'manager', 'platform_admin'].includes(userRole);
+  const can = useMemberPermission();
+  const canBulkDelete = ['owner', 'admin', 'manager', 'platform_admin'].includes(userRole) && can('clients_delete');
   const canConfigureSchemas = ['owner', 'admin', 'manager', 'platform_admin'].includes(userRole);
   const canManageNotices = ['owner', 'admin', 'manager', 'receptionist', 'attendant', 'platform_admin'].includes(userRole);
 
@@ -742,6 +744,10 @@ export default function ClientsPage() {
   // Save or Create Client via ClientFormDialog
   const handleSaveClientForm = async (payload: ClientFormSavePayload) => {
     if (!salonData) return;
+    if (!can('clients_edit')) {
+      toast.error(NO_PERMISSION_MESSAGE);
+      return;
+    }
 
     try {
       const selectedProfObj = professionals.find(p => p.id === payload.responsibleId);

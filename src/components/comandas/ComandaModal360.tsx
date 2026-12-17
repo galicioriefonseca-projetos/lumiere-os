@@ -1,3 +1,4 @@
+import { useMemberPermission, NO_PERMISSION_MESSAGE } from '@/hooks/useMemberPermission';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Dialog,
@@ -99,6 +100,8 @@ export const ComandaModal360: React.FC<ComandaModal360Props> = ({
   initialTab = 'items',
   onFinalized,
 }) => {
+  const can = useMemberPermission();
+  const canDiscount = can('comanda_discount');
   const [activeTab, setActiveTab] = useState<'items' | 'payment' | 'prontuario' | 'info'>(initialTab);
   const [saving, setSaving] = useState(false);
   const [finalizing, setFinalizing] = useState(false);
@@ -514,6 +517,10 @@ export const ComandaModal360: React.FC<ComandaModal360Props> = ({
       toast.info('Preenchendo pagamento integral no método selecionado...');
     }
 
+    if (!can('comanda_close')) {
+      toast.error(NO_PERMISSION_MESSAGE);
+      return;
+    }
     setFinalizing(true);
     try {
       const splitsToSend: ComandaPaymentSplit[] =
@@ -556,6 +563,10 @@ export const ComandaModal360: React.FC<ComandaModal360Props> = ({
 
   const handleDelete = () => {
     if (!comanda || !salonId) return;
+    if (!can('comanda_cancel')) {
+      toast.error(NO_PERMISSION_MESSAGE);
+      return;
+    }
     setIsDeleteConfirmOpen(true);
   };
 
@@ -829,7 +840,7 @@ export const ComandaModal360: React.FC<ComandaModal360Props> = ({
                         </td>
                         <td className="p-3">
                           <Input
-                            disabled={isCompleted}
+                            disabled={isCompleted || !canDiscount}
                             type="number"
                             min={0}
                             max={100}
@@ -1092,7 +1103,8 @@ export const ComandaModal360: React.FC<ComandaModal360Props> = ({
                   </Label>
                   <div className="flex gap-1.5">
                     <Input
-                      disabled={isCompleted}
+                      disabled={isCompleted || !canDiscount}
+                      title={!canDiscount ? NO_PERMISSION_MESSAGE : undefined}
                       type="number"
                       min={0}
                       step="0.01"
@@ -1101,7 +1113,7 @@ export const ComandaModal360: React.FC<ComandaModal360Props> = ({
                       className="bg-white border-[#E5E2DC] h-9 text-xs font-mono tabular-nums"
                     />
                     <Select
-                      disabled={isCompleted}
+                      disabled={isCompleted || !canDiscount}
                       value={discountType}
                       onValueChange={(v: 'fixed' | 'percentage') => setDiscountType(v)}
                     >
