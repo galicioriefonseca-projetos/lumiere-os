@@ -5,7 +5,8 @@
     }
   },
   "crons": [
-    { "path": "/api/cron/demo-seed", "schedule": "10 3 * * *" }
+    { "path": "/api/cron/demo-seed", "schedule": "10 3 * * *" },
+    { "path": "/api/cron/day-before-confirmations", "schedule": "0 14 * * *" }
   ],
   "headers": [
     {

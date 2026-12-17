@@ -58,6 +58,7 @@ export const WhatsAppSettingsDialog: React.FC<WhatsAppSettingsDialogProps> = ({
   const [lastWebhookEvent, setLastWebhookEvent] = useState<LastWebhookEvent | null>(null);
   const [selectedTestAppId, setSelectedTestAppId] = useState<string>('');
   const [templateName, setTemplateName] = useState('');
+  const [autoConfirm, setAutoConfirm] = useState(false);
   const [templateLanguage, setTemplateLanguage] = useState('pt_BR');
   const [tokenUnreadable, setTokenUnreadable] = useState(false);
   const [serverChecks, setServerChecks] = useState<{
@@ -112,6 +113,7 @@ export const WhatsAppSettingsDialog: React.FC<WhatsAppSettingsDialogProps> = ({
       setWebhookVerifyToken(res.webhookVerifyToken);
       setLastWebhookEvent(res.lastWebhookEvent || null);
       setTemplateName(res.confirmationTemplateName || '');
+      setAutoConfirm(res.autoConfirmDayBefore === true);
       setTemplateLanguage(res.confirmationTemplateLanguage || 'pt_BR');
       setTokenUnreadable(Boolean(res.tokenUnreadable));
       setServerChecks(res.serverChecks || null);
@@ -147,6 +149,7 @@ export const WhatsAppSettingsDialog: React.FC<WhatsAppSettingsDialogProps> = ({
         webhookVerifyToken: webhookVerifyToken.trim() || undefined,
         confirmationTemplateName: templateName.trim(),
         confirmationTemplateLanguage: templateLanguage.trim() || 'pt_BR',
+        autoConfirmDayBefore: autoConfirm,
       });
       setWebhookVerifyToken(res.webhookVerifyToken);
       if (accessToken.trim()) {
@@ -465,6 +468,21 @@ export const WhatsAppSettingsDialog: React.FC<WhatsAppSettingsDialogProps> = ({
                     />
                   </div>
                 </div>
+                <label className="flex items-start gap-2.5 rounded-xl border border-[#E5E2DC] bg-[#FAF9F7] p-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 h-4 w-4 accent-[#8A6D36]"
+                    checked={autoConfirm}
+                    disabled={!templateName.trim()}
+                    onChange={(e) => setAutoConfirm(e.target.checked)}
+                  />
+                  <span>
+                    <span className="text-xs font-semibold text-[#171717] block">Pedir confirmação na véspera, automaticamente</span>
+                    <span className="text-[11px] text-[#6B6B6B]">
+                      Todo dia, por volta das 11h, as clientes com horário no dia seguinte recebem o pedido de confirmação. Quem já recebeu ou já confirmou não recebe de novo. Precisa do modelo aprovado acima. Cada mensagem custa cerca de R$ 0,035, cobrados pela Meta.
+                    </span>
+                  </span>
+                </label>
                 <p className="text-[11px] text-[#6B6B6B] leading-relaxed">
                   Fora da janela de 24 horas a Meta só entrega mensagens enviadas a partir de um modelo
                   aprovado. Crie o modelo (categoria Utilidade) no Gerenciador do WhatsApp com 6 variáveis
