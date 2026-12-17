@@ -322,6 +322,8 @@ async function createLumiAppointment(params: {
     status: "scheduled",
     source: "whatsapp_lumi",
     createdBy: params.createdBy,
+    createdByUid: params.createdBy,
+    createdByName: params.createdBy === ATTENDANT_UID ? "Lumi (WhatsApp)" : params.note.replace(/^Sugerido pela Lumi e aprovado por /, "") || "Equipe",
     notes: params.note,
     createdAt: now,
     updatedAt: now,

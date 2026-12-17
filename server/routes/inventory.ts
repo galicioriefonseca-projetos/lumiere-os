@@ -354,6 +354,23 @@ router.post("/purchase-orders/receive", adminLimiter, async (req: Request, res: 
   try {
     const adminDb = getAdminDb();
     const now = Date.now();
+
+    // A mesma NF-e não pode entrar duas vezes no estoque (dobraria o saldo e a despesa).
+    const invoiceKey = String(input.invoiceKey || "").replace(/\D/g, "");
+    if (invoiceKey.length === 44 && !input.orderId) {
+      const dup = await adminDb
+        .collection(`salons/${input.salonId}/purchaseOrders`)
+        .where("invoiceKey", "==", invoiceKey)
+        .limit(1)
+        .get();
+      if (!dup.empty) {
+        const prev = dup.docs[0].data();
+        return res.status(409).json({
+          error: `Esta NF-e já foi importada antes (${String(prev.orderNumber || "pedido")}, ${String(prev.receivedDate || prev.orderDate || "")}). Nada foi lançado de novo.`,
+        });
+      }
+    }
+
     const batch = adminDb.batch();
 
     let resolvedSupplierId = input.supplierId || "";
@@ -558,7 +575,7 @@ router.post("/purchase-orders/receive", adminLimiter, async (req: Request, res: 
         status: input.receiveImmediately ? "received" : "ordered",
         origin: input.origin,
         invoiceNumber: input.invoiceNumber || "",
-        invoiceKey: input.invoiceKey || "",
+        invoiceKey: String(input.invoiceKey || "").replace(/\D/g, ""),
         orderDate: input.orderDate,
         expectedDeliveryDate: input.expectedDeliveryDate || "",
         receivedDate: input.receiveImmediately ? input.receivedDate : "",

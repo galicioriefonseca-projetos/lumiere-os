@@ -438,11 +438,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         userSalonId = uData.salonId || null;
         
         // Active status filtering (Task 2 / Compatibilidade com usuários antigos Requirement 5)
-        const isBlocked = uData.isActive === false || uData.status === 'inactive' || uData.status === 'deleted';
+        const isBlocked = uData.isActive === false || uData.status === 'inactive' || uData.status === 'deleted' || (uData as { accessBlocked?: boolean }).accessBlocked === true;
         if (isBlocked) {
           setUserData(null);
           setSalonData(null);
-          setSyncError("Sua conta está inativa. Fale com o administrador.");
+          setSyncError((uData as { accessBlocked?: boolean }).accessBlocked === true ? "Seu acesso foi bloqueado pelo salão. Fale com a gerência." : "Sua conta está inativa. Fale com o administrador.");
           logSecurityState({
             uid,
             email: currentUser?.email || null,
@@ -874,11 +874,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               console.log("[AuthInit] users doc existe. Role:", uData.role, "SalonId:", uData.salonId);
               
               // Active status filtering (Task 2 / Compatibilidade com usuários antigos Requirement 5)
-              const isBlocked = uData.isActive === false || uData.status === 'inactive' || uData.status === 'deleted';
+              const isBlocked = uData.isActive === false || uData.status === 'inactive' || uData.status === 'deleted' || (uData as { accessBlocked?: boolean }).accessBlocked === true;
               if (isBlocked) {
                 setUserData(null);
                 setSalonData(null);
-                setSyncError("Sua conta está inativa. Fale com o administrador.");
+                setSyncError((uData as { accessBlocked?: boolean }).accessBlocked === true ? "Seu acesso foi bloqueado pelo salão. Fale com a gerência." : "Sua conta está inativa. Fale com o administrador.");
                 setLoading(false);
                 logSecurityState({
                   uid: user.uid,

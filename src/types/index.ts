@@ -57,6 +57,9 @@ export interface UserPresence {
 }
 
 export interface User {
+  /** Acesso ao sistema bloqueado pela gerência (login desativado). */
+  accessBlocked?: boolean;
+  accessBlockedByName?: string;
   id: string; // from Firebase Auth uid
   fullName: string;
   email: string;
@@ -428,6 +431,15 @@ export interface Appointment {
   whatsappSentAt?: number;
   confirmedAt?: number;
   canceledAt?: number;
+  /** Quem agendou, abriu o atendimento ou cancelou (auditoria). */
+  createdByUid?: string;
+  createdByName?: string;
+  canceledByUid?: string;
+  canceledByName?: string;
+  attendedByUid?: string;
+  attendedByName?: string;
+  lastStatusByName?: string;
+  statusLog?: Array<{ status: string; byUid: string; byName: string; at: number }>;
   confirmationChannel?: 'whatsapp_cloud' | 'whatsapp_link' | 'public_link' | 'manual';
   whatsappMessageId?: string;
   resourceId?: string;
@@ -533,6 +545,8 @@ export interface ChecklistRun {
   classification?: string;
   observations?: string;
   absenceReason?: string;
+  /** Falta de dia inteiro ou de meio período (manhã/tarde). Ausente = dia inteiro. */
+  absencePeriod?: 'full' | 'morning' | 'afternoon';
   status?: string;
   qualityEvent?: {
     type: 'customer_complaint';

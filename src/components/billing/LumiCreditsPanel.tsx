@@ -20,7 +20,6 @@ import {
   setLumiMonthlyLimit,
   type LumiWalletResponse,
 } from '@/services/lumiCreditsService';
-import { LumiTeamBonusCard } from './LumiTeamBonusCard';
 import { formatDocument } from '@/lib/formatters';
 
 const money = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -349,8 +348,6 @@ export function LumiCreditsPanel() {
           </div>
         </div>
       </div>
-
-      <LumiTeamBonusCard onChanged={() => void load()} />
 
       {/* Pacotes */}
       <div className={card}>

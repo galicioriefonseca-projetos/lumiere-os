@@ -247,7 +247,7 @@ service cloud.firestore {
 
       allow update: if isPlatformAdmin() || (
         isOwnerOfUser(userId) && !isDemoSession() && !assignsPlatformAdminRole() && (
-          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'salonId', 'permissions', 'privileges', 'platform_admin', 'admin', 'isDemoUser']) ||
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'salonId', 'permissions', 'privileges', 'platform_admin', 'admin', 'isDemoUser', 'accessBlocked', 'accessBlockedAt', 'accessBlockedByName']) ||
           selfLinksAsOwnerOfOwnSalon()
         )
       );

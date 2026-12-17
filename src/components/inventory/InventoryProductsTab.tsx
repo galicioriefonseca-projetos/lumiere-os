@@ -23,6 +23,7 @@ import {
   Search,
   ShoppingCart,
   Trash2,
+  ScanLine,
 } from 'lucide-react';
 
 interface InventoryProductsTabProps {
@@ -34,6 +35,8 @@ interface InventoryProductsTabProps {
   onOpenMovement: (direction: 'in' | 'out', item?: InventoryItem) => void;
   onOpenHistory: (item: InventoryItem) => void;
   onGenerateRestockOrder: (criticalItems: InventoryItem[]) => void;
+  /** Código lido pelo leitor que não bate com nenhum produto: abre o cadastro já com o código. */
+  onScanUnknown?: (code: string) => void;
 }
 
 type ProductFilterMode = 'all' | 'low_stock' | 'expiring';
@@ -47,10 +50,35 @@ export const InventoryProductsTab: React.FC<InventoryProductsTabProps> = ({
   onOpenMovement,
   onOpenHistory,
   onGenerateRestockOrder,
+  onScanUnknown,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [locationFilter, setLocationFilter] = useState<'all' | StockLocation>('all');
   const [filterMode, setFilterMode] = useState<ProductFilterMode>('all');
+  const [scanCode, setScanCode] = useState('');
+  const [scanAction, setScanAction] = useState<'in' | 'out' | 'edit'>('in');
+
+  // Leitor USB funciona como teclado: digita o código e aperta Enter.
+  const handleScan = () => {
+    const code = scanCode.replace(/\s+/g, '').trim();
+    if (!code) return;
+    setScanCode('');
+    const lower = code.toLowerCase();
+    const found =
+      items.find((i) => (i.barcode || '').replace(/\s+/g, '').toLowerCase() === lower) ||
+      items.find((i) => (i.sku || '').trim().toLowerCase() === lower);
+    if (found) {
+      if (scanAction === 'edit') onEditProduct(found);
+      else onOpenMovement(scanAction, found);
+      return;
+    }
+    if (onScanUnknown) {
+      toast.info(`Código ${code} ainda não cadastrado. Complete o cadastro do produto.`);
+      onScanUnknown(code);
+    } else {
+      toast.error(`Nenhum produto com o código ${code}.`);
+    }
+  };
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -189,6 +217,38 @@ export const InventoryProductsTab: React.FC<InventoryProductsTabProps> = ({
               <Download className="w-3.5 h-3.5 mr-1.5" /> Exportar CSV
             </Button>
           </div>
+        </div>
+
+        {/* Leitor de código de barras */}
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-[#E5E2DC]">
+          <div className="relative flex-1">
+            <ScanLine className="w-4 h-4 text-[#8A6D36] absolute left-3 top-2.5" />
+            <Input
+              value={scanCode}
+              onChange={(e) => setScanCode(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleScan();
+                }
+              }}
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="Clique aqui e passe o leitor no código de barras"
+              className="h-9 pl-9 bg-[#FAF7EE] border-[#D4AF37]/50 text-xs font-mono"
+              aria-label="Leitor de código de barras"
+            />
+          </div>
+          <select
+            value={scanAction}
+            onChange={(e) => setScanAction(e.target.value as 'in' | 'out' | 'edit')}
+            className="h-9 px-3 rounded-lg bg-[#FAF9F7] border border-[#E5E2DC] text-xs text-[#171717] font-medium"
+            aria-label="O que fazer ao ler o código"
+          >
+            <option value="in">Ao ler: registrar entrada</option>
+            <option value="out">Ao ler: registrar saída</option>
+            <option value="edit">Ao ler: abrir o cadastro</option>
+          </select>
         </div>
 
         {/* Filters */}

@@ -24,6 +24,7 @@ import {
   Sparkles,
   Receipt,
   DoorOpen,
+  History,
 } from 'lucide-react';
 import {
   Appointment,
@@ -61,6 +62,7 @@ import {
 } from '@/components/ui/dialog';
 import { cn, formatBRL } from '@/lib/utils';
 import { toast } from 'sonner';
+import { AUDIT_ACTION_LABEL, readAudit, shortActorName, sourceLabel } from '@/lib/appointmentAudit';
 
 type AgendaMode = 'day' | 'week' | 'month';
 
@@ -1429,6 +1431,56 @@ export const LumiereAgendaView: React.FC<LumiereAgendaViewProps> = ({
                             {activeAppointment.notes}
                           </div>
                         )}
+                        {(() => {
+                          const audit = readAudit(activeAppointment as unknown as Record<string, unknown>);
+                          const origin = sourceLabel(activeAppointment.source);
+                          const when = (ms?: number) =>
+                            ms
+                              ? new Date(ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+                              : '';
+                          return (
+                            <div className="pt-2 border-t border-[#E5E2DC] space-y-1.5">
+                              <div className="flex items-center justify-between gap-3">
+                                <span className="text-[#6B6B6B] inline-flex items-center gap-1.5">
+                                  <UserCheck className="w-3.5 h-3.5" /> Agendado por
+                                </span>
+                                <span className="font-semibold text-[#171717] text-right">
+                                  {audit.createdByName ? shortActorName(audit.createdByName) : origin || 'Não registrado'}
+                                  {audit.createdAt ? <span className="block text-[10px] font-normal text-[#6B6B6B]">{when(audit.createdAt)}</span> : null}
+                                </span>
+                              </div>
+                              {audit.attendedByName && (
+                                <div className="flex items-center justify-between gap-3">
+                                  <span className="text-[#6B6B6B]">Atendimento aberto por</span>
+                                  <span className="font-semibold text-[#171717]">{shortActorName(audit.attendedByName)}</span>
+                                </div>
+                              )}
+                              {activeAppointment.status === 'canceled' && (
+                                <div className="flex items-center justify-between gap-3">
+                                  <span className="text-red-700">Cancelado por</span>
+                                  <span className="font-semibold text-red-700 text-right">
+                                    {audit.canceledByName ? shortActorName(audit.canceledByName) : 'Não registrado'}
+                                    {audit.canceledAt ? <span className="block text-[10px] font-normal">{when(audit.canceledAt)}</span> : null}
+                                  </span>
+                                </div>
+                              )}
+                              {audit.log.length > 1 && (
+                                <details className="text-[11px] text-[#6B6B6B]">
+                                  <summary className="cursor-pointer inline-flex items-center gap-1">
+                                    <History className="w-3 h-3" /> Histórico ({audit.log.length})
+                                  </summary>
+                                  <ul className="mt-1.5 space-y-0.5">
+                                    {audit.log.map((e, i) => (
+                                      <li key={i}>
+                                        {when(e.at)} · {AUDIT_ACTION_LABEL[e.status] || e.status} · <strong className="text-[#171717]">{shortActorName(e.byName)}</strong>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </details>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
 
                       {/* WhatsApp Confirmation Banner & 1-Click Trigger */}

@@ -37,6 +37,7 @@ import { appointmentsRoutes } from "./routes/appointments.js";
 import { operationsRoutes } from "./routes/operations.js";
 import { inventoryRoutes } from "./routes/inventory.js";
 import { crmRoutes } from "./routes/crm.js";
+import { teamRoutes } from "./routes/team.js";
 import { mcpRoutes } from "./routes/mcp.js";
 import { getFirebaseAdmin, getAdminDb, getAdminAuth, getAdminMessaging } from "./firebaseAdmin.js";
 
@@ -123,6 +124,7 @@ app.use("/inventory", inventoryRoutes);
 app.use("/api/lumi", lumiRoutes);
 
 app.use("/api/crm", crmRoutes);
+app.use("/api/team", teamRoutes);
 app.use("/crm", crmRoutes);
 
 // Conector do Claude (MCP) e gestão das chaves do conector.

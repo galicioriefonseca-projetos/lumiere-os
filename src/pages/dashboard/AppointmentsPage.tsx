@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { db } from '@/lib/firebase';
-import { collection, query, onSnapshot, where, doc, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { collection, query, onSnapshot, where, doc, setDoc, updateDoc, deleteDoc, arrayUnion } from 'firebase/firestore';
+import { actorFrom, logEntry, statusAuditFields } from '@/lib/appointmentAudit';
 import {
   Appointment,
   AppointmentStatus,
@@ -75,6 +76,8 @@ export default function AppointmentsPage() {
     uiPreferences
   } = useLexicon();
   const userRole = userData?.role || 'professional';
+  // Quem está usando o sistema agora: vai junto em cada agendamento criado, confirmado ou cancelado
+  const auditActor = actorFrom(userData, currentUser?.uid);
 
   const [activePageTab, setActivePageTab] = useState<'flow' | 'traditional'>(
     userRole === 'professional'
@@ -341,6 +344,9 @@ export default function AppointmentsPage() {
       } else if (newStatus === 'canceled') {
         statusPatch.canceledAt = now;
       }
+      Object.assign(statusPatch, statusAuditFields(newStatus, auditActor, now), {
+        statusLog: arrayUnion(logEntry(newStatus, auditActor, now)),
+      });
 
       if (userRole === 'professional') {
         await updateAppointmentStatusApi(salonData.id, id, newStatus);
@@ -406,10 +412,14 @@ export default function AppointmentsPage() {
           toast.success('Bloqueio atualizado!');
         } else {
           const ref = doc(collection(db, `salons/${salonData.id}/appointments`));
+          const now = Date.now();
           await setDoc(ref, {
             id: ref.id,
             ...blockPayload,
-            createdAt: Date.now(),
+            createdByUid: auditActor.uid,
+            createdByName: auditActor.name,
+            statusLog: [logEntry('blocked', auditActor, now)],
+            createdAt: now,
           });
           toast.success('Horário bloqueado na agenda!');
         }
@@ -448,9 +458,20 @@ export default function AppointmentsPage() {
       };
 
       let savedApptId = editingItem?.id || '';
+      const auditNow = Date.now();
       if (editingItem) {
         const ref = doc(db, `salons/${salonData.id}/appointments`, editingItem.id);
-        await updateDoc(ref, dataToSave);
+        const statusWasChanged = editingItem.status !== formData.status;
+        await updateDoc(ref, {
+          ...dataToSave,
+          ...(statusWasChanged
+            ? {
+                ...(formData.status === 'canceled' ? { canceledAt: auditNow } : {}),
+                ...statusAuditFields(formData.status, auditActor, auditNow),
+                statusLog: arrayUnion(logEntry(formData.status, auditActor, auditNow)),
+              }
+            : {}),
+        });
         toast.success('Agendamento atualizado com sucesso!');
       } else {
         const ref = doc(collection(db, `salons/${salonData.id}/appointments`));
@@ -458,7 +479,10 @@ export default function AppointmentsPage() {
         await setDoc(ref, {
           id: ref.id,
           ...dataToSave,
-          createdAt: Date.now(),
+          createdByUid: auditActor.uid,
+          createdByName: auditActor.name,
+          statusLog: [logEntry('created', auditActor, auditNow)],
+          createdAt: auditNow,
         });
         toast.success('Agendamento registrado!');
       }
@@ -746,6 +770,8 @@ export default function AppointmentsPage() {
       if (app.id && userRole !== 'professional') {
         await updateDoc(doc(db, `salons/${salonData.id}/appointments`, app.id), {
           comandaId: ref.id,
+          attendedByUid: auditActor.uid,
+          attendedByName: auditActor.name,
           updatedAt: Date.now(),
         });
       }

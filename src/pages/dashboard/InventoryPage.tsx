@@ -175,8 +175,16 @@ export default function InventoryPage() {
     [requisitions]
   );
 
+  const [scannedBarcode, setScannedBarcode] = useState('');
   const openNewProduct = () => {
     setEditingProduct(null);
+    setScannedBarcode('');
+    setProductModalOpen(true);
+  };
+
+  const openNewProductFromScan = (code: string) => {
+    setEditingProduct(null);
+    setScannedBarcode(code);
     setProductModalOpen(true);
   };
 
@@ -373,6 +381,7 @@ export default function InventoryPage() {
           onOpenMovement={openMovement}
           onOpenHistory={openHistory}
           onGenerateRestockOrder={handleGenerateRestockOrder}
+          onScanUnknown={openNewProductFromScan}
         />
       )}
 
@@ -428,6 +437,7 @@ export default function InventoryPage() {
         salonId={salonId}
         editingProduct={editingProduct}
         suppliers={suppliers}
+        initialBarcode={scannedBarcode}
       />
 
       <StockMovementModal
