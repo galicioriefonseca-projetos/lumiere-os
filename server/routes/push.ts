@@ -131,7 +131,7 @@ const sendAppointmentPushSchema = z.object({
   serviceName: z.string().max(200).default("Atendimento"),
   date: z.string().max(20).default(""),
   time: z.string().max(20).default(""),
-  action: z.enum(["create", "confirm", "cancel"]),
+  action: z.enum(["create", "confirm", "cancel", "arrived"]),
   channelLabel: z.string().max(80).optional(),
 });
 

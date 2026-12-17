@@ -1,3 +1,10 @@
+import {
+  getNotificationSound,
+  NOTIFICATION_SOUNDS,
+  playNotificationSound,
+  setNotificationSound,
+  type NotificationSoundId,
+} from '@/lib/notificationSounds';
 import React, { useEffect, useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -79,6 +86,7 @@ export const PushNotificationSettingsCard: React.FC<PushNotificationSettingsCard
   const [loadingTest, setLoadingTest] = useState(false);
   const [loadingDisable, setLoadingDisable] = useState(false);
   const [onConfirmed, setOnConfirmed] = useState(initialPreferences?.onConfirmed ?? true);
+  const [sound, setSound] = useState<NotificationSoundId>(() => getNotificationSound());
   const [onCanceled, setOnCanceled] = useState(initialPreferences?.onCanceled ?? true);
   const [devicesCount, setDevicesCount] = useState(initialTokensCount);
 
@@ -268,6 +276,35 @@ export const PushNotificationSettingsCard: React.FC<PushNotificationSettingsCard
               ariaLabel="Alertar sobre cancelamentos de horário"
               onCheckedChange={(checked) => handlePreferenceChange('onCanceled', checked)}
             />
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-xl border border-[#E5E2DC] bg-white">
+          <div>
+            <p className="text-xs font-semibold text-[#171717]">Som dos avisos neste aparelho</p>
+            <p className="text-[11px] text-[#6B6B6B]">
+              Toca com o LumièreOS aberto (por exemplo, quando a cliente chega). Com o sistema fechado, o celular usa o som padrão.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <select
+              value={sound}
+              onChange={(e) => {
+                const next = e.target.value as NotificationSoundId;
+                setSound(next);
+                setNotificationSound(next);
+                playNotificationSound(next);
+              }}
+              className="h-8 px-2 rounded-lg border border-[#E5E2DC] bg-white text-xs"
+              aria-label="Som dos avisos"
+            >
+              {NOTIFICATION_SOUNDS.map((s) => (
+                <option key={s.id} value={s.id}>{s.label}</option>
+              ))}
+            </select>
+            <Button type="button" variant="outline" onClick={() => playNotificationSound(sound)} className="h-8 px-2.5 text-xs border-[#E5E2DC]">
+              Ouvir
+            </Button>
           </div>
         </div>
 

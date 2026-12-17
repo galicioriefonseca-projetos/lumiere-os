@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { playNotificationSound } from '@/lib/notificationSounds';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Bell,
@@ -67,6 +68,25 @@ export function DashboardNotifications() {
       (n) => !n.professionalId || myIds.has(n.professionalId)
     );
   }, [notifications, userData]);
+
+  // Cliente chegou: com o painel aberto, toca o som escolhido e mostra o aviso na hora.
+  const mountedAtRef = useRef(Date.now());
+  const announcedRef = useRef(new Set<string>());
+  useEffect(() => {
+    if (userData?.role !== 'professional') return;
+    for (const n of visibleNotifications) {
+      const created = Number((n as { createdAt?: number }).createdAt || 0);
+      if ((n as { type?: string }).type !== 'client_arrived' || created < mountedAtRef.current) continue;
+      if (announcedRef.current.has(n.id)) continue;
+      announcedRef.current.add(n.id);
+      const apptId = (n as { appointmentId?: string }).appointmentId;
+      playNotificationSound(undefined, apptId ? `arrived:${apptId}` : n.id);
+      toast.success((n as { title?: string }).title || 'Sua cliente chegou!', {
+        description: (n as { message?: string }).message,
+        duration: 15000,
+      });
+    }
+  }, [visibleNotifications, userData?.role]);
 
   const unreadCount = useMemo(
     () => visibleNotifications.filter((n) => !n.read).length,

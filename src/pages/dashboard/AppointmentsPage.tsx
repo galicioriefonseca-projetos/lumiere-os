@@ -364,6 +364,20 @@ export default function AppointmentsPage() {
       toast.success('Status atualizado com sucesso!');
 
       const appointment = appointments.find(a => a.id === id);
+      // Cliente chegou: avisa no celular da profissional dela.
+      if (appointment && newStatus === 'waiting' && appointment.status !== 'waiting') {
+        triggerAppointmentPushNotification({
+          salonId: salonData.id,
+          appointmentId: id,
+          professionalId: appointment.professionalId,
+          professionalName: appointment.professionalName,
+          clientName: appointment.clientName || 'Cliente',
+          serviceName: appointment.serviceName || 'Procedimento',
+          date: appointment.date,
+          time: appointment.time,
+          action: 'arrived',
+        }).catch(err => console.error('[Push notification error]', err));
+      }
       if (appointment && (newStatus === 'confirmed' || newStatus === 'canceled')) {
         triggerAppointmentPushNotification({
           salonId: salonData.id,
