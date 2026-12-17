@@ -146,7 +146,9 @@ export function useAlerts(salonId: string | undefined, userId: string | undefine
       // 2c. Checklist runs count, average, and absences (Faltas)
       const runsInMonth = checklistRuns.filter(r => r.evaluatedProfessionalId === prof.id && r.date?.startsWith(currentMonth));
       const presentRuns = runsInMonth.filter(r => r.attendanceStatus === 'present' || (!r.attendanceStatus && r.totalScore !== undefined));
-      const absencesCount = runsInMonth.filter(r => r.attendanceStatus === 'absent').length;
+      const absencesCount = runsInMonth
+        .filter(r => r.attendanceStatus === 'absent')
+        .reduce((sum, r) => sum + (r.absencePeriod === 'morning' || r.absencePeriod === 'afternoon' ? 0.5 : 1), 0);
 
       const avgScorePercent = presentRuns.length > 0
         ? presentRuns.reduce((sum, r) => sum + (r.completionPercentage || 0), 0) / presentRuns.length
@@ -274,7 +276,7 @@ export function useAlerts(salonId: string | undefined, userId: string | undefine
             type: 'error',
             category: 'high_absences',
             title: `Ausências Excessivas: ${prof.name}`,
-            description: `${prof.name} registrou ${absencesCount} faltas justificadas/não atendidas nos checklists operacionais do mês de hoje.`,
+            description: `${prof.name} registrou ${absencesCount.toLocaleString('pt-BR')} faltas justificadas/não atendidas nos checklists operacionais do mês de hoje.`,
             proId: prof.id,
             proName: prof.name,
             createdAt: Date.now()

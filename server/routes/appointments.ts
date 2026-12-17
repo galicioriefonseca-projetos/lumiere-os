@@ -27,6 +27,8 @@ import { recordWhatsAppSend } from "../lumi/creditWallet.js";
 import { waitUntil } from "@vercel/functions";
 import { handleInboundForAutoReply } from "../lumi/autoAttendant.js";
 import { avecServiceKey, normalizeName } from "../../src/lib/avecImport.js";
+import { logEntry, statusAuditFields } from "../../src/lib/appointmentAudit.js";
+import { FieldValue } from "firebase-admin/firestore";
 
 const router = Router();
 
@@ -196,6 +198,9 @@ async function authorizeSalonAccess(
   }
 
   const uData = userSnap.exists ? userSnap.data() || {} : {};
+  if (uData.accessBlocked === true) {
+    return { ok: false, status: 403, error: "Seu acesso foi bloqueado pelo salão." };
+  }
   const userRole = String(uData.role || "").trim();
   const belongsToSalon =
     uData.salonId === salonId || profSnap.exists;
@@ -465,6 +470,7 @@ router.post("/import-avec", adminLimiter, async (req: Request, res: Response) =>
           time: r.time,
           status: r.status,
           source: "avec_import",
+          createdByName: "Migração do Avec",
           notes: r.avecStatus && !/^(agendado|confirmado)$/i.test(r.avecStatus) ? `Migrado do Avec (status lá: ${r.avecStatus})` : "Migrado do Avec",
           createdBy: auth.ctx.uid,
           createdAt: now,
@@ -1013,6 +1019,15 @@ router.post("/update-status", adminLimiter, async (req: Request, res: Response) 
     } else if (status === "canceled") {
       patch.canceledAt = now;
     }
+    const actorDoc = auth.ctx.uid ? await adminDb.doc(`users/${auth.ctx.uid}`).get().catch(() => null) : null;
+    const actorData = actorDoc?.data() || {};
+    const actor = {
+      uid: auth.ctx.uid,
+      name: String(actorData.fullName || actorData.name || auth.ctx.email?.split("@")[0] || "Equipe").slice(0, 80),
+    };
+    Object.assign(patch, statusAuditFields(status, actor, now), {
+      statusLog: FieldValue.arrayUnion(logEntry(status, actor, now)),
+    });
 
     await apptRef.set(patch, { merge: true });
 
@@ -1145,6 +1160,10 @@ router.post("/public/respond", publicLimiter, async (req: Request, res: Response
       updatedAt: now,
     };
 
+    const clientActor = { uid: "", name: "Cliente (link de confirmação)" };
+    Object.assign(updatePayload, statusAuditFields(nextStatus, clientActor, now), {
+      statusLog: FieldValue.arrayUnion(logEntry(nextStatus, clientActor, now)),
+    });
     if (decision === "confirm") {
       updatePayload.confirmedAt = now;
     } else {
@@ -1439,6 +1458,8 @@ async function applyWebhookAppointmentDecision(params: {
       confirmationStatus: nextConfStatus,
       confirmationChannel: channel,
       ...(decision === "confirm" ? { confirmedAt: now } : { canceledAt: now }),
+      ...statusAuditFields(nextStatus, { uid: "", name: "Cliente (WhatsApp)" }, now),
+      statusLog: FieldValue.arrayUnion(logEntry(nextStatus, { uid: "", name: "Cliente (WhatsApp)" }, now)),
       updatedAt: now,
     },
     { merge: true }

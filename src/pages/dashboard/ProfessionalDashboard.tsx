@@ -521,7 +521,10 @@ export default function ProfessionalDashboard() {
   const totalAppointments = myAppointments.filter(a => a.status === 'completed' || a.status === 'scheduled').length;
   const completedAppointments = myCompletedAppts.length;
   const presenceCount = myEvaluations.filter(e => e.attendanceStatus === 'present').length;
-  const absenceCount = myEvaluations.filter(e => e.attendanceStatus === 'absent').length;
+  // Falta de meio período conta como meio dia.
+  const absenceCount = myEvaluations
+    .filter(e => e.attendanceStatus === 'absent')
+    .reduce((sum, e) => sum + (e.absencePeriod === 'morning' || e.absencePeriod === 'afternoon' ? 0.5 : 1), 0);
 
   const presentEvaluations = myEvaluations.filter(e => e.attendanceStatus === 'present' && e.totalScore !== undefined);
   const overallAvg = presentEvaluations.length > 0 
@@ -1104,7 +1107,7 @@ export default function ProfessionalDashboard() {
                   <CalendarCheck2 className="w-4 h-4 text-primary" />
                 </div>
                 <div className="text-3xl font-light text-green-400">{presenceCount} <span className="text-xs text-muted-foreground">presenças</span></div>
-                <p className="text-[10px] mt-2 text-destructive">{absenceCount} falta(s) registrada(s)</p>
+                <p className="text-[10px] mt-2 text-destructive">{absenceCount.toLocaleString('pt-BR')} falta(s) registrada(s)</p>
               </CardContent>
             </Card>
 
@@ -1197,7 +1200,7 @@ export default function ProfessionalDashboard() {
                     <div className="flex justify-between items-center">
                       <span className="text-xs text-muted-foreground">{formatBrDate(myEvaluations[0].date)}</span>
                       <span className="text-xs font-bold font-mono px-2 py-0.5 rounded bg-primary/10 text-primary">
-                        {myEvaluations[0].attendanceStatus === 'absent' ? 'Falta' : myEvaluations[0].attendanceStatus === 'not_attended' ? 'Prejudicado' : `Nota ${myEvaluations[0].totalScore}/${myEvaluations[0].maxScore}`}
+                        {myEvaluations[0].attendanceStatus === 'absent' ? (myEvaluations[0].absencePeriod === 'morning' ? 'Falta (manhã)' : myEvaluations[0].absencePeriod === 'afternoon' ? 'Falta (tarde)' : 'Falta') : myEvaluations[0].attendanceStatus === 'not_attended' ? 'Prejudicado' : `Nota ${myEvaluations[0].totalScore}/${myEvaluations[0].maxScore}`}
                       </span>
                     </div>
                     {myEvaluations[0].observations ? (
@@ -1437,7 +1440,7 @@ export default function ProfessionalDashboard() {
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="text-muted-foreground">Faltas:</span>
-                    <span className="text-destructive font-semibold">{absenceCount} dias</span>
+                    <span className="text-destructive font-semibold">{absenceCount.toLocaleString('pt-BR')} dias</span>
                   </div>
                 </div>
 
@@ -1493,7 +1496,7 @@ export default function ProfessionalDashboard() {
                         </div>
                         <h4 className="text-sm font-medium mt-1">
                           {evalRun.attendanceStatus === 'absent' ? (
-                            <span className="text-destructive font-semibold">Falta Registrada</span>
+                            <span className="text-destructive font-semibold">{evalRun.absencePeriod === 'morning' ? 'Falta (manhã)' : evalRun.absencePeriod === 'afternoon' ? 'Falta (tarde)' : 'Falta Registrada'}</span>
                           ) : evalRun.attendanceStatus === 'not_attended' ? (
                             <span className="text-purple-400 font-semibold">Prejudicado / Não Atendeu</span>
                           ) : evalRun.attendanceStatus === 'not_performed' ? (
@@ -1524,7 +1527,7 @@ export default function ProfessionalDashboard() {
                       "text-xs px-2.5 py-0.5 rounded-full font-bold",
                       selectedEval.attendanceStatus === 'absent' ? "bg-destructive/15 text-destructive" : (selectedEval.attendanceStatus === 'not_attended' ? "bg-purple-500/15 text-purple-400" : "bg-primary/15 text-primary")
                     )}>
-                      {selectedEval.attendanceStatus === 'absent' ? 'Falta' : (selectedEval.attendanceStatus === 'not_attended' ? 'Prejudicado' : `${selectedEval.percentage ? Math.round(selectedEval.percentage) : 0}%`)}
+                      {selectedEval.attendanceStatus === 'absent' ? (selectedEval.absencePeriod === 'morning' ? 'Falta (manhã)' : selectedEval.absencePeriod === 'afternoon' ? 'Falta (tarde)' : 'Falta') : (selectedEval.attendanceStatus === 'not_attended' ? 'Prejudicado' : `${selectedEval.percentage ? Math.round(selectedEval.percentage) : 0}%`)}
                     </span>
                   </div>
                   <p className="text-xs text-muted-foreground mt-1">Avaliador: {selectedEval.evaluatorName || "Administrador"}</p>

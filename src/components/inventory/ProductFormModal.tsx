@@ -32,6 +32,8 @@ interface ProductFormModalProps {
   editingProduct: InventoryItem | null;
   suppliers: Supplier[];
   onSaved?: (productId: string) => void;
+  /** Código lido pelo leitor ao criar um produto novo. */
+  initialBarcode?: string;
 }
 
 export const ProductFormModal: React.FC<ProductFormModalProps> = ({
@@ -41,6 +43,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   editingProduct,
   suppliers,
   onSaved,
+  initialBarcode,
 }) => {
   const [activeTab, setActiveTab] = useState<'info' | 'suppliers'>('info');
   const [saving, setSaving] = useState(false);
@@ -98,7 +101,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setSupplierLinks(editingProduct.supplierLinks || []);
     } else {
       setName('');
-      setBarcode('');
+      setBarcode(initialBarcode || '');
       setSku('');
       setStockLocation('resale');
       setBrand('');
@@ -122,7 +125,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
     setDraftSupCode('');
     setDraftSupDesc('');
     setDraftSupCost('');
-  }, [open, editingProduct]);
+  }, [open, editingProduct, initialBarcode]);
 
   const handleAddSupplierLink = () => {
     const sup = suppliers.find((s) => s.id === draftSupId);
@@ -273,7 +276,11 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                     <Input
                       value={barcode}
                       onChange={(e) => setBarcode(e.target.value)}
-                      placeholder="789..."
+                      onKeyDown={(e) => {
+                        // O leitor manda Enter depois do código: não deixa salvar o formulário sem querer.
+                        if (e.key === 'Enter') e.preventDefault();
+                      }}
+                      placeholder="Passe o leitor ou digite (789...)"
                       className="h-9 pl-8 bg-[#FAF9F7] border-[#E5E2DC] text-xs font-mono tabular-nums"
                     />
                   </div>

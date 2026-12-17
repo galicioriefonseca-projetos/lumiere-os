@@ -60,6 +60,8 @@ import {
   Percent,
   Briefcase,
   Send,
+  Lock,
+  LockOpen,
 } from 'lucide-react';
 import { PROFESSIONAL_SPECIALTIES } from '../../data/professionalSpecialties';
 import { useLumiLexicon } from '../../hooks/useLumiLexicon';
@@ -822,6 +824,36 @@ export default function ProfessionalsPage() {
       setTimeout(() => setCopiedLink(''), 2000);
     } else {
       toast.error('Não foi possível copiar o link.');
+    }
+  };
+
+  const [accessBusyId, setAccessBusyId] = useState<string | null>(null);
+  const toggleAccess = async (prof: EnrichedProfessional) => {
+    if (!salonData || !prof.linkedUser) return;
+    const target = prof.linkedUser;
+    const block = target.accessBlocked !== true;
+    const ok = window.confirm(
+      block
+        ? `Bloquear o acesso de ${prof.name} ao sistema?\n\nEla(e) sai na hora de todos os aparelhos e não consegue entrar de novo. A agenda e o histórico continuam.`
+        : `Liberar de novo o acesso de ${prof.name}?`
+    );
+    if (!ok) return;
+    setAccessBusyId(prof.id);
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      const res = await fetch('/api/team/access', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ salonId: salonData.id, userId: target.id, blocked: block }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(data.error || 'Não foi possível alterar o acesso.');
+      setSalonUsers((prev) => prev.map((u) => (u.id === target.id ? { ...u, accessBlocked: block } : u)));
+      toast.success(block ? `Acesso de ${prof.name} bloqueado.` : `Acesso de ${prof.name} liberado.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Não foi possível alterar o acesso.');
+    } finally {
+      setAccessBusyId(null);
     }
   };
 
@@ -2102,6 +2134,11 @@ export default function ProfessionalsPage() {
                           />
                           {prof.isActive ? 'Ativo' : 'Inativo'}
                         </span>
+                        {prof.linkedUser?.accessBlocked && (
+                          <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-semibold text-red-700">
+                            <Lock className="w-3 h-3" /> Acesso bloqueado
+                          </span>
+                        )}
                       </td>
 
                       <td
@@ -2126,6 +2163,18 @@ export default function ProfessionalsPage() {
                               title="Editar"
                             >
                               <Edit2 className="w-3.5 h-3.5" />
+                            </Button>
+                          )}
+                          {canManageTeam && prof.linkedUser && prof.linkedUser.id !== currentUser?.uid && prof.linkedUser.role !== 'owner' && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              disabled={accessBusyId === prof.id}
+                              onClick={() => toggleAccess(prof)}
+                              className={`h-8 w-8 rounded-lg ${prof.linkedUser.accessBlocked ? 'text-red-600 hover:bg-red-50' : 'text-[#6B6B6B] hover:text-[#171717] hover:bg-[#F0EFEC]'}`}
+                              title={prof.linkedUser.accessBlocked ? 'Acesso bloqueado: clique para liberar' : 'Bloquear acesso ao sistema'}
+                            >
+                              {accessBusyId === prof.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : prof.linkedUser.accessBlocked ? <Lock className="w-3.5 h-3.5" /> : <LockOpen className="w-3.5 h-3.5" />}
                             </Button>
                           )}
                         </div>
@@ -2239,6 +2288,18 @@ export default function ProfessionalsPage() {
                             <Power className="w-3.5 h-3.5" />
                           )}
                         </Button>
+                        {prof.linkedUser && prof.linkedUser.id !== currentUser?.uid && prof.linkedUser.role !== 'owner' && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            disabled={accessBusyId === prof.id}
+                            onClick={() => toggleAccess(prof)}
+                            className={`h-8 w-8 rounded-lg ${prof.linkedUser.accessBlocked ? 'text-red-600 hover:bg-red-50' : 'text-[#6B6B6B] hover:text-[#171717] hover:bg-[#F0EFEC]'}`}
+                            title={prof.linkedUser.accessBlocked ? 'Acesso bloqueado: clique para liberar' : 'Bloquear acesso ao sistema'}
+                          >
+                            {accessBusyId === prof.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : prof.linkedUser.accessBlocked ? <Lock className="w-3.5 h-3.5" /> : <LockOpen className="w-3.5 h-3.5" />}
+                          </Button>
+                        )}
                         <Button
                           variant="ghost"
                           size="icon"

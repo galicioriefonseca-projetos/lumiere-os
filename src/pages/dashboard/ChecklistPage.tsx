@@ -90,6 +90,16 @@ function removeUndefinedDeep(obj: any): any {
   return obj;
 }
 
+/** Rótulos de falta: dia inteiro ou meio período (pedido da Essenza). */
+const absenceShortLabel = (period?: string) =>
+  period === "morning" ? "Falta (manhã)" : period === "afternoon" ? "Falta (tarde)" : "Falta";
+const absenceClassification = (period?: string) =>
+  period === "morning"
+    ? "Falta de meio período (manhã)"
+    : period === "afternoon"
+      ? "Falta de meio período (tarde)"
+      : "Falta registrada";
+
 export default function ChecklistPage() {
   const { salonData, userData, currentUser } = useAuth();
 
@@ -203,6 +213,7 @@ export default function ChecklistPage() {
   const [attendanceStatus, setAttendanceStatus] = useState<
     "present" | "absent" | "not_performed" | "not_attended" | ""
   >("");
+  const [absencePeriod, setAbsencePeriod] = useState<"full" | "morning" | "afternoon">("full");
   const [observations, setObservations] = useState("");
   const [customerComplaintOccurred, setCustomerComplaintOccurred] = useState(false);
   const [customerComplaintRelated, setCustomerComplaintRelated] = useState(false);
@@ -810,7 +821,7 @@ export default function ChecklistPage() {
       attendanceStatus === "present"
         ? getClassification(totalScore as number)
         : attendanceStatus === "absent"
-          ? "Falta registrada"
+          ? absenceClassification(absencePeriod)
           : attendanceStatus === "not_attended"
             ? "Sem pontuação"
             : "Não executou a função";
@@ -865,6 +876,7 @@ export default function ChecklistPage() {
           : undefined,
       classification: classification,
       absenceReason: (attendanceStatus === "absent" || attendanceStatus === "not_attended") ? observations : undefined,
+      absencePeriod: attendanceStatus === "absent" ? absencePeriod : undefined,
       status: "completed",
       isRetroactive: isRetroactiveRun,
       qualityEvent,
@@ -952,6 +964,7 @@ export default function ChecklistPage() {
         
         const nextRun = updatedRuns.find((r: any) => r.evaluatedProfessionalId === nextPendingPro.id);
         setAttendanceStatus(nextRun?.attendanceStatus || "present");
+        setAbsencePeriod(nextRun?.absencePeriod || "full");
         setCategoryScores(nextRun?.categoryScores || {});
         setObservations(nextRun?.observations || nextRun?.absenceReason || "");
         setCustomerComplaintOccurred(nextRun?.qualityEvent?.occurred === true);
@@ -1008,7 +1021,7 @@ export default function ChecklistPage() {
       attendanceStatus === "present"
         ? getClassification(totalScore as number)
         : attendanceStatus === "absent"
-          ? "Falta registrada"
+          ? absenceClassification(absencePeriod)
           : attendanceStatus === "not_attended"
             ? "Sem pontuação"
             : "Não executou a função";
@@ -1063,6 +1076,7 @@ export default function ChecklistPage() {
           : undefined,
       classification: classification,
       absenceReason: (attendanceStatus === "absent" || attendanceStatus === "not_attended") ? observations : undefined,
+      absencePeriod: attendanceStatus === "absent" ? absencePeriod : undefined,
       status: "completed",
       isRetroactive: isRetroactiveRun,
       qualityEvent,
@@ -1118,6 +1132,7 @@ export default function ChecklistPage() {
     if (!newDate) return;
     setSelectedEvaluationDate(newDate);
     setAttendanceStatus("");
+    setAbsencePeriod("full");
     setCategoryScores({});
     setObservations("");
     setCustomerComplaintOccurred(false);
@@ -1142,6 +1157,7 @@ export default function ChecklistPage() {
       
       const nextRun = evaluationRuns.find(r => r.evaluatedProfessionalId === nextPro.id && sanitizeFunctionSlug(r.evaluationFunction || r.evaluatedFunction || r.professionalFunction || r.primaryFunction) === sanitizeFunctionSlug(nextFunc));
       setAttendanceStatus(nextRun?.attendanceStatus || "present");
+      setAbsencePeriod(nextRun?.absencePeriod || "full");
       setCategoryScores(nextRun?.categoryScores || {});
       setObservations(nextRun?.observations || nextRun?.absenceReason || "");
       setCustomerComplaintOccurred(nextRun?.qualityEvent?.occurred === true);
@@ -1183,6 +1199,8 @@ export default function ChecklistPage() {
         );
         
         setAttendanceStatus(nextRun?.attendanceStatus || "present");
+        
+        setAbsencePeriod(nextRun?.absencePeriod || "full");
         setCategoryScores(nextRun?.categoryScores || {});
         setObservations(nextRun?.observations || nextRun?.absenceReason || "");
         setMobileStep("evaluation");
@@ -1198,6 +1216,7 @@ export default function ChecklistPage() {
         setEvalProfessionalId("");
         setEvalFunction("");
         setAttendanceStatus("");
+        setAbsencePeriod("full");
         setCategoryScores({});
         setObservations("");
       }
@@ -1268,6 +1287,7 @@ export default function ChecklistPage() {
     const totalTargets = reportTargets.length;
     let avaliadosCount = 0;
     let faltasCount = 0;
+    let meioPeriodoCount = 0;
     let naoExecCount = 0;
     let totalPontos = 0;
 
@@ -1279,6 +1299,7 @@ export default function ChecklistPage() {
       if (run) {
         if (run.attendanceStatus === "absent") {
           faltasCount++;
+          if (run.absencePeriod === "morning" || run.absencePeriod === "afternoon") meioPeriodoCount++;
         } else if (run.attendanceStatus === "not_performed") {
           naoExecCount++;
         } else {
@@ -1294,7 +1315,7 @@ export default function ChecklistPage() {
     const summary = [
       ["Total de Avaliações", totalTargets.toString()],
       ["Avaliadas", avaliadosCount.toString()],
-      ["Faltas", faltasCount.toString()],
+      ["Faltas", meioPeriodoCount > 0 ? `${faltasCount} (${meioPeriodoCount} de meio período)` : faltasCount.toString()],
       ["Não Executadas", naoExecCount.toString()],
       ["Pendentes", pendentesCount.toString()],
       [
@@ -1319,7 +1340,7 @@ export default function ChecklistPage() {
 
       let statusLabel = "Pendente";
       if (run) {
-        if (run.attendanceStatus === "absent") statusLabel = "Falta";
+        if (run.attendanceStatus === "absent") statusLabel = absenceShortLabel(run.absencePeriod);
         else if (run.attendanceStatus === "not_performed") statusLabel = "Não Executou";
         else statusLabel = "Avaliado";
       }
@@ -1632,6 +1653,7 @@ export default function ChecklistPage() {
                             setEvalFunction(firstFunc);
                             const run = evaluationRuns.find(r => r.evaluatedProfessionalId === first.id && sanitizeFunctionSlug(r.evaluationFunction || r.evaluatedFunction || r.professionalFunction || r.primaryFunction) === sanitizeFunctionSlug(firstFunc));
                             setAttendanceStatus(run?.attendanceStatus || "present");
+                            setAbsencePeriod(run?.absencePeriod || "full");
                             setCategoryScores(run?.categoryScores || {});
                             setObservations(run?.observations || run?.absenceReason || "");
                           } else {
@@ -1917,6 +1939,7 @@ export default function ChecklistPage() {
                                         setEvalProfessionalId(p.id);
                                         setEvalFunction(activeTargetFunc);
                                         setAttendanceStatus(run?.attendanceStatus || "present");
+                                        setAbsencePeriod(run?.absencePeriod || "full");
                                         setCategoryScores(run?.categoryScores || {});
                                         setObservations(run?.observations || run?.absenceReason || "");
                                         setCustomerComplaintOccurred(run?.qualityEvent?.occurred === true);
@@ -1962,7 +1985,7 @@ export default function ChecklistPage() {
                                                 : status === "avaliado" 
                                                   ? "Avaliado" 
                                                   : status === "falta" 
-                                                    ? "Falta" 
+                                                    ? absenceShortLabel(run?.absencePeriod) 
                                                     : status === "prejudicado" 
                                                       ? "Prejudicado" 
                                                       : "Não Exec"}
@@ -1978,7 +2001,7 @@ export default function ChecklistPage() {
                                       )}
                                       {run && (run.attendanceStatus === "absent" || run.attendanceStatus === "not_performed" || run.attendanceStatus === "not_attended") && (
                                         <p className="text-[10px] text-zinc-400 italic mt-2 text-right font-light truncate">
-                                          {run.observations || run.absenceReason || (run.attendanceStatus === "absent" ? "Falta registrada" : run.attendanceStatus === "not_attended" ? "Prejudicado / Não atendeu" : "Não executou função")}
+                                          {run.observations || run.absenceReason || (run.attendanceStatus === "absent" ? absenceClassification(run.absencePeriod) : run.attendanceStatus === "not_attended" ? "Prejudicado / Não atendeu" : "Não executou função")}
                                         </p>
                                       )}
                                     </div>
@@ -2272,6 +2295,26 @@ export default function ChecklistPage() {
                                       <p className="text-xs text-zinc-404 font-light">
                                         Por favor, registre obrigatoriamente a justificativa para a falta deste profissional no campo de Observações abaixo para salvar seu registro operacional com segurança.
                                       </p>
+                                      <div className="flex flex-wrap gap-2 pt-1">
+                                        {([
+                                          ["full", "Dia inteiro"],
+                                          ["morning", "Só a manhã"],
+                                          ["afternoon", "Só a tarde"],
+                                        ] as const).map(([value, label]) => (
+                                          <button
+                                            key={value}
+                                            type="button"
+                                            onClick={() => setAbsencePeriod(value)}
+                                            className={`text-[11px] font-semibold py-1.5 px-3 rounded-lg border transition-all ${
+                                              absencePeriod === value
+                                                ? "bg-red-600 border-red-600 text-white"
+                                                : "border-red-500/30 text-red-300 hover:bg-red-500/10"
+                                            }`}
+                                          >
+                                            {label}
+                                          </button>
+                                        ))}
+                                      </div>
                                     </div>
                                   )}
 
@@ -2378,6 +2421,7 @@ export default function ChecklistPage() {
                                             setEvalProfessionalId("");
                                             setEvalFunction("");
                                             setAttendanceStatus("");
+                                            setAbsencePeriod("full");
                                             setCategoryScores({});
                                             setObservations("");
                                             setCustomerComplaintOccurred(false);
@@ -2582,7 +2626,7 @@ export default function ChecklistPage() {
                                 {run ? (
                                   run.attendanceStatus === "absent" ? (
                                     <span className="text-red-400 bg-red-500/10 px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider border border-red-500/10 font-mono">
-                                      Falta
+                                      {absenceShortLabel(run.absencePeriod)}
                                     </span>
                                   ) : (
                                     <span className="text-green-400 bg-green-500/10 px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider border border-green-500/10 font-mono">

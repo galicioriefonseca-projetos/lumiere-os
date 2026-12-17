@@ -453,6 +453,11 @@ const bonusSchema = z.object({
 });
 
 router.post("/team/bonus", adminLimiter, async (req: Request, res: Response) => {
+  // Bonificação de créditos para profissionais foi retirada a pedido dos salões (dez/2026).
+  // Créditos já bonificados continuam valendo e voltam ao salão quando o profissional é desligado.
+  if (process.env.LUMI_TEAM_BONUS_ENABLED !== "true") {
+    return res.status(410).json({ error: "A bonificação de créditos para profissionais foi desativada." });
+  }
   try {
     const caller = await resolveLumiCaller(req, TEAM_ROLES, req.body?.salonId);
     const input = bonusSchema.parse(req.body);

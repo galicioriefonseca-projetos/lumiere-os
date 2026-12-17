@@ -19,7 +19,8 @@ import { parseNfeXmlApi, receivePurchaseOrderApi } from '@/services/inventorySer
 import { STOCK_LOCATION_OPTIONS } from './inventoryConstants';
 import { formatBRL } from '@/lib/utils';
 import { toast } from 'sonner';
-import { CheckCircle2, FileCode2, Loader2, Upload } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Copy, FileCode2, Loader2, ScanLine, Upload } from 'lucide-react';
+import { formatNfeAccessKey, parseNfeAccessKey, type NfeAccessKeyInfo } from '@/lib/nfeAccessKey';
 
 interface NfeImportModalProps {
   open: boolean;
@@ -50,6 +51,52 @@ export const NfeImportModal: React.FC<NfeImportModalProps> = ({
   const [receiveImmediately, setReceiveImmediately] = useState(true);
   const [recordFinancialExpense, setRecordFinancialExpense] = useState(true);
   const [xmlText, setXmlText] = useState('');
+  // Leitor de código de barras: chave do DANFE e conferência dos produtos recebidos
+  const [keyInput, setKeyInput] = useState('');
+  const [scannedKey, setScannedKey] = useState<NfeAccessKeyInfo | null>(null);
+  const [checkInput, setCheckInput] = useState('');
+  const [checkedQty, setCheckedQty] = useState<Record<string, number>>({});
+
+  const handleKeyScan = () => {
+    const info = parseNfeAccessKey(keyInput);
+    setKeyInput('');
+    if (!info) {
+      toast.error('A chave da NF-e tem 44 números. Passe o leitor no código de barras do DANFE.');
+      return;
+    }
+    if (!info.valid) {
+      toast.error('Chave com dígito verificador inválido. Leia de novo o código de barras.');
+      return;
+    }
+    setScannedKey(info);
+  };
+
+  const supplierForKey = scannedKey
+    ? suppliers.find((s) => (s.document || '').replace(/\D/g, '') === scannedKey.cnpjDigits)
+    : undefined;
+
+  const handleCheckScan = () => {
+    const code = checkInput.replace(/\s+/g, '').trim();
+    setCheckInput('');
+    if (!code) return;
+    const line =
+      lines.find((l) => l.barcode && l.barcode.replace(/\s+/g, '') === code && (checkedQty[l.id] || 0) < l.quantity) ||
+      lines.find((l) => l.barcode && l.barcode.replace(/\s+/g, '') === code) ||
+      lines.find((l) => {
+        const prod = inventoryItems.find((i) => i.id === l.productId);
+        return !!prod?.barcode && prod.barcode.replace(/\s+/g, '') === code;
+      });
+    if (!line) {
+      toast.error(`O código ${code} não está nesta nota.`);
+      return;
+    }
+    const next = (checkedQty[line.id] || 0) + 1;
+    setCheckedQty((prev) => ({ ...prev, [line.id]: next }));
+    if (next > line.quantity) toast.warning(`${line.productName}: chegou mais do que a nota diz (${next} de ${line.quantity}).`);
+  };
+
+  const checkedLines = lines.filter((l) => (checkedQty[l.id] || 0) > 0).length;
+  const checkingStarted = Object.keys(checkedQty).length > 0;
 
   const matchProductForNfeItem = (ean: string, code: string, name: string): { product?: InventoryItem; reason?: string } => {
     if (ean) {
@@ -105,6 +152,7 @@ export const NfeImportModal: React.FC<NfeImportModalProps> = ({
         };
       });
       setLines(mappedLines);
+      setCheckedQty({});
       toast.success(`NF-e #${parsed.invoiceNumber} lida com ${mappedLines.length} item(ns).`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Erro ao interpretar arquivo XML.');
@@ -146,6 +194,15 @@ export const NfeImportModal: React.FC<NfeImportModalProps> = ({
 
   const handleConfirmImport = async () => {
     if (!invoice || lines.length === 0) return;
+    if (checkingStarted) {
+      const pending = lines.filter((l) => (checkedQty[l.id] || 0) !== l.quantity);
+      if (
+        pending.length > 0 &&
+        !window.confirm(`A conferência não bateu em ${pending.length} item(ns). Concluir a importação mesmo assim?`)
+      ) {
+        return;
+      }
+    }
     setSaving(true);
     try {
       const selectedSup = suppliers.find((s) => s.id === matchedSupplierId);
@@ -191,6 +248,8 @@ export const NfeImportModal: React.FC<NfeImportModalProps> = ({
       setInvoice(null);
       setLines([]);
       setXmlText('');
+      setScannedKey(null);
+      setCheckedQty({});
       onOpenChange(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Erro ao concluir importação NF-e.');
@@ -205,7 +264,7 @@ export const NfeImportModal: React.FC<NfeImportModalProps> = ({
         <DialogHeader className="px-6 pt-5 pb-4 border-b border-[#E5E2DC] shrink-0">
           <DialogTitle className="font-heading text-lg font-bold text-[#171717] flex items-center gap-2">
             <FileCode2 className="w-5 h-5 text-[#8A6D36]" />
-            Importar XML de Nota Fiscal (NF-e)
+            Importar Nota Fiscal (NF-e)
           </DialogTitle>
           <DialogDescription className="text-xs text-[#6B6B6B]">
             Importe o XML da NF-e do fornecedor para cadastrar produtos novos, vincular aos itens existentes e dar entrada automática no estoque.
@@ -215,6 +274,53 @@ export const NfeImportModal: React.FC<NfeImportModalProps> = ({
         <div className="flex-1 overflow-y-auto p-6 space-y-5 text-xs">
           {!invoice ? (
             <div className="space-y-4">
+              <div className="p-4 rounded-xl border border-[#D4AF37]/50 bg-[#FAF7EE] space-y-2">
+                <span className="font-semibold text-[#171717] flex items-center gap-1.5">
+                  <ScanLine className="w-4 h-4 text-[#8A6D36]" /> Tem a nota impressa (DANFE)? Passe o leitor no código de barras
+                </span>
+                <Input
+                  value={keyInput}
+                  onChange={(e) => setKeyInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleKeyScan();
+                    }
+                  }}
+                  inputMode="numeric"
+                  autoComplete="off"
+                  placeholder="Clique aqui e passe o leitor (chave de 44 números)"
+                  className="h-9 bg-white border-[#E5E2DC] text-xs font-mono"
+                />
+                {scannedKey && (
+                  <div className="p-3 rounded-lg bg-white border border-[#E5E2DC] space-y-1.5">
+                    <div className="font-semibold text-[#171717]">
+                      {scannedKey.model === '65' ? 'NFC-e' : 'NF-e'} nº {scannedKey.number} · série {scannedKey.series} · {scannedKey.yearMonth} · {scannedKey.uf}
+                    </div>
+                    <div className="text-[#6B6B6B]">
+                      Emitente: CNPJ {scannedKey.cnpj}
+                      {supplierForKey ? ` · fornecedor já cadastrado: ${supplierForKey.tradeName}` : ' · fornecedor ainda não cadastrado'}
+                    </div>
+                    <div className="font-mono text-[11px] text-[#6B6B6B] break-all">{formatNfeAccessKey(scannedKey.key)}</div>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(scannedKey.key).then(() => toast.success('Chave copiada.'));
+                        }}
+                        className="h-8 px-3 text-xs border-[#E5E2DC]"
+                      >
+                        <Copy className="w-3.5 h-3.5 mr-1.5" /> Copiar chave
+                      </Button>
+                    </div>
+                    <p className="text-[11px] text-[#6B6B6B]">
+                      O código de barras do DANFE identifica a nota, mas não traz os produtos. Para dar entrada nos itens, use o arquivo XML que o fornecedor manda junto com a nota (geralmente no e-mail) e importe abaixo.
+                    </p>
+                  </div>
+                )}
+              </div>
+
               <label className="flex flex-col items-center justify-center p-8 border-2 border-dashed border-[#E5E2DC] hover:border-[#8A6D36] rounded-xl bg-[#FAF9F7] cursor-pointer transition-colors">
                 <Upload className="w-7 h-7 text-[#8A6D36] mb-2" />
                 <span className="font-semibold text-[#171717]">
@@ -292,6 +398,40 @@ export const NfeImportModal: React.FC<NfeImportModalProps> = ({
                 </div>
               </div>
 
+              {scannedKey && invoice.invoiceKey && scannedKey.key !== invoice.invoiceKey.replace(/\D/g, '') && (
+                <div className="p-3 rounded-xl border border-amber-300 bg-amber-50 text-amber-800 flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>Atenção: o XML importado não é da mesma nota que você leu no DANFE (nota nº {scannedKey.number}). Confira antes de concluir.</span>
+                </div>
+              )}
+
+              {/* Conferência com o leitor */}
+              <div className="p-3 rounded-xl border border-[#E5E2DC] bg-[#FAF9F7] flex flex-col sm:flex-row sm:items-center gap-2">
+                <div className="relative flex-1">
+                  <ScanLine className="w-4 h-4 text-[#8A6D36] absolute left-3 top-2.5" />
+                  <Input
+                    value={checkInput}
+                    onChange={(e) => setCheckInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleCheckScan();
+                      }
+                    }}
+                    inputMode="numeric"
+                    autoComplete="off"
+                    placeholder="Conferir a mercadoria: passe o leitor em cada produto que chegou"
+                    className="h-9 pl-9 bg-white border-[#E5E2DC] text-xs font-mono"
+                  />
+                </div>
+                {checkingStarted && (
+                  <span className="text-[11px] text-[#6B6B6B] whitespace-nowrap">
+                    {checkedLines} de {lines.length} item(ns) conferido(s)
+                    <button type="button" onClick={() => setCheckedQty({})} className="ml-2 underline">zerar</button>
+                  </span>
+                )}
+              </div>
+
               {/* Lines reconciliation table */}
               <div className="border border-[#E5E2DC] rounded-xl overflow-x-auto">
                 <table className="w-full text-left text-xs">
@@ -302,6 +442,7 @@ export const NfeImportModal: React.FC<NfeImportModalProps> = ({
                       <th className="py-2.5 px-3">Local</th>
                       <th className="py-2.5 px-3">Validade</th>
                       <th className="py-2.5 px-3 text-right">Qtd</th>
+                      {checkingStarted && <th className="py-2.5 px-3 text-right">Conferido</th>}
                       <th className="py-2.5 px-3 text-right">Custo Un.</th>
                       <th className="py-2.5 px-3 text-right">Subtotal</th>
                     </tr>
@@ -368,6 +509,19 @@ export const NfeImportModal: React.FC<NfeImportModalProps> = ({
                         <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold">
                           {line.quantity}
                         </td>
+                        {checkingStarted && (
+                          <td
+                            className={`py-2.5 px-3 text-right font-mono tabular-nums font-semibold ${
+                              (checkedQty[line.id] || 0) === line.quantity
+                                ? 'text-emerald-700'
+                                : (checkedQty[line.id] || 0) > line.quantity
+                                  ? 'text-amber-700'
+                                  : 'text-rose-700'
+                            }`}
+                          >
+                            {checkedQty[line.id] || 0}/{line.quantity}
+                          </td>
+                        )}
                         <td className="py-2.5 px-3 text-right font-mono tabular-nums">
                           {formatBRL(line.unitCost)}
                         </td>
