@@ -1565,6 +1565,12 @@ interface MetaWebhookBody {
             button_reply?: { id?: string; title?: string };
           };
           button?: { payload?: string; text?: string };
+          image?: MetaMediaPart;
+          audio?: MetaMediaPart;
+          voice?: MetaMediaPart;
+          video?: MetaMediaPart;
+          document?: MetaMediaPart & { filename?: string };
+          sticker?: MetaMediaPart;
         }>;
       };
     }>;
@@ -1594,7 +1600,16 @@ interface MetaWebhookBody {
   decision?: string;
 }
 
+interface MetaMediaPart {
+  id?: string;
+  mime_type?: string;
+  caption?: string;
+  filename?: string;
+}
+
 interface NormalizedIncomingEvent {
+  /** Foto, áudio, vídeo, documento ou figurinha recebidos (o arquivo fica na Meta e é baixado sob demanda). */
+  media?: { type: string; id: string; mimeType?: string; caption?: string; fileName?: string };
   provider: string;
   /** Id da mensagem na Meta (wamid): evita responder duas vezes ao mesmo evento reenviado. */
   waMessageId?: string;
@@ -1627,8 +1642,27 @@ function extractWebhookEvents(body: MetaWebhookBody, paramSalonId?: string): Nor
             document: "[documento]",
             sticker: "[figurinha]",
           };
+          const mediaType = String(msg.type || "");
+          const mediaPart =
+            mediaType === "image" ? msg.image
+            : mediaType === "audio" ? msg.audio
+            : mediaType === "voice" ? msg.voice
+            : mediaType === "video" ? msg.video
+            : mediaType === "document" ? msg.document
+            : mediaType === "sticker" ? msg.sticker
+            : undefined;
+          const media = mediaPart?.id
+            ? {
+                type: mediaType === "voice" ? "audio" : mediaType,
+                id: String(mediaPart.id),
+                mimeType: mediaPart.mime_type ? String(mediaPart.mime_type) : undefined,
+                caption: mediaPart.caption ? String(mediaPart.caption).slice(0, 1024) : undefined,
+                fileName: mediaPart.filename ? String(mediaPart.filename).slice(0, 200) : undefined,
+              }
+            : undefined;
           events.push({
             provider: "WhatsApp Oficial",
+            media,
             waMessageId: msg.id ? String(msg.id) : undefined,
             phoneNumberId,
             senderPhone: String(msg.from || ""),
@@ -1637,6 +1671,7 @@ function extractWebhookEvents(body: MetaWebhookBody, paramSalonId?: string): Nor
               msg.text?.body ||
                 msg.interactive?.button_reply?.title ||
                 msg.button?.text ||
+                media?.caption ||
                 mediaLabel[String(msg.type || "")] ||
                 ""
             ),
@@ -1960,6 +1995,7 @@ async function handleWebhookEvents(req: Request, res: Response) {
             ? String(matchedData.serviceName)
             : undefined,
           waMessageId: ev.waMessageId,
+          media: ev.media,
         }).catch(() => null);
 
         // Lumi Atendente: responde mensagens de conversa (não as respostas de confirmação "SIM"/"NÃO").
@@ -1968,7 +2004,9 @@ async function handleWebhookEvents(req: Request, res: Response) {
         const handledAsConfirmation = Boolean(decision && matchedDoc);
         // Marcado DEPOIS de gravar: uma mensagem mais nova do cliente terá lastInboundAt maior que isto
         const receivedAt = Date.now();
-        if (crmResult?.conversationId && !handledAsConfirmation && ev.phoneNumberId) {
+        // Áudio, foto ou documento sem legenda: a Lumi não entende o conteúdo, então fica para a equipe.
+        const mediaWithoutText = Boolean(ev.media && !ev.media.caption);
+        if (crmResult?.conversationId && !handledAsConfirmation && ev.phoneNumberId && !mediaWithoutText) {
           scheduleBackground(
             handleInboundForAutoReply({
               salonId: resolvedSalonId,

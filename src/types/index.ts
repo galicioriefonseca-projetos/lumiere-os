@@ -1459,7 +1459,12 @@ export interface CrmMessage {
   senderId?: string;
   senderName?: string;
   body: string;
-  mediaType?: 'text' | 'image' | 'audio' | 'document';
+  mediaType?: 'text' | 'image' | 'audio' | 'document' | 'video' | 'sticker';
+  /** Arquivo do WhatsApp guardado na Meta (baixado sob demanda por /api/crm/media). */
+  mediaId?: string;
+  mediaMime?: string;
+  mediaFileName?: string;
+  mediaCaption?: string;
   deliveryStatus: 'sent' | 'delivered' | 'read' | 'queued' | 'failed';
   waMessageId?: string;
   createdAt: number;

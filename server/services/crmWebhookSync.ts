@@ -25,6 +25,7 @@ export interface InboundWhatsAppCrmPayload {
   linkedAppointmentTime?: string;
   linkedAppointmentPrice?: number;
   linkedAppointmentService?: string;
+  media?: { type: string; id: string; mimeType?: string; caption?: string; fileName?: string };
 }
 
 export async function recordInboundWhatsAppToCrm(
@@ -167,7 +168,17 @@ export async function recordInboundWhatsAppToCrm(
     senderId: matchedClientId || normalizedPhone,
     senderName: displayName,
     body: payload.textBody,
-    mediaType: "text",
+    mediaType: payload.media
+      ? (["image", "audio", "video", "document", "sticker"].includes(payload.media.type) ? payload.media.type : "document")
+      : "text",
+    ...(payload.media
+      ? {
+          mediaId: payload.media.id,
+          mediaMime: payload.media.mimeType || "",
+          mediaFileName: payload.media.fileName || "",
+          mediaCaption: payload.media.caption || "",
+        }
+      : {}),
     deliveryStatus: "delivered",
     ...(payload.waMessageId ? { waMessageId: payload.waMessageId } : {}),
     createdAt: now,
