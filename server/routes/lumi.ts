@@ -1,3 +1,4 @@
+import { whatsappEstimate } from "../lumi/usageAlerts.js";
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { env } from "../config/env.js";
@@ -24,6 +25,7 @@ import {
   listLedger,
   monthKey,
   setMonthlyLimit,
+  setWhatsappMonthlyLimit,
   type MonthlyUsage,
 } from "../lumi/creditWallet.js";
 import { PurchaseError, createCreditPurchase, createPersonalPurchase, listPendingPurchases } from "../lumi/creditPurchase.js";
@@ -78,20 +80,6 @@ function monthProgress(month: string) {
     new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", day: "2-digit" }).format(new Date())
   );
   return { day, daysInMonth };
-}
-
-function whatsappEstimate(config: LumiCreditConfig, usage: MonthlyUsage) {
-  const r = config.whatsappRates;
-  const billableService = Math.max(0, usage.whatsapp.service - r.serviceFreePerMonth);
-  const usd = usage.whatsapp.template * r.utilityTemplateUsd + billableService * r.serviceUsd;
-  return {
-    templates: usage.whatsapp.template,
-    serviceMessages: usage.whatsapp.service,
-    freeServiceMessages: r.serviceFreePerMonth,
-    estimatedBrl: Number((usd * config.usdToBrl).toFixed(2)),
-    perTemplateBrl: Number((r.utilityTemplateUsd * config.usdToBrl).toFixed(4)),
-    perServiceBrl: Number((r.serviceUsd * config.usdToBrl).toFixed(4)),
-  };
 }
 
 router.get("/wallet", adminLimiter, async (req: Request, res: Response) => {
@@ -166,6 +154,20 @@ router.put("/wallet/limit", adminLimiter, async (req: Request, res: Response) =>
     const { monthlyLimitCredits } = limitSchema.parse(req.body);
     await setMonthlyLimit(caller.salonId, monthlyLimitCredits, caller.uid);
     return res.json({ monthlyLimitCredits });
+  } catch (err) {
+    return handleError(res, err);
+  }
+});
+
+const whatsappLimitSchema = z.object({ whatsappMonthlyLimitBrl: z.number().min(0).max(100_000) });
+
+/** Teto mensal do WhatsApp (custo estimado). Ao atingir, só os envios automáticos param. */
+router.put("/wallet/whatsapp-limit", adminLimiter, async (req: Request, res: Response) => {
+  try {
+    const caller = await resolveLumiCaller(req, new Set(["owner", "admin"]), req.body?.salonId);
+    const { whatsappMonthlyLimitBrl } = whatsappLimitSchema.parse(req.body);
+    await setWhatsappMonthlyLimit(caller.salonId, whatsappMonthlyLimitBrl, caller.uid);
+    return res.json({ whatsappMonthlyLimitBrl });
   } catch (err) {
     return handleError(res, err);
   }

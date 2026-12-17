@@ -1,3 +1,4 @@
+import { whatsappAutoSendBlocked } from "./usageAlerts.js";
 import type { Firestore } from "firebase-admin/firestore";
 import { getAdminDb } from "../shared/firebaseAdmin.js";
 import { decryptSecret, sendCloudText } from "../whatsapp/cloudApi.js";
@@ -533,6 +534,7 @@ export async function handleInboundForAutoReply(params: {
     const waSnap = await adminDb.doc(`salons/${salonId}/integrations/whatsapp`).get();
     const wa = waSnap.data() || {};
     if (!wa.enabled || !wa.phoneNumberId || !wa.accessToken) return { outcome: "skipped", reply: "", detail: "WhatsApp oficial não conectado" };
+    if (await whatsappAutoSendBlocked(salonId)) return { outcome: "skipped", reply: "", detail: "limite mensal do WhatsApp atingido" };
 
     // 1) Uma execução por mensagem (a Meta pode reenviar o mesmo evento)
     const runId = params.waMessageId && SAFE_ID.test(params.waMessageId.replace(/[^a-zA-Z0-9_-]/g, "_"))

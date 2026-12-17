@@ -1,3 +1,4 @@
+import { whatsappAutoSendBlocked } from "../lumi/usageAlerts.js";
 import { Router, Request, Response } from "express";
 import crypto from "crypto";
 import { z } from "zod";
@@ -958,6 +959,10 @@ export async function runDayBeforeConfirmations(baseOrigin: string) {
     const wa = waSnap.data() as Partial<WhatsAppIntegrationConfig>;
     if (wa.autoConfirmDayBefore !== true) continue;
     if (!wa.enabled || !wa.phoneNumberId || !String(wa.confirmationTemplateName || "").trim()) continue;
+    if (await whatsappAutoSendBlocked(salonId)) {
+      summary.skipped += 1;
+      continue; // limite mensal do WhatsApp atingido: envios automáticos param
+    }
     summary.salons += 1;
     const appts = await adminDb.collection(`salons/${salonId}/appointments`).where("date", "==", date).get();
     for (const apptDoc of appts.docs) {

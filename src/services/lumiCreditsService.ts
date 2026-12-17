@@ -3,6 +3,8 @@ import { auth } from '@/lib/firebase';
 export interface LumiWallet {
   balance: number;
   monthlyLimitCredits: number;
+  /** Teto mensal do WhatsApp em R$ (custo estimado). 0 = sem teto. */
+  whatsappMonthlyLimitBrl?: number;
   totalPurchased: number;
   totalGranted: number;
   totalConsumed: number;
@@ -161,6 +163,13 @@ export function setLumiMonthlyLimit(monthlyLimitCredits: number) {
   return authedFetch<{ monthlyLimitCredits: number }>('/api/lumi/wallet/limit', {
     method: 'PUT',
     body: JSON.stringify({ monthlyLimitCredits }),
+  });
+}
+
+export function setWhatsappMonthlyLimit(whatsappMonthlyLimitBrl: number) {
+  return authedFetch<{ whatsappMonthlyLimitBrl: number }>('/api/lumi/wallet/whatsapp-limit', {
+    method: 'PUT',
+    body: JSON.stringify({ whatsappMonthlyLimitBrl }),
   });
 }
 

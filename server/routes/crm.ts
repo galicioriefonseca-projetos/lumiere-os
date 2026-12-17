@@ -1,3 +1,4 @@
+import { whatsappAutoSendBlocked } from "../lumi/usageAlerts.js";
 import { Router, Request, Response } from "express";
 import { z } from "zod";
 import { env } from "../config/env.js";
@@ -797,6 +798,11 @@ router.post("/campaigns/dispatch", adminLimiter, async (req: Request, res: Respo
     }
     const { salonId, campaignId, campaignType, recipients } = parsed.data;
     const { adminDb } = await authorizeSalon(req, salonId);
+    if (await whatsappAutoSendBlocked(salonId)) {
+      return res.status(402).json({
+        error: "O limite mensal do WhatsApp definido pelo salão foi atingido. A proprietária pode ajustá-lo em Minha assinatura → Créditos e gastos.",
+      });
+    }
 
     const waSnap = await adminDb.doc(`salons/${salonId}/integrations/whatsapp`).get();
     const waConfig = waSnap.exists ? waSnap.data() : null;
