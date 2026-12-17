@@ -18,6 +18,7 @@ import {
   getLumiWallet,
   purchaseLumiCredits,
   setLumiMonthlyLimit,
+  setWhatsappMonthlyLimit,
   type LumiWalletResponse,
 } from '@/services/lumiCreditsService';
 import { formatDocument } from '@/lib/formatters';
@@ -41,6 +42,8 @@ export function LumiCreditsPanel() {
   const [simWhatsApp, setSimWhatsApp] = useState('');
   const [limitInput, setLimitInput] = useState('');
   const [savingLimit, setSavingLimit] = useState(false);
+  const [waLimitInput, setWaLimitInput] = useState('');
+  const [savingWaLimit, setSavingWaLimit] = useState(false);
   const [buyingPack, setBuyingPack] = useState<string | null>(null);
   // Pacote aguardando o CPF/CNPJ (o cadastro de cobrança do salão não tem um válido).
   const [documentPackId, setDocumentPackId] = useState<string | null>(null);
@@ -88,13 +91,16 @@ export function LumiCreditsPanel() {
     void buyPack(packId, digits);
   };
 
-  const load = async () => {
-    setLoading(true);
+  const load = async (silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const d = await getLumiWallet();
       setData(d);
-      setLimitInput(d.wallet.monthlyLimitCredits ? String(d.wallet.monthlyLimitCredits) : '');
+      if (!silent) {
+        setLimitInput(d.wallet.monthlyLimitCredits ? String(d.wallet.monthlyLimitCredits) : '');
+        setWaLimitInput(d.wallet.whatsappMonthlyLimitBrl ? String(d.wallet.whatsappMonthlyLimitBrl).replace('.', ',') : '');
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Não foi possível carregar a carteira.');
     } finally {
@@ -104,7 +110,26 @@ export function LumiCreditsPanel() {
 
   useEffect(() => {
     void load();
+    // Uso em tempo real: atualiza sozinho a cada 30 s enquanto a tela está aberta.
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void load(true);
+    }, 30000);
+    return () => window.clearInterval(timer);
   }, []);
+
+  const saveWaLimit = async () => {
+    const value = Math.max(0, Number(waLimitInput.replace(',', '.') || 0));
+    setSavingWaLimit(true);
+    try {
+      await setWhatsappMonthlyLimit(value);
+      toast.success(value ? `Limite do WhatsApp definido em ${money(value)} por mês.` : 'Limite do WhatsApp removido.');
+      await load(true);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Não foi possível salvar o limite.');
+    } finally {
+      setSavingWaLimit(false);
+    }
+  };
 
   const simulation = useMemo(() => {
     if (!data) return { credits: 0, brl: 0, whatsappBrl: 0 };
@@ -208,8 +233,8 @@ export function LumiCreditsPanel() {
             <h3 className="font-semibold">Limite mensal</h3>
           </div>
           <p className="mt-1 text-xs text-zinc-500">
-            Ao atingir o limite, a Lumi volta para as análises básicas gratuitas até o mês virar. Deixe vazio para não
-            limitar.
+            Ao atingir o limite, a Lumi volta para as análises básicas gratuitas até o mês virar. Você recebe um aviso a
+            80% e a 100%. Deixe vazio para não limitar.
           </p>
           {limit > 0 && (
             <div className="mt-3">
@@ -346,6 +371,58 @@ export function LumiCreditsPanel() {
             </div>
             <p className="text-xs text-zinc-600">Mês anterior: {money(whatsapp.previous.estimatedBrl)}</p>
           </div>
+
+          {(() => {
+            const freeUsed = Math.min(whatsapp.current.serviceMessages, whatsapp.current.freeServiceMessages);
+            const freePct = whatsapp.current.freeServiceMessages > 0 ? Math.round((freeUsed / whatsapp.current.freeServiceMessages) * 100) : 0;
+            const waLimit = Number(data.wallet.whatsappMonthlyLimitBrl || 0);
+            const waPct = waLimit > 0 ? Math.min(100, Math.round((whatsapp.current.estimatedBrl / waLimit) * 100)) : 0;
+            return (
+              <div className="mt-4 space-y-4">
+                <div>
+                  <div className="flex justify-between text-xs text-zinc-400">
+                    <span>Respostas grátis do mês</span>
+                    <span className="tabular-nums">{freeUsed} de {whatsapp.current.freeServiceMessages}</span>
+                  </div>
+                  <div className="mt-1 h-2 overflow-hidden rounded-full bg-zinc-800">
+                    <div className={`h-full ${freePct >= 100 ? 'bg-amber-400' : 'bg-emerald-500'}`} style={{ width: `${freePct}%` }} />
+                  </div>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-zinc-300">Limite mensal do WhatsApp</p>
+                  <p className="mt-1 text-xs text-zinc-500">
+                    Você recebe um aviso a 80% e a 100%. Ao atingir o limite, só os envios automáticos param (confirmação da véspera, respostas automáticas da Lumi, campanhas). A recepção continua respondendo as clientes.
+                  </p>
+                  {waLimit > 0 && (
+                    <div className="mt-2">
+                      <div className="h-2 overflow-hidden rounded-full bg-zinc-800">
+                        <div className={`h-full ${waPct >= 100 ? 'bg-red-500' : waPct >= 80 ? 'bg-amber-400' : 'bg-emerald-500'}`} style={{ width: `${waPct}%` }} />
+                      </div>
+                      <p className={`mt-1 text-xs ${waPct >= 80 ? 'text-amber-300' : 'text-zinc-500'}`}>
+                        {money(whatsapp.current.estimatedBrl)} de {money(waLimit)} ({waPct}%){waPct >= 100 ? ' · envios automáticos pausados' : ''}
+                      </p>
+                    </div>
+                  )}
+                  <div className="mt-2 flex gap-2">
+                    <input
+                      inputMode="decimal"
+                      value={waLimitInput}
+                      onChange={(e) => setWaLimitInput(e.target.value.replace(/[^\d,]/g, ''))}
+                      placeholder="Sem limite (R$)"
+                      className="w-full rounded-xl border border-zinc-800 bg-black/30 px-3 py-2 text-sm outline-none focus:border-[#D4AF37]"
+                    />
+                    <button
+                      onClick={() => void saveWaLimit()}
+                      disabled={savingWaLimit}
+                      className="shrink-0 rounded-xl bg-[#D4AF37] px-4 py-2 text-xs font-bold text-black disabled:opacity-50"
+                    >
+                      {savingWaLimit ? '...' : 'Salvar'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       </div>
 

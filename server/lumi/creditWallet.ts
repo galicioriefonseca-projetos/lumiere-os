@@ -79,6 +79,7 @@ export async function getWallet(salonId: string) {
   return {
     balance: Number(d.balance || 0),
     monthlyLimitCredits: Number(d.monthlyLimitCredits || 0),
+    whatsappMonthlyLimitBrl: Number(d.whatsappMonthlyLimitBrl || 0),
     totalPurchased: Number(d.totalPurchased || 0),
     totalGranted: Number(d.totalGranted || 0),
     totalConsumed: Number(d.totalConsumed || 0),
@@ -91,6 +92,18 @@ export async function setMonthlyLimit(salonId: string, credits: number, uid: str
     { monthlyLimitCredits: Math.max(0, Math.trunc(credits)), monthlyLimitUpdatedBy: uid, updatedAt: Date.now() },
     { merge: true }
   );
+}
+
+export async function setWhatsappMonthlyLimit(salonId: string, brl: number, uid: string) {
+  await walletRef(getAdminDb(), salonId).set(
+    { whatsappMonthlyLimitBrl: Math.max(0, Math.round(brl * 100) / 100), whatsappLimitUpdatedBy: uid, updatedAt: Date.now() },
+    { merge: true }
+  );
+}
+
+/** Confere limites e avisos sem bloquear quem chamou (import dinâmico evita dependência circular). */
+function scheduleUsageAlerts(salonId: string) {
+  void import("./usageAlerts.js").then((m) => m.checkUsageAlerts(salonId)).catch(() => null);
 }
 
 export async function listLedger(salonId: string, limit = 30) {
@@ -158,7 +171,7 @@ export async function commitReservation(
 ): Promise<number> {
   const db = getAdminDb();
   const month = monthKey();
-  return db.runTransaction(async (tx) => {
+  const committed = await db.runTransaction(async (tx) => {
     const ref = walletRef(db, salonId);
     const snap = await tx.get(ref);
     const data = snap.data() || {};
@@ -183,6 +196,8 @@ export async function commitReservation(
     });
     return balance;
   });
+  scheduleUsageAlerts(salonId);
+  return committed;
 }
 
 /** Conta uma mensagem de WhatsApp enviada pela API oficial (para estimar o custo cobrado pela Meta). */
@@ -191,6 +206,7 @@ export async function recordWhatsAppSend(salonId: string, kind: "template" | "se
   await usageRef(getAdminDb(), salonId, month)
     .set({ month, whatsapp: { [kind]: FieldValue.increment(1) }, updatedAt: Date.now() }, { merge: true })
     .catch((e) => console.warn("[usageMonthly] falha ao contar mensagem", e));
+  scheduleUsageAlerts(salonId);
 }
 
 /**
