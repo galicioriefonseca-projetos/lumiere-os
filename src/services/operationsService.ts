@@ -35,6 +35,9 @@ export interface FinalizeComandaPayload {
   discountAmount: number;
   chargesAmount: number;
   saveDifferenceToClientBalance: boolean;
+  /** Comanda interna (uso da casa): não lança faturamento, só comissão. */
+  isInternal?: boolean;
+  internalReason?: string;
   prontuarioNotes?: string;
   notes?: string;
   date?: string;
@@ -49,6 +52,11 @@ export async function finalizeComandaApi(
     headers,
     body: JSON.stringify(payload),
   });
+
+  if (res.status === 503 && payload.isInternal) {
+    // O modo de emergência do navegador lançaria faturamento: comanda interna só fecha pelo servidor.
+    throw new Error('Serviço indisponível agora. Tente fechar a comanda interna de novo em instantes.');
+  }
 
   if (res.status === 503) {
     // Fallback client-side atomic batch if Admin SDK credentials are unavailable in local preview

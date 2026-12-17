@@ -1054,6 +1054,8 @@ export default function CommissionsPage() {
                               <div className="font-semibold text-[#171717]">{p.name}</div>
                               <div className="text-[11px] text-[#6B6B6B] mt-0.5">
                                 {p.role || "Especialista"} · {p.salesCount} atend.
+                                {p.componentSummary.internalProduction > 0 &&
+                                  ` · uso da casa ${formatBRL(p.componentSummary.internalProduction)}`}
                               </div>
                             </td>
                             <td className="p-3.5 text-center tabular-nums">
@@ -1697,7 +1699,7 @@ export default function CommissionsPage() {
                       </tr>
                     ) : (
                       extratoItems.map((item) => {
-                        const price = getApptPrice(item);
+                        const price = item.isInternal ? Number(item.internalCommissionBase || 0) : getApptPrice(item);
                         const rate = getPropCommissionRate(selectedExtratoProf);
                         const comm = price * (rate / 100);
                         return (
@@ -1708,7 +1710,14 @@ export default function CommissionsPage() {
                             <td className="p-3 font-medium text-[#171717]">
                               {item.clientName || "Consumidor Final"}
                             </td>
-                            <td className="p-3 text-[#171717]">{item.serviceName}</td>
+                            <td className="p-3 text-[#171717]">
+                              {item.serviceName}
+                              {item.isInternal && (
+                                <span className="ml-1.5 rounded-full bg-[#F4EBD4] px-1.5 py-0.5 text-[9px] font-semibold text-[#8A6D36]">
+                                  Uso da casa
+                                </span>
+                              )}
+                            </td>
                             <td className="p-3 text-right font-medium tabular-nums">
                               {formatBRL(price)}
                             </td>

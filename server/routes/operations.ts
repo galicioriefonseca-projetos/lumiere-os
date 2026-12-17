@@ -165,6 +165,9 @@ const finalizeComandaSchema = z.object({
   discountAmount: z.number().min(0).max(10000000).default(0),
   chargesAmount: z.number().min(0).max(10000000).default(0),
   saveDifferenceToClientBalance: z.boolean().default(false),
+  /** Comanda interna (uso da casa): não lança faturamento, gera só a comissão dos serviços. */
+  isInternal: z.boolean().default(false),
+  internalReason: z.string().max(120).optional(),
   prontuarioNotes: z.string().max(4000).optional(),
   notes: z.string().max(1000).optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -194,8 +197,10 @@ router.post("/comandas/finalize", adminLimiter, async (req: Request, res: Respon
     return res.status(auth.status).json({ error: auth.error });
   }
 
-  const needed: Array<"comanda_close" | "comanda_discount"> = ["comanda_close"];
-  if (input.discountAmount > 0 || input.items.some((i) => Number(i.discountPercent || 0) > 0)) {
+  const needed: Array<"comanda_close" | "comanda_discount" | "comanda_internal"> = input.isInternal
+    ? ["comanda_internal"]
+    : ["comanda_close"];
+  if (!input.isInternal && (input.discountAmount > 0 || input.items.some((i) => Number(i.discountPercent || 0) > 0))) {
     needed.push("comanda_discount");
   }
   const ownerLike = auth.ctx.role === "owner" || auth.ctx.role === "admin" || auth.ctx.role === "platform_admin";
@@ -230,11 +235,14 @@ router.post("/comandas/finalize", adminLimiter, async (req: Request, res: Respon
       .filter((i) => i.type === "product")
       .reduce((sum, itm) => sum + Number(itm.price || 0), 0);
 
-    const finalTotal = Math.max(0, subtotal - input.discountAmount + input.chargesAmount);
-    const validSplits = input.paymentSplits.filter((s) => s.amount > 0);
+    const isInternal = input.isInternal;
+    // Valor de referência da comanda interna (serve de base da comissão); nada entra no caixa.
+    const internalValue = Math.max(0, subtotal - input.discountAmount + input.chargesAmount);
+    const finalTotal = isInternal ? 0 : internalValue;
+    const validSplits = isInternal ? [] : input.paymentSplits.filter((s) => s.amount > 0);
     const paidAmount = validSplits.reduce((sum, s) => sum + Number(s.amount || 0), 0);
     const difference = paidAmount - finalTotal; // positive = troco/crédito, negative = dívida
-    const clientBalanceDelta = input.saveDifferenceToClientBalance ? difference : 0;
+    const clientBalanceDelta = !isInternal && input.saveDifferenceToClientBalance ? difference : 0;
 
     const comandaNum =
       typeof existingComanda.comandaNumber === "number"
@@ -266,6 +274,9 @@ router.post("/comandas/finalize", adminLimiter, async (req: Request, res: Respon
         cashRegisterName: input.cashRegisterName || "Caixa Principal",
         prontuarioNotes: input.prontuarioNotes || existingComanda.prontuarioNotes || "",
         notes: input.notes || existingComanda.notes || "",
+        isInternal,
+        internalReason: isInternal ? input.internalReason || "Uso da casa" : "",
+        internalValue: isInternal ? Number(internalValue.toFixed(2)) : 0,
         closedAt: now,
         closedByName: auth.ctx.name,
         updatedByName: auth.ctx.name,
@@ -279,6 +290,15 @@ router.post("/comandas/finalize", adminLimiter, async (req: Request, res: Respon
       const proportion = subtotal > 0 ? item.price / subtotal : 0;
       const itemDiscount = input.discountAmount * proportion;
       const itemNetPrice = Math.max(0, Number((item.price - itemDiscount).toFixed(2)));
+      // Interna: o preço fica 0 (não é faturamento nem meta). A base da comissão vale só para serviços;
+      // produto usado na casa só sai do estoque.
+      const internalFields = isInternal
+        ? {
+            isInternal: true,
+            internalCommissionBase: item.type === "product" ? 0 : itemNetPrice,
+          }
+        : {};
+      const apptPrice = isInternal ? 0 : itemNetPrice;
 
       if (item.appointmentId && SAFE_ID_REGEX.test(item.appointmentId)) {
         const linkedAppRef = adminDb.doc(
@@ -288,8 +308,9 @@ router.post("/comandas/finalize", adminLimiter, async (req: Request, res: Respon
           linkedAppRef,
           {
             status: "completed",
-            price: itemNetPrice,
-            paymentMethod: primaryMethod,
+            price: apptPrice,
+            ...internalFields,
+            paymentMethod: isInternal ? "internal" : primaryMethod,
             comandaId: input.comandaId,
             updatedAt: now,
           },
@@ -305,15 +326,16 @@ router.post("/comandas/finalize", adminLimiter, async (req: Request, res: Respon
           professionalName: item.professionalName,
           serviceId: item.id,
           serviceName: item.name,
-          price: itemNetPrice,
+          price: apptPrice,
+          ...internalFields,
           type: item.type === "product" ? "product" : "service",
           date: todayStr,
           time: timeStr,
           status: "completed",
-          paymentMethod: primaryMethod,
+          paymentMethod: isInternal ? "internal" : primaryMethod,
           comandaId: input.comandaId,
           isManualLaunch: false,
-          notes: `Comanda #${comandaNum}${input.notes ? ` · ${input.notes}` : ""}`,
+          notes: `${isInternal ? "Comanda interna" : "Comanda"} #${comandaNum}${input.notes ? ` · ${input.notes}` : ""}`,
           createdAt: now,
           updatedAt: now,
         });
@@ -336,14 +358,16 @@ router.post("/comandas/finalize", adminLimiter, async (req: Request, res: Respon
             productId: item.id,
             productName: String(invData.name || item.name),
             productSku: String(invData.sku || ""),
-            type: "comanda_sale",
+            type: isInternal ? "internal_use" : "comanda_sale",
             quantityDelta: -soldQty,
             previousQuantity: prevQty,
             newQuantity: nextQty,
             unitCost: Number(invData.costPrice || 0),
             totalCost: Number((Number(invData.costPrice || 0) * soldQty).toFixed(2)),
-            reason: `Venda · Comanda #${comandaNum} (${input.clientName})`,
-            notes: `Venda realizada por ${item.professionalName}`,
+            reason: isInternal
+              ? `Uso da casa · Comanda interna #${comandaNum} (${input.clientName})`
+              : `Venda · Comanda #${comandaNum} (${input.clientName})`,
+            notes: isInternal ? `Usado por ${item.professionalName}` : `Venda realizada por ${item.professionalName}`,
             professionalId: item.professionalId,
             professionalName: item.professionalName,
             comandaId: input.comandaId,
@@ -357,8 +381,9 @@ router.post("/comandas/finalize", adminLimiter, async (req: Request, res: Respon
     }
 
     // 3. Create Financial Transactions (Entradas) per split
-    const splitsToRecord =
-      validSplits.length > 0
+    const splitsToRecord = isInternal
+      ? []
+      : validSplits.length > 0
         ? validSplits
         : finalTotal > 0
           ? [{ id: "auto", method: "pix" as const, amount: finalTotal, info: "" }]

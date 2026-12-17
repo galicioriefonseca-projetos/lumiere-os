@@ -210,8 +210,8 @@ export function computeReportsDashboard(
     (a) => a.date >= window.prevStartYmd && a.date <= window.prevEndYmd
   );
 
-  const currentCompleted = currentAppts.filter((a) => a.status === 'completed');
-  const prevCompleted = previousAppts.filter((a) => a.status === 'completed');
+  const currentCompleted = currentAppts.filter((a) => a.status === 'completed' && !a.isInternal);
+  const prevCompleted = previousAppts.filter((a) => a.status === 'completed' && !a.isInternal);
 
   const currentCanceled = currentAppts.filter(
     (a) => a.status === 'canceled' || a.status === 'no_show'
@@ -685,7 +685,7 @@ export function buildCatalogReportDataset(
   const apptsInRange = data.appointments.filter(
     (a) => !a.isBlock && a.date >= startYmd && a.date <= endYmd
   );
-  const completedInRange = apptsInRange.filter((a) => a.status === 'completed');
+  const completedInRange = apptsInRange.filter((a) => a.status === 'completed' && !a.isInternal);
 
   switch (code) {
     case '0001': {
@@ -858,10 +858,10 @@ export function buildCatalogReportDataset(
       const p2Start = params.period2StartDate || startYmd;
       const p2End = params.period2EndDate || endYmd;
       const p1Completed = data.appointments.filter(
-        (a) => !a.isBlock && a.status === 'completed' && a.date >= startYmd && a.date <= endYmd
+        (a) => !a.isBlock && !a.isInternal && a.status === 'completed' && a.date >= startYmd && a.date <= endYmd
       );
       const p2Completed = data.appointments.filter(
-        (a) => !a.isBlock && a.status === 'completed' && a.date >= p2Start && a.date <= p2End
+        (a) => !a.isBlock && !a.isInternal && a.status === 'completed' && a.date >= p2Start && a.date <= p2End
       );
       const p1Clients = new Map<string, { name: string; phone: string; lastDate: string }>();
       p1Completed.forEach((a) => {
@@ -998,7 +998,7 @@ export function buildCatalogReportDataset(
         );
         if (hasFuture) return;
         const completed = data.appointments
-          .filter((a) => a.clientId === c.id && a.status === 'completed')
+          .filter((a) => a.clientId === c.id && a.status === 'completed' && !a.isInternal)
           .sort((a, b) => b.date.localeCompare(a.date));
         const refDate = completed[0]?.date;
         if (!refDate) return;

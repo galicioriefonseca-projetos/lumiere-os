@@ -255,7 +255,7 @@ export function useSalonPerformanceRanking(salonId: string | undefined, selected
     const mapped = professionals.map(prof => {
       // 1. Filtrar agendamentos concluídos deste profissional e deste mês selecionado
       const completedSrvs = appointments.filter(ap => {
-        const isCompleted = ap.status === 'completed';
+        const isCompleted = ap.status === 'completed' && !ap.isInternal;
         if (!isCompleted) return false;
         
         const isSameProf = ap.professionalId === prof.id;
