@@ -5,7 +5,7 @@ import {
   isFirebaseAdminCredentialError,
 } from "../shared/firebaseAdmin.js";
 
-export type AppointmentPushAction = "confirm" | "cancel" | "create";
+export type AppointmentPushAction = "confirm" | "cancel" | "create" | "arrived";
 
 export interface DispatchAppointmentPushParams {
   salonId: string;
@@ -190,13 +190,20 @@ export function buildAppointmentPushCopy(params: {
   time: string;
   action: AppointmentPushAction;
   channelLabel?: string;
-}): { title: string; body: string; notifType: "appointment_confirmed" | "appointment_canceled" | "appointment_created" } {
+}): { title: string; body: string; notifType: "appointment_confirmed" | "appointment_canceled" | "appointment_created" | "client_arrived" } {
   const dateLabel = formatDateBR(params.date);
   const when = [dateLabel, params.time ? `às ${params.time}` : ""].filter(Boolean).join(" ");
   const svc = params.serviceName || "Atendimento";
   const cli = params.clientName || "Cliente";
   const channelSuffix = params.channelLabel ? ` (${params.channelLabel})` : "";
 
+  if (params.action === "arrived") {
+    return {
+      notifType: "client_arrived",
+      title: "Sua cliente chegou!",
+      body: `${cli} está na recepção para ${svc}${params.time ? ` (${params.time})` : ""}.`,
+    };
+  }
   if (params.action === "cancel") {
     return {
       notifType: "appointment_canceled",

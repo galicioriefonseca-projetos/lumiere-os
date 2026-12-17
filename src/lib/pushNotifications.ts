@@ -1,3 +1,4 @@
+import { playNotificationSound } from './notificationSounds';
 import {
   getMessaging,
   getToken,
@@ -417,6 +418,8 @@ export function subscribeForegroundPushMessages(
           payload.data?.body ||
           'Você recebeu um novo aviso de agendamento.';
         const action = payload.data?.action || '';
+        // Com o sistema aberto, toca o som escolhido neste aparelho.
+        playNotificationSound(undefined, payload.data?.appointmentId ? `${action}:${payload.data.appointmentId}` : undefined);
         const clickAction = payload.data?.click_action || '/dashboard/agendamentos';
 
         const toastAction = onNavigate
@@ -426,7 +429,9 @@ export function subscribeForegroundPushMessages(
             }
           : undefined;
 
-        if (action === 'cancel') {
+        if (action === 'arrived') {
+          toast.success(title, { description: body, duration: 15000, action: toastAction });
+        } else if (action === 'cancel') {
           toast.error(title, { description: body, duration: 7000, action: toastAction });
         } else if (action === 'confirm') {
           toast.success(title, { description: body, duration: 7000, action: toastAction });
@@ -459,7 +464,7 @@ export async function triggerAppointmentPushNotification(params: {
   serviceName: string;
   date: string;
   time: string;
-  action: 'create' | 'confirm' | 'cancel';
+  action: 'create' | 'confirm' | 'cancel' | 'arrived';
   channelLabel?: string;
 }): Promise<void> {
   if (!params.salonId || !params.appointmentId || !params.professionalId) return;
