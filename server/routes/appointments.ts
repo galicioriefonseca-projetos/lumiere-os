@@ -649,64 +649,6 @@ router.post("/undo-legacy-services", adminLimiter, async (req: Request, res: Res
  * formato atual (ids "legacy_", origem "legacy_import" e textos neutros). Pode rodar mais de uma vez.
  * Será removida depois de usada.
  */
-const OLD_IMPORT_PREFIX = "avec";
-router.post("/legacy-import/normalize", adminLimiter, async (req: Request, res: Response) => {
-  const salonId = String(req.body?.salonId || "");
-  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(salonId)) return res.status(400).json({ error: "salonId inválido." });
-  const auth = await authorizeSalonAccess(req, salonId, SALON_MANAGEMENT_ROLES);
-  if (auth.ok === false) return res.status(auth.status).json({ error: auth.error });
-  if (!auth.ctx.isPlatformAdmin) return res.status(403).json({ error: "Só o admin da plataforma." });
-  try {
-    const adminDb = getAdminDb();
-    const base = `salons/${salonId}`;
-    const oldSource = `${OLD_IMPORT_PREFIX}_import`;
-    const now = Date.now();
-    const svcSnap = await adminDb.collection(`${base}/services`).where("source", "==", oldSource).get();
-    const svcMap = new Map<string, string>();
-    let services = 0;
-    for (const d of svcSnap.docs) {
-      const newId = d.id.startsWith(`${OLD_IMPORT_PREFIX}_svc_`) ? d.id.replace(`${OLD_IMPORT_PREFIX}_svc_`, "legacy_svc_") : d.id;
-      svcMap.set(d.id, newId);
-      const batch = adminDb.batch();
-      batch.set(adminDb.doc(`${base}/services/${newId}`), { ...d.data(), id: newId, source: "legacy_import", updatedAt: now });
-      if (newId !== d.id) batch.delete(d.ref);
-      await batch.commit();
-      services += 1;
-    }
-    const apptSnap = await adminDb.collection(`${base}/appointments`).where("source", "==", oldSource).get();
-    let appointments = 0;
-    const clean = (v: unknown) =>
-      String(v || "")
-        .replace(/Migrado do Avec/gi, "Importado do sistema anterior")
-        .replace(/Migração do Avec/gi, "Importação do sistema anterior")
-        .replace(/Avec/gi, "sistema anterior");
-    for (let i = 0; i < apptSnap.docs.length; i += 200) {
-      const batch = adminDb.batch();
-      for (const d of apptSnap.docs.slice(i, i + 200)) {
-        const a = d.data();
-        const newId = d.id.startsWith(`${OLD_IMPORT_PREFIX}_`) ? `legacy_${d.id.slice(OLD_IMPORT_PREFIX.length + 1)}` : d.id;
-        const data: Record<string, unknown> = {
-          ...a,
-          id: newId,
-          source: "legacy_import",
-          notes: clean(a.notes),
-          createdByName: "Importação do sistema anterior",
-          serviceId: svcMap.get(String(a.serviceId || "")) || a.serviceId,
-          clientId: String(a.clientId || "").replace(`client_guest_${OLD_IMPORT_PREFIX}_`, "client_guest_legacy_"),
-          updatedAt: now,
-        };
-        batch.set(adminDb.doc(`${base}/appointments/${newId}`), data);
-        if (newId !== d.id) batch.delete(d.ref);
-        appointments += 1;
-      }
-      await batch.commit();
-    }
-    return res.json({ services, appointments });
-  } catch (err: unknown) {
-    console.error("[legacy-import/normalize]", salonId, err);
-    return res.status(500).json({ error: "Falha ao converter." });
-  }
-});
 
 router.post("/whatsapp-settings", adminLimiter, async (req: Request, res: Response) => {
   try {
