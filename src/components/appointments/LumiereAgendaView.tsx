@@ -54,6 +54,7 @@ import {
   resolveAppointmentPrice,
 } from '@/lib/goals';
 import { WeeklyGoalForecastPanel } from './WeeklyGoalForecastPanel';
+import { WeekOccupancyMap } from './WeekOccupancyMap';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -262,6 +263,53 @@ export const LumiereAgendaView: React.FC<LumiereAgendaViewProps> = ({
     });
   }, [appointments, availableProfessionals.length, visibleProIdSet, hiddenStatuses, searchQuery]);
 
+  const weekRange = useMemo(() => getCalendarWeekRange(selectedDate), [selectedDate]);
+
+  // Quantos agendamentos há em cada status no período que está na tela (dia, semana ou mês)
+  const periodStatusCounts = useMemo(() => {
+    const inPeriod = (ymd: string) =>
+      viewMode === 'day'
+        ? ymd === selectedDate
+        : viewMode === 'week'
+          ? weekRange.days.includes(ymd)
+          : ymd.startsWith(selectedDate.substring(0, 7));
+    const counts = new Map<AppointmentStatus, number>();
+    for (const app of appointments) {
+      if (availableProfessionals.length > 0 && !visibleProIdSet.has(app.professionalId)) continue;
+      if (!inPeriod(String(app.date || '').substring(0, 10))) continue;
+      const st: AppointmentStatus = app.isBlock ? 'blocked' : app.status;
+      counts.set(st, (counts.get(st) || 0) + 1);
+    }
+    return counts;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appointments, viewMode, selectedDate, availableProfessionals.length, visibleProIdSet]);
+
+  // Funções (cargos) das profissionais, para filtrar a agenda por grupo
+  const professionalRoles = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const p of availableProfessionals) {
+      const role = String(p.primaryFunction || p.specialty || '').trim();
+      if (!role) continue;
+      const key = role.toLowerCase();
+      map.set(key, [...(map.get(key) || []), p.id]);
+    }
+    return [...map.entries()]
+      .map(([key, ids]) => ({
+        key,
+        label: key.charAt(0).toUpperCase() + key.slice(1),
+        ids,
+      }))
+      .sort((a, b) => b.ids.length - a.ids.length);
+  }, [availableProfessionals]);
+
+  const toggleRoleFilter = (ids: string[]) => {
+    setSelectedProIds((prev) => {
+      const allIn = ids.every((id) => prev.includes(id));
+      if (allIn) return prev.filter((id) => !ids.includes(id));
+      return [...new Set([...prev, ...ids])];
+    });
+  };
+
   // Mini Calendar Matrix
   const miniCalDays = useMemo(() => {
     const [yStr, mStr] = miniCalMonth.split('-');
@@ -301,7 +349,6 @@ export const LumiereAgendaView: React.FC<LumiereAgendaViewProps> = ({
     return map;
   }, [filteredAppointments, services]);
 
-  const weekRange = useMemo(() => getCalendarWeekRange(selectedDate), [selectedDate]);
 
   // Working Hours Timeline Bounds
   const { startHour, endHour } = useMemo(() => {
@@ -454,8 +501,8 @@ export const LumiereAgendaView: React.FC<LumiereAgendaViewProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Top Toolbar */}
-      <div className="bg-white border border-[#E5E2DC] rounded-2xl p-3.5 sm:p-4 shadow-xs space-y-3">
+      {/* Top Toolbar (fica presa no topo ao rolar a agenda, com a busca sempre à mão) */}
+      <div className="bg-white/95 backdrop-blur border border-[#E5E2DC] rounded-2xl p-3.5 sm:p-4 shadow-xs space-y-3 sticky top-2 z-30">
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
           {/* Date Navigation + Title */}
           <div className="flex items-center gap-2 flex-wrap">
@@ -668,6 +715,9 @@ export const LumiereAgendaView: React.FC<LumiereAgendaViewProps> = ({
                 >
                   <span className={cn('w-2 h-2 rounded-full', meta.dotColor)} />
                   {meta.label}
+                  <span className="tabular-nums text-[10px] font-semibold text-[#6B6B6B]">
+                    {periodStatusCounts.get(stKey) || 0}
+                  </span>
                 </button>
               );
             })}
@@ -793,6 +843,30 @@ export const LumiereAgendaView: React.FC<LumiereAgendaViewProps> = ({
                   placeholder="Filtrar profissional..."
                   className="pl-7 h-8 text-xs bg-[#FAF9F7] border-[#E5E2DC] rounded-lg"
                 />
+              </div>
+            )}
+
+            {professionalRoles.length > 1 && (
+              <div className="flex flex-wrap gap-1" aria-label="Filtrar por função">
+                {professionalRoles.map((role) => {
+                  const active = role.ids.every((id) => selectedProIds.includes(id));
+                  return (
+                    <button
+                      key={role.key}
+                      type="button"
+                      onClick={() => toggleRoleFilter(role.ids)}
+                      className={cn(
+                        'px-2 py-1 rounded-lg border text-[10px] font-semibold transition-colors cursor-pointer',
+                        active
+                          ? 'bg-[#171717] border-[#171717] text-white'
+                          : 'bg-white border-[#E5E2DC] text-[#6B6B6B] hover:bg-[#FAF9F7]'
+                      )}
+                      title={`Mostrar só: ${role.label}`}
+                    >
+                      {role.label} · {role.ids.length}
+                    </button>
+                  );
+                })}
               </div>
             )}
 
@@ -1142,6 +1216,19 @@ export const LumiereAgendaView: React.FC<LumiereAgendaViewProps> = ({
           )}
 
           {/* ================= VIEW 2: SEMANA (7 DIAS) ================= */}
+          {viewMode === 'week' && (
+            <WeekOccupancyMap
+              days={weekRange.days}
+              appointments={filteredAppointments}
+              professionalsCount={visibleProfessionals.length}
+              services={services}
+              todayStr={todayStr}
+              onOpenDay={(ymd) => {
+                setSelectedDate(ymd);
+                setViewMode('day');
+              }}
+            />
+          )}
           {viewMode === 'week' && (
             <div className="overflow-x-auto">
               <div className="min-w-[780px] grid grid-cols-7 divide-x divide-[#E5E2DC]">
