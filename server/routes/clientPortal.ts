@@ -195,6 +195,195 @@ async function getGfAgencyContext(req: any) {
 }
 
 // ----------------------------------------------------
+// 0. LOGIN DOS CLIENTES DA AGÊNCIA (tela /cliente)
+// O cliente entra com o e-mail que a agência cadastrou: com Google, ou criando a senha
+// pelo link que chega no e-mail. Sem convites nem links que expiram.
+// ----------------------------------------------------
+type PortalClientMatch = {
+  salonId: string;
+  clientId: string;
+  name: string;
+  contactName: string;
+  phone: string;
+};
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Salões da agência: os que pertencem a e-mails de AGENCY_OWNER_EMAILS. */
+async function getAgencySalonIds(adminDb: any): Promise<string[]> {
+  const emails = env.app.agencyOwnerEmails.slice(0, 30);
+  if (emails.length === 0) return [];
+  const snap = await adminDb.collection("salons").where("ownerEmail", "in", emails).get();
+  return snap.docs.map((d: any) => d.id);
+}
+
+function toPortalMatch(salonId: string, doc: any): PortalClientMatch | null {
+  const c = doc.data() || {};
+  const name = String(c.name || c.contactName || "").trim();
+  // Cadastro vazio, arquivado ou com o acesso desligado não entra
+  if (!name || c.archived === true || c.portalAccessEnabled === false) return null;
+  return {
+    salonId,
+    clientId: doc.id,
+    name,
+    contactName: String(c.contactName || c.name || "").trim(),
+    phone: String(c.phone || "").trim(),
+  };
+}
+
+/** Acha o cadastro do cliente da agência pelo e-mail. */
+export async function findPortalClientByEmail(adminDb: any, rawEmail: string): Promise<PortalClientMatch | null> {
+  const email = String(rawEmail || "").toLowerCase().trim();
+  if (!EMAIL_RE.test(email)) return null;
+
+  const byEmail = await adminDb.collection("portal_clients_by_email").doc(email).get();
+  if (byEmail.exists) {
+    const p = byEmail.data() || {};
+    if (p.portalAccessEnabled !== false && p.salonId && p.clientId) {
+      const clientDoc = await adminDb.collection(`salons/${p.salonId}/clients`).doc(String(p.clientId)).get();
+      if (clientDoc.exists) {
+        const match = toPortalMatch(String(p.salonId), clientDoc);
+        if (match) return match;
+      }
+    }
+  }
+
+  for (const salonId of await getAgencySalonIds(adminDb)) {
+    const snap = await adminDb.collection(`salons/${salonId}/clients`).where("email", "==", email).limit(5).get();
+    for (const doc of snap.docs) {
+      const match = toPortalMatch(salonId, doc);
+      if (match) return match;
+    }
+  }
+  return null;
+}
+
+/** Liga a conta (uid) ao cadastro do cliente. Quem já usa o LumièreOS em outro salão mantém o papel. */
+async function linkPortalUser(adminDb: any, user: { uid: string; email?: string; name?: string }, match: PortalClientMatch) {
+  const now = Date.now();
+  const email = String(user.email || "").toLowerCase().trim();
+  const userRef = adminDb.collection("users").doc(user.uid);
+  const snap = await userRef.get();
+  const existing = snap.exists ? snap.data() || {} : {};
+  const existingRole = String(existing.role || "").toLowerCase().trim();
+  const isOtherLumiereUser = Boolean(existingRole && existingRole !== "client" && existing.salonId && existing.salonId !== match.salonId);
+
+  if (isOtherLumiereUser) {
+    await userRef.set({ portalAccessEnabled: true, agencySalonId: match.salonId, clientId: match.clientId, updatedAt: now }, { merge: true });
+  } else {
+    await userRef.set(
+      {
+        id: user.uid,
+        email,
+        fullName: existing.fullName || match.contactName || user.name || match.name,
+        phone: existing.phone || match.phone || "",
+        role: "client",
+        salonId: match.salonId,
+        clientId: match.clientId,
+        companyName: match.name,
+        onboardingStatus: "completed",
+        isActive: true,
+        updatedAt: now,
+        ...(snap.exists ? {} : { createdAt: now }),
+      },
+      { merge: true }
+    );
+  }
+
+  await adminDb.collection(`salons/${match.salonId}/clients`).doc(match.clientId).set(
+    { portalUserId: user.uid, portalAccessEnabled: true, lastPortalLoginAt: now, updatedAt: now },
+    { merge: true }
+  );
+  await adminDb.collection("portal_clients_by_email").doc(email).set(
+    { salonId: match.salonId, clientId: match.clientId, email, companyName: match.name, contactName: match.contactName, portalAccessEnabled: true, updatedAt: now },
+    { merge: true }
+  );
+}
+
+/** Depois de entrar (Google ou senha): confere o cadastro e libera a Área do Cliente. */
+clientPortalRoutes.post("/portal-login", publicLimiter, async (req, res) => {
+  try {
+    const user = await verifyIdToken(req);
+    const adminDb = getAdminDb();
+    const email = String(user.email || "").toLowerCase().trim();
+
+    const userSnap = await adminDb.collection("users").doc(user.uid).get();
+    const userData = userSnap.exists ? userSnap.data() || {} : {};
+    const linkedSalonId = String(userData.agencySalonId || (userData.role === "client" ? userData.salonId : "") || "");
+    const linkedClientId = String(userData.clientId || "");
+
+    // Conta já ligada: só confere se o acesso continua liberado
+    if (linkedSalonId && linkedClientId) {
+      const clientDoc = await adminDb.collection(`salons/${linkedSalonId}/clients`).doc(linkedClientId).get();
+      const match = clientDoc.exists ? toPortalMatch(linkedSalonId, clientDoc) : null;
+      if (match) {
+        await clientDoc.ref.set({ lastPortalLoginAt: Date.now() }, { merge: true });
+        return res.json({ ok: true, redirect: "/portal" });
+      }
+      if (clientDoc.exists && clientDoc.data()?.portalAccessEnabled === false) {
+        return res.status(403).json({ error: "Seu acesso à Área do Cliente está pausado. Fale com a GF Soluções Digitais." });
+      }
+    }
+
+    // Primeira entrada: o e-mail precisa estar confirmado (Google ou link de senha) e cadastrado pela agência
+    // portalFirstAccess: conta criada pelo "primeiro acesso"; só entra quem definiu a senha pelo link do e-mail
+    if (!user.email_verified && (user as any).portalFirstAccess !== true) {
+      return res.status(403).json({ error: "Confirme seu e-mail pelo link de criar senha antes de entrar." });
+    }
+    const match = await findPortalClientByEmail(adminDb, email);
+    if (!match) {
+      return res.status(404).json({
+        error: "Este e-mail não está cadastrado na Área do Cliente. Use o e-mail que você passou para a GF ou fale com a gente.",
+      });
+    }
+    await linkPortalUser(adminDb, user, match);
+    return res.json({ ok: true, redirect: "/portal" });
+  } catch (error: any) {
+    console.error("[ClientPortal portal-login]", error);
+    return res.status(500).json({ error: "Não foi possível abrir a Área do Cliente agora. Tente de novo em instantes." });
+  }
+});
+
+/**
+ * Primeiro acesso / esqueci a senha. Se o e-mail for de um cliente cadastrado e ainda não tiver conta,
+ * cria a conta (sem senha). O link para definir a senha é enviado pelo navegador (Firebase), então
+ * quem define a senha prova que é dono do e-mail. A resposta é sempre igual, para não revelar cadastros.
+ */
+clientPortalRoutes.post("/first-access", publicLimiter, async (req, res) => {
+  const email = String(req.body?.email || "").toLowerCase().trim();
+  if (!EMAIL_RE.test(email)) return res.status(400).json({ error: "Informe um e-mail válido." });
+  try {
+    const adminDb = getAdminDb();
+    const match = await findPortalClientByEmail(adminDb, email);
+    if (match) {
+      const adminAuth = getAdminAuth();
+      let record: any = null;
+      try {
+        record = await adminAuth.getUserByEmail(email);
+      } catch (err: any) {
+        if (err?.code !== "auth/user-not-found") throw err;
+      }
+      if (!record) {
+        const created = await adminAuth.createUser({ email, emailVerified: false, displayName: match.contactName || match.name });
+        await adminAuth.setCustomUserClaims(created.uid, { portalFirstAccess: true });
+      } else if (!record.emailVerified && !record.customClaims?.portalFirstAccess) {
+        // Conta antiga com e-mail não confirmado e sem perfil no LumièreOS: troca a senha por uma aleatória,
+        // para que só quem receber o link no e-mail consiga entrar.
+        const profile = await adminDb.collection("users").doc(record.uid).get();
+        const role = profile.exists ? String(profile.data()?.role || "") : "";
+        if (!role || role === "client") {
+          await adminAuth.updateUser(record.uid, { password: crypto.randomBytes(24).toString("base64url") });
+          await adminAuth.setCustomUserClaims(record.uid, { ...(record.customClaims || {}), portalFirstAccess: true });
+        }
+      }
+    }
+  } catch (error) {
+    console.error("[ClientPortal first-access]", error);
+  }
+  return res.json({ ok: true });
+});
+
+// ----------------------------------------------------
 // 1. RESOLVER CONVITE DO CLIENTE (PÚBLICO)
 // ----------------------------------------------------
 clientPortalRoutes.get("/resolve-invite", publicLimiter, async (req, res) => {
@@ -3151,10 +3340,14 @@ clientPortalRoutes.get("/service-requests", async (req, res) => {
 
 clientPortalRoutes.post("/service-requests", async (req, res) => {
   try {
-    const { salonId, user } = await getAuthenticatedUserAndSalon(req, false);
+    const ctx = await getAuthenticatedUserAndSalon(req, false);
+    const { user } = ctx;
+    // Pedido do cliente vai para a agência dele (agencySalonId), não para o salão que ele usa no LumièreOS
+    const salonId = resolveAgencySalonForUser(ctx);
     if (!salonId) return res.status(403).json({ error: "Agência não identificada." });
     
-    const { serviceId, serviceName, category, notes, clientName, clientEmail, clientPhone, clientId } = req.body || {};
+    const { serviceId, serviceName, category, notes, clientName, clientEmail, clientPhone } = req.body || {};
+    const clientId = ctx.userData?.clientId || req.body?.clientId;
     if (!serviceName) return res.status(400).json({ error: "Nome do serviço é obrigatório." });
 
     const adminDb = getAdminDb();
@@ -3203,6 +3396,79 @@ clientPortalRoutes.patch("/service-requests/:id/status", async (req, res) => {
   }
 });
 
+
+
+// ----------------------------------------------------
+// 13.1 SERVIÇOS QUE A AGÊNCIA OFERECE NO PORTAL (catálogo editável)
+// salons/{agencyId}/portalServices/{id}
+// ----------------------------------------------------
+const portalServiceText = (v: unknown, max: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+
+/** Salão da agência para quem está logado: a própria agência, ou a agência do cliente. */
+function resolveAgencySalonForUser(ctx: { salonId: string; userData: any; isAgency: boolean }) {
+  if (ctx.isAgency) return ctx.salonId;
+  return String(ctx.userData?.agencySalonId || ctx.salonId || "");
+}
+
+clientPortalRoutes.get("/portal-services", async (req, res) => {
+  try {
+    const ctx = await getAuthenticatedUserAndSalon(req, false);
+    const salonId = resolveAgencySalonForUser(ctx);
+    if (!salonId) return res.status(403).json({ error: "Agência não identificada." });
+    const snap = await getAdminDb().collection(`salons/${salonId}/portalServices`).get();
+    let data = snap.docs.map((d: any) => ({ id: d.id, ...d.data() }));
+    if (!ctx.isAgency) data = data.filter((s: any) => s.active !== false);
+    data.sort((a: any, b: any) => (a.order ?? 0) - (b.order ?? 0) || String(a.name).localeCompare(String(b.name)));
+    return res.json({ data });
+  } catch (error: any) {
+    return res.status(500).json({ error: "Erro ao buscar os serviços." });
+  }
+});
+
+clientPortalRoutes.post("/portal-services", async (req, res) => {
+  try {
+    const { salonId, user } = await getAuthenticatedUserAndSalon(req);
+    if (!salonId) return res.status(403).json({ error: "Agência não identificada." });
+    const b = req.body || {};
+    const name = portalServiceText(b.name, 120);
+    if (!name) return res.status(400).json({ error: "Dê um nome ao serviço." });
+    const deliverables = (Array.isArray(b.deliverables) ? b.deliverables : String(b.deliverables || "").split("\n"))
+      .map((x: unknown) => portalServiceText(x, 200))
+      .filter(Boolean)
+      .slice(0, 12);
+    const col = getAdminDb().collection(`salons/${salonId}/portalServices`);
+    const id = typeof b.id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(b.id) ? b.id : col.doc().id;
+    const now = Date.now();
+    const payload = {
+      id,
+      name,
+      category: portalServiceText(b.category, 60) || "Outros",
+      description: portalServiceText(b.description, 600),
+      deliverables,
+      estimatedDelivery: portalServiceText(b.estimatedDelivery, 80),
+      active: b.active !== false,
+      order: Number.isFinite(Number(b.order)) ? Number(b.order) : now,
+      updatedAt: now,
+      updatedBy: user.uid,
+    };
+    await col.doc(id).set(payload, { merge: true });
+    return res.json({ success: true, data: payload });
+  } catch (error: any) {
+    return res.status(500).json({ error: "Erro ao salvar o serviço." });
+  }
+});
+
+clientPortalRoutes.delete("/portal-services/:id", async (req, res) => {
+  try {
+    const { salonId } = await getAuthenticatedUserAndSalon(req);
+    const id = String(req.params.id || "");
+    if (!salonId || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return res.status(400).json({ error: "Serviço inválido." });
+    await getAdminDb().collection(`salons/${salonId}/portalServices`).doc(id).delete();
+    return res.json({ success: true });
+  } catch (error: any) {
+    return res.status(500).json({ error: "Erro ao excluir o serviço." });
+  }
+});
 
 // ----------------------------------------------------
 // MISSÕES DO CLIENTE (plano de ação compartilhado agência + cliente)

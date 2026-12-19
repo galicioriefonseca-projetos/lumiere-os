@@ -593,7 +593,7 @@ export default function LoginPage() {
 
               <p className="mt-4 text-center text-[11px] text-[#77746D]">
                 É cliente de uma agência?{' '}
-                <Link to="/portal/entrar" className="font-medium text-[#8A6D36] hover:underline">
+                <Link to="/cliente" className="font-medium text-[#8A6D36] hover:underline">
                   Acessar a Área do Cliente
                 </Link>
               </p>

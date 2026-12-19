@@ -70,7 +70,7 @@ export function ProtectedRoute({ children, requireAdmin = false }: { children: R
         return <Navigate to={`/portal/convite?token=${encodeURIComponent(portalToken)}`} replace />;
       }
       if (!searchParams.get('previewClient')) {
-        return <Navigate to="/portal/entrar" state={{ from: location }} replace />;
+        return <Navigate to="/cliente" state={{ from: location }} replace />;
       }
     }
     return <Navigate to="/login" state={{ from: location }} replace />;

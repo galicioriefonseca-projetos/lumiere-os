@@ -61,9 +61,12 @@ describe('Pesquisa no WhatsApp', () => {
     expect(msg).toContain(`${origin}/portal/pesquisa`);
     expect(msg).not.toContain('convite');
   });
-  it('quem ainda não tem acesso recebe o convite de primeiro acesso', () => {
-    const msg = buildSurveyWhatsAppMessage({ origin, agencyName: 'GF', company: { id: 'r', name: 'X', portalAccess: 'invited', inviteToken: 'a b' }, reminder: true });
-    expect(msg).toContain(`${origin}/portal/convite?token=a%20b`);
+  it('quem ainda não entrou recebe o link da pesquisa e como fazer o primeiro acesso', () => {
+    const msg = buildSurveyWhatsAppMessage({ origin, agencyName: 'GF', company: { id: 'r', name: 'X', email: 'x@y.com', portalAccess: 'invited', inviteToken: 'a b' }, reminder: true });
+    expect(msg).toContain(`${origin}/portal/pesquisa`);
+    expect(msg).toContain('Primeiro acesso');
+    expect(msg).toContain('x@y.com');
+    expect(msg).not.toContain('convite');
     expect(msg).toContain('lembrar');
     expect(msg.startsWith('Oi! Tudo bem?')).toBe(true);
   });
