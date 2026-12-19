@@ -52,7 +52,7 @@ const BookingPage = React.lazy(() => import('./pages/booking/BookingPage'));
 const AppointmentConfirmPage = React.lazy(() => import('./pages/booking/AppointmentConfirmPage'));
 const ClientPortalInvitePage = React.lazy(() => import('./pages/portal/ClientPortalInvitePage'));
 const ClientPortalPage = React.lazy(() => import('./pages/portal/ClientPortalPage'));
-const ClientPortalLoginPage = React.lazy(() => import('./pages/portal/ClientPortalLoginPage'));
+const GfClientLoginPage = React.lazy(() => import('./pages/portal/GfClientLoginPage'));
 const ClientGrowthReportPage = React.lazy(() => import('./pages/portal/ClientGrowthReportPage'));
 const ClientPortalManagementPage = React.lazy(() => import('./pages/dashboard/ClientPortalManagementPage'));
 
@@ -117,7 +117,8 @@ function App() {
             <Route path="/cadastro-profissional" element={<InviteRegisterPage />} />
             <Route path="/portal/convite" element={<ClientPortalInvitePage />} />
             <Route path="/portal/cadastro" element={<ClientPortalInvitePage />} />
-            <Route path="/portal/entrar" element={<ClientPortalLoginPage />} />
+            <Route path="/cliente" element={<GfClientLoginPage />} />
+            <Route path="/portal/entrar" element={<GfClientLoginPage />} />
             <Route path="/portal" element={<ProtectedRoute><ClientPortalPage /></ProtectedRoute>} />
             <Route path="/portal/pesquisa" element={<Navigate to="/portal?tab=survey" replace />} />
             <Route path="/portal/evolucao" element={<ProtectedRoute><ClientGrowthReportPage /></ProtectedRoute>} />

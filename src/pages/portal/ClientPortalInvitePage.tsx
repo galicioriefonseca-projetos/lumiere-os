@@ -251,7 +251,7 @@ export default function ClientPortalInvitePage() {
             <p>• Solicite um novo link de acesso à sua Área do Cliente.</p>
           </div>
           <Button
-            onClick={() => navigate('/portal/entrar')}
+            onClick={() => navigate('/cliente')}
             className="w-full bg-[#DFC498] hover:bg-[#C5A880] text-[#04140F] font-semibold h-11 rounded-xl"
           >
             Já tenho acesso: entrar
@@ -488,8 +488,8 @@ export default function ClientPortalInvitePage() {
 
                 <p className="text-[11px] text-center text-[#8FAEA2] leading-relaxed pt-1">
                   Próximos acessos: entre direto em{' '}
-                  <Link to="/portal/entrar" className="text-[#DFC498] hover:underline">
-                    {window.location.host}/portal/entrar
+                  <Link to="/cliente" className="text-[#DFC498] hover:underline">
+                    {window.location.host}/cliente
                   </Link>
                 </p>
               </CardContent>

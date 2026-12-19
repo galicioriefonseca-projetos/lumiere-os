@@ -334,6 +334,7 @@ export interface SurveyCompany {
   name: string;
   contactName?: string;
   phone?: string;
+  email?: string;
   inviteToken?: string;
   /** active = já criou o acesso ao portal; invited = convite esperando; none = sem convite */
   portalAccess?: 'active' | 'invited' | 'none';
@@ -360,9 +361,9 @@ export function buildSurveyWhatsAppMessage(params: { company: SurveyCompany; age
     ? `${hello} Passando para lembrar da nossa pesquisa rápida sobre o trabalho da ${agencyName} com a ${company.name}. 😊`
     : `${hello} Queremos ouvir você sobre o trabalho da ${agencyName} com a ${company.name}. 😊`;
   const body = 'São 2 minutinhos, uma pergunta por tela, pelo celular mesmo. Sua resposta vai direto para a nossa equipe e ajuda a gente a planejar os próximos meses com você.';
-  if (company.portalAccess === 'active' || !company.inviteToken) {
+  if (company.portalAccess === 'active') {
     return `${opening}\n\n${body}\n\n👉 Responda aqui (entre com o seu e-mail de acesso):\n${surveyLink}\n\nObrigado pela parceria! 🙏`;
   }
-  return `${opening}\n\n${body}\n\n1️⃣ Crie seu acesso à Área do Cliente (1 minuto, pode ser com sua conta Google):\n${origin}/portal/convite?token=${encodeURIComponent(company.inviteToken)}\n\n2️⃣ A pesquisa aparece logo no topo. Depois, é só entrar quando quiser em:\n${origin}/portal/entrar\n\nObrigado pela parceria! 🙏`;
+  return `${opening}\n\n${body}\n\n👉 Responda aqui:\n${surveyLink}\n\nÉ só entrar com o seu e-mail${company.email ? ` (${company.email})` : ''}: pelo Google, ou tocando em "Primeiro acesso" para criar sua senha em 1 minuto.\n\nObrigado pela parceria! 🙏`;
 }
 

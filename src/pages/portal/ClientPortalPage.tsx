@@ -348,8 +348,6 @@ export default function ClientPortalPage() {
               shownSurvey && { id: 'survey', label: 'Pesquisa', icon: <MessageSquareQuote className="w-4 h-4" />, badge: pendingSurvey ? 1 : 0 },
               { id: 'reports', label: 'Relatórios', icon: <FileText className="w-4 h-4" />, count: reports.length },
               { id: 'missions', label: 'Plano de ação', icon: <Target className="w-4 h-4" />, badge: pendingMissions },
-              approvals.length > 0 && { id: 'approvals', label: 'Aprovações', icon: <CheckCircle2 className="w-4 h-4" />, badge: pendingApprovalsCount },
-              deliverables.length > 0 && { id: 'calendar', label: 'Cronograma', icon: <Calendar className="w-4 h-4" /> },
               contracts.length > 0 && { id: 'contracts', label: 'Contratos', icon: <Briefcase className="w-4 h-4" /> },
               { id: 'services', label: 'Contratar serviços', icon: <Sparkles className="w-4 h-4" /> },
             ].filter(Boolean) as Array<{ id: typeof activeTab; label: string; icon: React.ReactNode; count?: number; badge?: number }>

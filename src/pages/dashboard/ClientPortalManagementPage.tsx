@@ -67,6 +67,7 @@ import { copyTextToClipboard, openExternalUrl } from '@/lib/utils';
 import { RENEWAL_WINDOW_DAYS, addMonthsYmd, parseYmd, toYmd } from '@/lib/growthReport';
 import { formatFileSize, openContractPdf, uploadContractPdf, validateContractPdf } from '@/lib/contractFile';
 import ClientSurveysManager from '@/components/portal/ClientSurveysManager';
+import PortalServicesManager from '@/components/portal/PortalServicesManager';
 
 /** Dias até o fim do contrato, só quando já está na janela de renovação (ou venceu há até 30 dias). */
 function contractRenewalInfo(c: ClientContract): { days: number } | null {
@@ -85,11 +86,16 @@ const formatYmdBr = (ymd: string) => {
 
 /** Link de primeiro acesso: o cliente cria a conta (Google ou e-mail e senha) e depois entra quando quiser. */
 const buildPortalInviteLink = (token: string) => `${window.location.origin}/portal/convite?token=${encodeURIComponent(token)}`;
-const PORTAL_LOGIN_URL = () => `${window.location.origin}/portal/entrar`;
-const buildPortalWhatsAppMessage = (name: string, agencyName: string, link: string, isFirstAccess: boolean) =>
-  isFirstAccess
-    ? `Olá, ${name}! Sua Área do Cliente da ${agencyName} está pronta.\n\n1) Crie seu acesso (leva 1 minuto, pode ser com sua conta Google):\n${link}\n\n2) Depois é só entrar quando quiser em:\n${PORTAL_LOGIN_URL()}\n\nLá ficam seus relatórios, entregas, aprovações e contratos.`
-    : `Olá, ${name}! Para acessar sua Área do Cliente da ${agencyName}, entre com seu e-mail em:\n${link}\n\nLá ficam seus relatórios, entregas, aprovações e contratos.`;
+const PORTAL_LOGIN_URL = () => `${window.location.origin}/cliente`;
+/** Mensagem com o link da tela de login dos clientes GF (sem convite, sem link que expira). */
+const buildPortalWhatsAppMessage = (name: string, _agencyName: string, link: string, isFirstAccess: boolean, email?: string) => {
+  const firstName = String(name || '').trim().split(/\s+/)[0] || '';
+  const hello = firstName ? `Olá, ${firstName}!` : 'Olá!';
+  const how = isFirstAccess
+    ? `Para entrar, use o e-mail${email ? ` ${email}` : ' que você passou para a gente'}:\n• Se for Gmail, toque em "Entrar com Google".\n• Se não for, toque em "Primeiro acesso" e crie sua senha pelo link que chega no e-mail.`
+    : `É só entrar com o seu e-mail${email ? ` (${email})` : ''}.`;
+  return `${hello} Sua Área do Cliente da GF Soluções Digitais está pronta. Lá você acompanha os relatórios do seu Google, o plano de ação e seus contratos.\n\n${link}\n\n${how}\n\nQualquer dúvida, é só me chamar aqui. Deus abençoe!`;
+};
 
 
 export default function ClientPortalManagementPage() {
@@ -132,6 +138,7 @@ export default function ClientPortalManagementPage() {
     clientName: string;
     companyName: string;
     clientPhone: string;
+    clientEmail?: string;
     token: string;
     link: string;
   } | null>(null);
@@ -159,6 +166,8 @@ export default function ClientPortalManagementPage() {
 
     // Clientes cadastrados na agência
     clients.forEach(c => {
+      // Cadastros vazios (sem nome nem e-mail) não aparecem
+      if (!String(c.name || c.contactName || '').trim()) return;
       const invite = invites.find(i => i.clientId === c.id || (i.clientEmail && c.email && i.clientEmail.toLowerCase() === c.email.toLowerCase()));
       const repCount = reports.filter(r => 
         r.clientId === c.id || 
@@ -174,7 +183,7 @@ export default function ClientPortalManagementPage() {
         phone: c.phone,
         reportsCount: repCount,
         inviteToken: invite?.token || c.lastInviteToken,
-        portalAccess: invites.some(i => (i.clientId === c.id || (i.clientEmail && c.email && i.clientEmail.toLowerCase() === c.email.toLowerCase())) && i.status === 'accepted')
+        portalAccess: c.portalUserId || invites.some(i => (i.clientId === c.id || (i.clientEmail && c.email && i.clientEmail.toLowerCase() === c.email.toLowerCase())) && i.status === 'accepted')
           ? 'active'
           : (invite?.token || c.lastInviteToken) ? 'invited' : 'none',
         source: 'client'
@@ -509,11 +518,12 @@ export default function ClientPortalManagementPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Erro ao cadastrar cliente e gerar convite.');
 
-      const directPortalLink = buildPortalInviteLink(data.inviteToken);
+      const directPortalLink = PORTAL_LOGIN_URL();
       setCreatedInviteModal({
         clientName: inviteForm.clientName || inviteForm.companyName,
         companyName: inviteForm.companyName || inviteForm.clientName,
         clientPhone: inviteForm.clientPhone,
+        clientEmail: inviteForm.clientEmail,
         token: data.inviteToken,
         link: directPortalLink
       });
@@ -543,12 +553,7 @@ export default function ClientPortalManagementPage() {
   // Copia o link de primeiro acesso ao portal (o cliente cria a conta e depois entra com login)
   const handleCopyPortalLink = async (companyId: string, companyName?: string) => {
     const comp = availableCompanies.find(c => c.id === companyId);
-    let link = '';
-    if (comp?.inviteToken) {
-      link = buildPortalInviteLink(comp.inviteToken);
-    } else {
-      link = PORTAL_LOGIN_URL();
-    }
+    const link = PORTAL_LOGIN_URL();
     const copied = await copyTextToClipboard(link);
     if (copied) {
       setCopiedToken(companyId);
@@ -560,10 +565,12 @@ export default function ClientPortalManagementPage() {
   };
 
   // Send Direct Portal Link via WhatsApp
-  const handleSendPortalWhatsApp = (company: { name: string; phone?: string; inviteToken?: string; id: string }) => {
-    const link = company.inviteToken ? buildPortalInviteLink(company.inviteToken) : PORTAL_LOGIN_URL();
+  const handleSendPortalWhatsApp = (company: { name: string; contactName?: string; phone?: string; email?: string; portalAccess?: string; id: string }) => {
+    const link = PORTAL_LOGIN_URL();
     const agencyName = salonData?.name || 'nossa agência';
-    const message = encodeURIComponent(buildPortalWhatsAppMessage(company.name, agencyName, link, Boolean(company.inviteToken)));
+    const message = encodeURIComponent(
+      buildPortalWhatsAppMessage(company.contactName || company.name, agencyName, link, company.portalAccess !== 'active', company.email)
+    );
     const cleanPhone = (company.phone || '').replace(/\D/g, '');
     const url = cleanPhone ? `https://wa.me/55${cleanPhone}?text=${message}` : `https://wa.me/?text=${message}`;
     openExternalUrl(url, '_blank');
@@ -571,7 +578,7 @@ export default function ClientPortalManagementPage() {
 
   // Copy Link to Clipboard
   const handleCopyInviteLink = async (token: string) => {
-    const fullLink = buildPortalInviteLink(token);
+    const fullLink = PORTAL_LOGIN_URL();
     const copied = await copyTextToClipboard(fullLink);
     if (copied) {
       setCopiedToken(token);
@@ -584,9 +591,9 @@ export default function ClientPortalManagementPage() {
 
   // Send via WhatsApp
   const handleSendWhatsApp = (invite: ClientPortalInvite) => {
-    const fullLink = buildPortalInviteLink(invite.token);
+    const fullLink = PORTAL_LOGIN_URL();
     const agencyName = salonData?.name || 'nossa agência';
-    const message = encodeURIComponent(buildPortalWhatsAppMessage(invite.clientName || 'Cliente', agencyName, fullLink, true));
+    const message = encodeURIComponent(buildPortalWhatsAppMessage(invite.clientName || 'Cliente', agencyName, fullLink, true, invite.clientEmail));
     const cleanPhone = (invite.clientPhone || '').replace(/\D/g, '');
     const url = cleanPhone ? `https://wa.me/55${cleanPhone}?text=${message}` : `https://wa.me/?text=${message}`;
     openExternalUrl(url, '_blank');
@@ -1181,7 +1188,7 @@ export default function ClientPortalManagementPage() {
           }`}
         >
           <Link2 className="w-4 h-4" />
-          Convites ({filteredInvites.length})
+          Acesso dos clientes
         </button>
 
         <button
@@ -1208,17 +1215,6 @@ export default function ClientPortalManagementPage() {
           Contratos ({filteredContracts.length})
         </button>
 
-        <button
-          onClick={() => setActiveTab('approvals')}
-          className={`px-4 py-2.5 text-xs font-semibold rounded-t-xl transition-all flex items-center gap-2 border-b-2 shrink-0 ${
-            activeTab === 'approvals'
-              ? 'border-[#DFC498] text-[#DFC498] bg-[#0A261E]'
-              : 'border-transparent text-[#8FAEA2] hover:text-white'
-          }`}
-        >
-          <CheckCircle2 className="w-4 h-4" />
-          Aprovações ({filteredApprovals.length})
-        </button>
 
         <button
           onClick={() => setActiveTab('surveys')}
@@ -1244,17 +1240,6 @@ export default function ClientPortalManagementPage() {
           Missões
         </button>
 
-        <button
-          onClick={() => setActiveTab('deliverables')}
-          className={`px-4 py-2.5 text-xs font-semibold rounded-t-xl transition-all flex items-center gap-2 border-b-2 shrink-0 ${
-            activeTab === 'deliverables'
-              ? 'border-[#DFC498] text-[#DFC498] bg-[#0A261E]'
-              : 'border-transparent text-[#8FAEA2] hover:text-white'
-          }`}
-        >
-          <Calendar className="w-4 h-4" />
-          Cronograma ({filteredDeliverables.length})
-        </button>
 
         <button
           onClick={() => setActiveTab('tickets')}
@@ -1579,119 +1564,116 @@ export default function ClientPortalManagementPage() {
         </div>
       )}
 
-      {/* TAB 1: INVITES */}
+      {/* TAB 1: ACESSO DOS CLIENTES (login /cliente, sem convites) */}
       {activeTab === 'invites' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-bold text-white">Convites para a Área do Cliente</h3>
-              <p className="text-xs text-[#8FAEA2]">Envie o link para o cliente se cadastrar e ter acesso seguro ao portal.</p>
+          <div className="bg-[#0A261E] border border-[#17473A] rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1.5 max-w-2xl">
+              <h3 className="text-sm font-bold text-white">Link da Área do Cliente GF</h3>
+              <p className="text-xs text-[#8FAEA2]">
+                O mesmo link para todos os clientes. Ele entra com o e-mail cadastrado aqui: pelo Google, ou tocando em
+                "Primeiro acesso" para criar a senha. Não há convite nem link que expira.
+              </p>
+              <span className="inline-block text-xs font-mono text-[#DFC498] bg-black/30 border border-white/5 rounded-lg px-2.5 py-1 select-all">
+                {PORTAL_LOGIN_URL()}
+              </span>
             </div>
-            <Button
-              onClick={() => setIsInviteModalOpen(true)}
-              size="sm"
-              className="bg-[#DFC498] hover:bg-[#C5A880] text-[#04140F] font-bold text-xs rounded-xl h-9 gap-1.5"
-            >
-              <Plus className="w-3.5 h-3.5" /> Novo Convite
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                onClick={async () => {
+                  const copied = await copyTextToClipboard(PORTAL_LOGIN_URL());
+                  if (copied) toast.success('Link da Área do Cliente copiado!');
+                  else toast.error('Não foi possível copiar o link.');
+                }}
+                size="sm"
+                variant="outline"
+                className="border-[#DFC498]/40 bg-[#DFC498]/10 hover:bg-[#DFC498]/20 text-[#DFC498] text-xs h-9 rounded-xl gap-1.5"
+              >
+                <Copy className="w-3.5 h-3.5" /> Copiar link
+              </Button>
+              <Button
+                onClick={() => openExternalUrl(PORTAL_LOGIN_URL(), '_blank')}
+                size="sm"
+                variant="outline"
+                className="border-white/10 hover:bg-white/5 text-[#8FAEA2] hover:text-white text-xs h-9 rounded-xl gap-1.5"
+              >
+                <Eye className="w-3.5 h-3.5" /> Ver a tela de login
+              </Button>
+              <Button
+                onClick={() => setIsInviteModalOpen(true)}
+                size="sm"
+                className="bg-[#DFC498] hover:bg-[#C5A880] text-[#04140F] font-bold text-xs rounded-xl h-9 gap-1.5"
+              >
+                <Plus className="w-3.5 h-3.5" /> Cadastrar cliente
+              </Button>
+            </div>
           </div>
 
           {loading ? (
             <div className="p-12 text-center text-[#8FAEA2]">
               <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-[#DFC498]" />
-              Carregando convites...
+              Carregando clientes...
             </div>
-          ) : invites.length === 0 ? (
-            <Card className="bg-[#0A261E]/60 border-[#17473A] text-center py-12">
-              <CardContent className="space-y-3">
-                <div className="w-12 h-12 rounded-full bg-white/5 flex items-center justify-center mx-auto text-[#8FAEA2]">
-                  <Link2 className="w-6 h-6" />
-                </div>
-                <h4 className="text-sm font-bold text-white">Nenhum convite gerado ainda</h4>
-                <p className="text-xs text-[#8FAEA2] max-w-sm mx-auto">
-                  Clique no botão acima para criar o primeiro link de acesso para um de seus clientes.
-                </p>
-                <Button
-                  onClick={() => setIsInviteModalOpen(true)}
-                  className="bg-[#DFC498] text-[#04140F] font-bold text-xs h-9 rounded-xl"
-                >
-                  Criar Primeiro Convite
-                </Button>
-              </CardContent>
-            </Card>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {filteredInvites.map(inv => {
-                const isAccepted = inv.status === 'accepted';
-                const isCanceled = inv.status === 'canceled';
-                const isExpired = inv.expiresAt && Date.now() > inv.expiresAt;
-
-                return (
-                  <Card key={inv.token} className="bg-[#0A261E] border-[#17473A] hover:border-[#DFC498]/30 transition-all">
-                    <CardHeader className="pb-3 space-y-1">
-                      <div className="flex items-center justify-between">
-                        <Badge className={`text-[10px] font-mono ${
-                          isAccepted 
-                            ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' 
-                            : isCanceled 
-                            ? 'bg-red-500/10 text-red-400 border-red-500/20'
-                            : isExpired
-                            ? 'bg-yellow-500/10 text-yellow-400 border-yellow-500/20'
-                            : 'bg-blue-500/10 text-blue-400 border-blue-500/20'
-                        }`}>
-                          {isAccepted ? 'Ativo no Portal' : isCanceled ? 'Cancelado' : isExpired ? 'Expirado' : 'Aguardando Cadastro'}
-                        </Badge>
-                        <span className="text-[10px] text-[#8FAEA2]">
-                          Gerado em: {new Date(inv.createdAt).toLocaleDateString('pt-BR')}
-                        </span>
-                      </div>
-                      <CardTitle className="text-sm font-bold text-white">
-                        {inv.companyName || inv.clientName}
-                      </CardTitle>
-                      <CardDescription className="text-xs text-[#8FAEA2]">
-                        Contato: {inv.clientName} {inv.clientEmail ? `• ${inv.clientEmail}` : ''}
-                      </CardDescription>
-                    </CardHeader>
-
-                    <CardContent className="space-y-3 pt-0">
-                      <div className="bg-black/30 p-2.5 rounded-xl border border-white/5 flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-mono text-[#8FAEA2] truncate">
-                          {window.location.origin}/portal/convite?token={inv.token}
-                        </span>
-                        <Button
-                          onClick={() => handleCopyInviteLink(inv.token)}
-                          variant="ghost"
-                          size="sm"
-                          className="h-7 px-2 text-[#DFC498] hover:bg-white/5 rounded-lg text-xs shrink-0"
-                        >
-                          {copiedToken === inv.token ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                        </Button>
-                      </div>
-
-                      <div className="flex items-center gap-2 pt-1">
-                        <Button
-                          onClick={() => handleSendWhatsApp(inv)}
-                          size="sm"
-                          className="flex-1 bg-emerald-600/90 hover:bg-emerald-600 text-white font-medium rounded-xl text-xs h-8 gap-1.5"
-                        >
-                          <Phone className="w-3.5 h-3.5" /> Enviar WhatsApp
-                        </Button>
-
-                        {!isAccepted && !isCanceled && (
-                          <Button
-                            onClick={() => handleCancelInvite(inv.token)}
-                            variant="outline"
-                            size="sm"
-                            className="border-white/10 text-red-400 hover:bg-red-500/10 rounded-xl text-xs h-8"
-                          >
-                            Cancelar
-                          </Button>
-                        )}
-                      </div>
-                    </CardContent>
-                  </Card>
-                );
-              })}
+            <div className="bg-[#0A261E] border border-[#17473A] rounded-2xl overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="text-left text-[10px] uppercase tracking-wider text-[#8FAEA2] border-b border-[#17473A]">
+                      <th className="px-4 py-3 font-semibold">Cliente</th>
+                      <th className="px-4 py-3 font-semibold">E-mail de acesso</th>
+                      <th className="px-4 py-3 font-semibold">Situação</th>
+                      <th className="px-4 py-3 font-semibold text-right">Enviar</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {availableCompanies.filter((c) => c.source === 'client').length === 0 && (
+                      <tr>
+                        <td colSpan={4} className="px-4 py-8 text-center text-[#8FAEA2]">Nenhum cliente cadastrado ainda.</td>
+                      </tr>
+                    )}
+                    {availableCompanies
+                      .filter((c) => c.source === 'client')
+                      .map((c) => {
+                        const raw = clients.find((x) => x.id === c.id) || {};
+                        const lastLogin = Number(raw.lastPortalLoginAt || raw.portalRegisteredAt || 0);
+                        const paused = raw.portalAccessEnabled === false;
+                        return (
+                          <tr key={c.id} className="border-b border-[#17473A]/60 last:border-0">
+                            <td className="px-4 py-3">
+                              <span className="block font-semibold text-white">{c.name}</span>
+                              {c.contactName && c.contactName !== c.name && <span className="block text-[#8FAEA2]">{c.contactName}</span>}
+                            </td>
+                            <td className="px-4 py-3 font-mono text-[#DFC498]">
+                              {c.email || <span className="font-sans text-amber-400">Sem e-mail: cadastre para o cliente conseguir entrar</span>}
+                            </td>
+                            <td className="px-4 py-3">
+                              {paused ? (
+                                <Badge className="bg-red-500/15 text-red-300 border-red-500/30 text-[10px]">Acesso pausado</Badge>
+                              ) : c.portalAccess === 'active' ? (
+                                <Badge className="bg-emerald-500/15 text-emerald-300 border-emerald-500/30 text-[10px]">
+                                  Já entrou{lastLogin ? ` · ${new Date(lastLogin).toLocaleDateString('pt-BR')}` : ''}
+                                </Badge>
+                              ) : (
+                                <Badge className="bg-white/5 text-[#8FAEA2] border-white/10 text-[10px]">Ainda não entrou</Badge>
+                              )}
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <Button
+                                onClick={() => handleSendPortalWhatsApp(c)}
+                                disabled={!c.email}
+                                size="sm"
+                                className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs h-8 rounded-lg gap-1.5"
+                              >
+                                <Phone className="w-3.5 h-3.5" /> WhatsApp
+                              </Button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </div>
@@ -2611,9 +2593,10 @@ export default function ClientPortalManagementPage() {
       {/* TAB 7: PEDIDOS DE SERVIÇOS EXTRAS (UP-SELL) */}
       {activeTab === 'serviceRequests' && (
         <div className="space-y-4">
+          <PortalServicesManager currentUser={currentUser} />
           <div>
-            <h3 className="text-sm font-bold text-white">Solicitações de Serviços Adicionais (Up-sell)</h3>
-            <p className="text-xs text-[#8FAEA2]">Serviços extras de Google Meu Negócio, Landing Pages e Instagram solicitados pelos clientes no portal.</p>
+            <h3 className="text-sm font-bold text-white">Pedidos dos clientes</h3>
+            <p className="text-xs text-[#8FAEA2]">Serviços que os clientes pediram pela Área do Cliente.</p>
           </div>
 
           {loading ? (
@@ -3532,14 +3515,14 @@ export default function ClientPortalManagementPage() {
               Empresa Cadastrada no Firestore!
             </DialogTitle>
             <DialogDescription className="text-center text-xs text-[#8FAEA2]">
-              A empresa <strong className="text-white">{createdInviteModal?.companyName || createdInviteModal?.clientName}</strong> foi cadastrada com sucesso e seu portal exclusivo está configurado e pronto para acesso.
+              A empresa <strong className="text-white">{createdInviteModal?.companyName || createdInviteModal?.clientName}</strong> foi cadastrada. O cliente entra pela tela da Área do Cliente GF com o e-mail cadastrado: pelo Google, ou criando a senha em "Primeiro acesso".
             </DialogDescription>
           </DialogHeader>
 
           {createdInviteModal && (
             <div className="space-y-4 pt-3">
               <div className="bg-black/40 p-3 rounded-xl border border-white/5 space-y-1">
-                <span className="text-[10px] text-[#8FAEA2] uppercase tracking-wider block font-medium">Link de Acesso Direto ao Portal do Cliente</span>
+                <span className="text-[10px] text-[#8FAEA2] uppercase tracking-wider block font-medium">Link da Área do Cliente GF (o mesmo para todos os clientes)</span>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-mono text-[#DFC498] truncate select-all">{createdInviteModal.link}</span>
                   <Button
@@ -3562,7 +3545,7 @@ export default function ClientPortalManagementPage() {
                   onClick={() => {
                     const agencyName = salonData?.name || 'nossa agência';
                     const message = encodeURIComponent(
-                      buildPortalWhatsAppMessage(createdInviteModal.companyName, agencyName, createdInviteModal.link, true)
+                      buildPortalWhatsAppMessage(createdInviteModal.clientName || createdInviteModal.companyName, agencyName, createdInviteModal.link, true, createdInviteModal.clientEmail)
                     );
                     const cleanPhone = (createdInviteModal.clientPhone || '').replace(/\D/g, '');
                     const url = cleanPhone ? `https://wa.me/55${cleanPhone}?text=${message}` : `https://wa.me/?text=${message}`;
