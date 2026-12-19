@@ -42,7 +42,7 @@ import {
 import { buildEventDescriptionFromAppointment } from '@/services/calendarService';
 import { LumiereAgendaView } from '@/components/appointments/LumiereAgendaView';
 import { WhatsAppSettingsDialog } from '@/components/appointments/WhatsAppSettingsDialog';
-import { AvecAgendaImportDialog } from '@/components/appointments/AvecAgendaImportDialog';
+import { LegacyAgendaImportDialog } from '@/components/appointments/LegacyAgendaImportDialog';
 import { ComandaModal360 } from '@/components/comandas/ComandaModal360';
 import { OpenComandasModal } from '@/components/comandas/OpenComandasModal';
 import { updateAppointmentStatusApi } from '@/services/appointmentsService';
@@ -114,7 +114,7 @@ export default function AppointmentsPage() {
   const [isOpenComandasModalOpen, setIsOpenComandasModalOpen] = useState(false);
   const [isGoogleCalendarOpen, setIsGoogleCalendarOpen] = useState(false);
   const [isWhatsAppSettingsOpen, setIsWhatsAppSettingsOpen] = useState(false);
-  const [isAvecImportOpen, setIsAvecImportOpen] = useState(false);
+  const [isLegacyImportOpen, setIsLegacyImportOpen] = useState(false);
   const canMigrateAgenda = ['owner', 'admin', 'manager', 'platform_admin'].includes(userRole);
   const [calendarDialogTab, setCalendarDialogTab] = useState<'events' | 'create' | 'sync'>('events');
   const [calendarPrefillEvent, setCalendarPrefillEvent] = useState<CalendarPrefillEvent | null>(null);
@@ -974,11 +974,11 @@ export default function AppointmentsPage() {
             <Button
               type="button"
               variant="outline"
-              onClick={() => setIsAvecImportOpen(true)}
+              onClick={() => setIsLegacyImportOpen(true)}
               className="h-9 px-3.5 rounded-xl border-[#E5E2DC] bg-white text-[#171717] hover:bg-[#FAF9F7] text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <FileSpreadsheet className="w-3.5 h-3.5 text-[#8A6D36]" />
-              Migrar do Avec
+              Importar agenda
             </Button>
           )}
 
@@ -1680,9 +1680,9 @@ export default function AppointmentsPage() {
       />
 
       {canMigrateAgenda && (
-        <AvecAgendaImportDialog
-          open={isAvecImportOpen}
-          onOpenChange={setIsAvecImportOpen}
+        <LegacyAgendaImportDialog
+          open={isLegacyImportOpen}
+          onOpenChange={setIsLegacyImportOpen}
           salonId={salonData.id}
           clients={clients}
           professionals={professionals}

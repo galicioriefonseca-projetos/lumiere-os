@@ -86,8 +86,8 @@ export function sourceLabel(source?: string): string | null {
   switch (source) {
     case 'whatsapp_lumi':
       return 'Lumi pelo WhatsApp';
-    case 'avec_import':
-      return 'Migrado do Avec';
+    case 'legacy_import':
+      return 'Importado do sistema anterior';
     case 'online':
     case 'portal':
       return 'Agendamento online';

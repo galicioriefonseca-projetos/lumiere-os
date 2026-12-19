@@ -89,29 +89,29 @@ const post = (path: string, body: unknown) =>
   fetch(`${base}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer x' }, body: JSON.stringify(body) });
 const row = (key: string, time = '10:00') => ({ key, date: '2027-01-08', time, professionalId: 'p1', serviceId: 's1', clientId: 'c1', clientName: 'ROSA FOLCONI', price: 80, status: 'scheduled' });
 
-describe('rotas da migração do Avec', () => {
+describe('rotas da importação de outro sistema', () => {
   it('importa com telefone do cadastro e não duplica na segunda vez', async () => {
-    const r1 = await (await post('/import-avec', { salonId: 'essenza', rows: [row('abc123')] })).json();
+    const r1 = await (await post('/import-legacy', { salonId: 'essenza', rows: [row('abc123')] })).json();
     expect(r1).toMatchObject({ created: 1, alreadyImported: 0, withoutPhone: 0 });
-    expect(db.data[`${B}/appointments`].avec_abc123).toMatchObject({ clientPhone: '17999990000', serviceDuration: 60, source: 'avec_import' });
-    const r2 = await (await post('/import-avec', { salonId: 'essenza', rows: [row('abc123')] })).json();
+    expect(db.data[`${B}/appointments`].legacy_abc123).toMatchObject({ clientPhone: '17999990000', serviceDuration: 60, source: 'legacy_import' });
+    const r2 = await (await post('/import-legacy', { salonId: 'essenza', rows: [row('abc123')] })).json();
     expect(r2).toMatchObject({ created: 0, alreadyImported: 1 });
   });
 
-  it('sincronizar apaga só o que veio do Avec, sumiu da lista e ainda não foi atendido', async () => {
+  it('sincronizar apaga só o que veio do sistema anterior, sumiu da lista e ainda não foi atendido', async () => {
     db.data[`${B}/appointments`] = {
-      avec_velho1: { source: 'avec_import', date: '2027-01-08', status: 'scheduled' },
-      avec_atendido: { source: 'avec_import', date: '2027-01-08', status: 'completed' },
-      avec_antes: { source: 'avec_import', date: '2026-12-20', status: 'scheduled' },
+      legacy_velho1: { source: 'legacy_import', date: '2027-01-08', status: 'scheduled' },
+      legacy_atendido: { source: 'legacy_import', date: '2027-01-08', status: 'completed' },
+      legacy_antes: { source: 'legacy_import', date: '2026-12-20', status: 'scheduled' },
       manual1: { source: 'manual', date: '2027-01-08', status: 'scheduled' },
     };
-    const r = await (await post('/import-avec', { salonId: 'essenza', rows: [row('novo1', '11:00')], syncFrom: '2027-01-04' })).json();
+    const r = await (await post('/import-legacy', { salonId: 'essenza', rows: [row('novo1', '11:00')], syncFrom: '2027-01-04' })).json();
     expect(r).toMatchObject({ created: 1, removed: 1 });
-    expect(Object.keys(db.data[`${B}/appointments`]).sort()).toEqual(['avec_antes', 'avec_atendido', 'avec_novo1', 'manual1']);
+    expect(Object.keys(db.data[`${B}/appointments`]).sort()).toEqual(['legacy_antes', 'legacy_atendido', 'legacy_novo1', 'manual1']);
   });
 
   it('serviços: cadastra só os nomes novos e não mexe nos existentes', async () => {
-    const r = await (await post('/import-avec-services', {
+    const r = await (await post('/import-legacy-services', {
       salonId: 'essenza',
       services: [
         { name: 'Escova M', category: 'Cabelo', durationMinutes: 60, price: 80, priceType: 'from' },
@@ -120,7 +120,7 @@ describe('rotas da migração do Avec', () => {
     })).json();
     expect(r).toEqual({ created: 1, alreadyExisted: 1 });
     const created = Object.values(db.data[`${B}/services`]).find((s: any) => s.name === 'BROW LAMINATION');
-    expect(created).toMatchObject({ price: 180, durationMinutes: 120, isActive: true, source: 'avec_import' });
+    expect(created).toMatchObject({ price: 180, durationMinutes: 120, isActive: true, source: 'legacy_import' });
     expect(db.data[`${B}/services`].s1).toEqual({ name: 'ESCOVA M', durationMinutes: 60 });
   });
 
@@ -131,16 +131,16 @@ describe('rotas da migração do Avec', () => {
   });
 });
 
-describe('desfazer serviços do Avec', () => {
-  it('apaga só os vindos do Avec que nenhum agendamento usa', async () => {
+describe('desfazer serviços do Legacy', () => {
+  it('apaga só os vindos do Legacy que nenhum agendamento usa', async () => {
     db.data[`${B}/services`] = {
       s1: { name: 'Manicure + pedicure' },
-      avec_svc_a: { name: 'MANICURE E PEDICURE', source: 'avec_import' },
-      avec_svc_b: { name: 'BROW LAMINATION', source: 'avec_import' },
+      legacy_svc_a: { name: 'MANICURE E PEDICURE', source: 'legacy_import' },
+      legacy_svc_b: { name: 'BROW LAMINATION', source: 'legacy_import' },
     };
-    db.data[`${B}/appointments`] = { x: { serviceId: 'avec_svc_b' } };
-    const r = await (await post('/undo-avec-services', { salonId: 'essenza' })).json();
+    db.data[`${B}/appointments`] = { x: { serviceId: 'legacy_svc_b' } };
+    const r = await (await post('/undo-legacy-services', { salonId: 'essenza' })).json();
     expect(r).toEqual({ removed: 1, keptInUse: 1 });
-    expect(Object.keys(db.data[`${B}/services`]).sort()).toEqual(['avec_svc_b', 's1']);
+    expect(Object.keys(db.data[`${B}/services`]).sort()).toEqual(['legacy_svc_b', 's1']);
   });
 });

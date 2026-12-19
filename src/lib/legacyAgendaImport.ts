@@ -1,14 +1,14 @@
 /**
- * Migração da agenda do Avec para o LumièreOS.
+ * Importação da agenda de outro sistema para o LumièreOS.
  *
- * O Avec exporta a agenda (visão de lista) em Excel, um dia por arquivo, com as colunas
+ * O sistema anterior exporta a agenda (visão de lista) em Excel, um dia por arquivo, com as colunas
  * Data/Hora · Profissional · Cliente · Serviço · Valor · Status · Ação.
  * Aqui juntamos vários arquivos (ou texto colado), ligamos cada linha aos cadastros do
  * LumièreOS pelo nome e geramos uma chave estável para a importação nunca duplicar.
  * Funções puras: a gravação é feita no servidor.
  */
 
-export interface AvecRawRow {
+export interface LegacyRawRow {
   date: string; // AAAA-MM-DD
   time: string; // HH:MM
   professional: string;
@@ -26,7 +26,7 @@ export interface NamedRef {
 
 export type ImportRowState = 'ready' | 'review' | 'skipped';
 
-export interface ImportPlanRow extends AvecRawRow {
+export interface ImportPlanRow extends LegacyRawRow {
   key: string;
   state: ImportRowState;
   reasons: string[];
@@ -48,7 +48,7 @@ export function normalizeName(value: string): string {
     .trim();
 }
 
-const HEADER_ALIASES: Record<keyof Omit<AvecRawRow, 'source' | 'date' | 'time'> | 'datetime' | 'date' | 'time', string[]> = {
+const HEADER_ALIASES: Record<keyof Omit<LegacyRawRow, 'source' | 'date' | 'time'> | 'datetime' | 'date' | 'time', string[]> = {
   datetime: ['data hora', 'data e hora', 'datahora'],
   date: ['data', 'dia'],
   time: ['hora', 'horario', 'inicio'],
@@ -65,7 +65,7 @@ function findColumn(headers: string[], aliases: string[]): number {
 }
 
 /** "15/12/2026 08:00", "15/12/202608:00", "2026-12-15T08:00", ou data e hora separadas. */
-export function parseAvecDateTime(dateCell: string, timeCell = ''): { date: string; time: string } | null {
+export function parseLegacyDateTime(dateCell: string, timeCell = ''): { date: string; time: string } | null {
   const text = `${dateCell || ''} ${timeCell || ''}`.trim();
   let m = text.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})\s*(\d{1,2})[:h](\d{2})/);
   if (m) {
@@ -88,8 +88,8 @@ export function parseBrMoney(value: string): number {
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
 }
 
-/** Lê uma tabela (cabeçalho + linhas) exportada do Avec. */
-export function parseAvecTable(headers: string[], rows: string[][], source: string): { rows: AvecRawRow[]; error?: string } {
+/** Lê uma tabela (cabeçalho + linhas) exportada do sistema anterior. */
+export function parseLegacyTable(headers: string[], rows: string[][], source: string): { rows: LegacyRawRow[]; error?: string } {
   const col = {
     datetime: findColumn(headers, HEADER_ALIASES.datetime),
     date: findColumn(headers, HEADER_ALIASES.date),
@@ -104,9 +104,9 @@ export function parseAvecTable(headers: string[], rows: string[][], source: stri
   if (dateCol < 0 || col.professional < 0 || col.client < 0 || col.service < 0) {
     return { rows: [], error: `${source}: não encontrei as colunas Data/Hora, Profissional, Cliente e Serviço.` };
   }
-  const out: AvecRawRow[] = [];
+  const out: LegacyRawRow[] = [];
   for (const r of rows) {
-    const dt = parseAvecDateTime(r[dateCol] || '', col.datetime >= 0 ? '' : col.time >= 0 ? r[col.time] || '' : '');
+    const dt = parseLegacyDateTime(r[dateCol] || '', col.datetime >= 0 ? '' : col.time >= 0 ? r[col.time] || '' : '');
     const client = String(r[col.client] || '').trim();
     if (!dt || !client) continue;
     out.push({
@@ -123,7 +123,7 @@ export function parseAvecTable(headers: string[], rows: string[][], source: stri
   return { rows: out };
 }
 
-/** Texto copiado da tabela do Avec (colunas separadas por tabulação) ou CSV com ";". */
+/** Texto copiado da tabela do sistema anterior (colunas separadas por tabulação) ou CSV com ";". */
 export function splitPastedTable(text: string): { headers: string[]; rows: string[][] } {
   const lines = String(text || '')
     .replace(/\r/g, '')
@@ -147,7 +147,7 @@ function hashKey(text: string): string {
   return (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36);
 }
 
-export function avecRowKey(r: Pick<AvecRawRow, 'date' | 'time' | 'professional' | 'client' | 'service'>): string {
+export function legacyRowKey(r: Pick<LegacyRawRow, 'date' | 'time' | 'professional' | 'client' | 'service'>): string {
   return hashKey([r.date, r.time, normalizeName(r.professional), normalizeName(r.client), normalizeName(r.service)].join('|'));
 }
 
@@ -160,7 +160,7 @@ function matchByName(name: string, list: NamedRef[], allowFirstName: boolean): {
   if (exact.length === 1) return { id: exact[0].id, ambiguous: false };
   if (exact.length > 1) return { id: exact[0].id, ambiguous: true };
   if (!allowFirstName) return { id: '', ambiguous: false };
-  // Profissionais: "DUH MAFRA" no Avec x "Duh" no LumièreOS
+  // Profissionais: "DUH MAFRA" no sistema anterior x "Duh" no LumièreOS
   const first = target.split(' ')[0];
   const byFirst = list.filter((x) => normalizeName(x.name).split(' ')[0] === first);
   if (byFirst.length === 1) return { id: byFirst[0].id, ambiguous: false };
@@ -172,7 +172,7 @@ function matchByName(name: string, list: NamedRef[], allowFirstName: boolean): {
  * Cancelados, faltas, bloqueios e dias anteriores a `fromDate` ficam de fora.
  */
 export function buildImportPlan(params: {
-  rows: AvecRawRow[];
+  rows: LegacyRawRow[];
   clients: NamedRef[];
   professionals: NamedRef[];
   services: NamedRef[];
@@ -182,7 +182,7 @@ export function buildImportPlan(params: {
   const plan: ImportPlanRow[] = [];
   const sorted = [...params.rows].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   for (const r of sorted) {
-    const key = avecRowKey(r);
+    const key = legacyRowKey(r);
     if (seen.has(key)) continue;
     seen.add(key);
     const reasons: string[] = [];
@@ -190,7 +190,7 @@ export function buildImportPlan(params: {
     let state: ImportRowState = 'ready';
     if (SKIP_STATUS.some((s) => status.startsWith(s))) {
       state = 'skipped';
-      reasons.push(`Status no Avec: ${r.status}`);
+      reasons.push(`Status no sistema anterior: ${r.status}`);
     } else if (r.date < params.fromDate) {
       state = 'skipped';
       reasons.push('Antes da data da virada');
@@ -251,10 +251,10 @@ export function resolvePlanRow(row: ImportPlanRow, patch: Partial<Pick<ImportPla
 }
 
 // =====================================================
-// CATÁLOGO DE SERVIÇOS DO AVEC
+// CATÁLOGO DE SERVIÇOS DO SISTEMA ANTERIOR
 // =====================================================
 
-export interface AvecServiceRow {
+export interface LegacyServiceRow {
   name: string;
   category: string;
   durationMinutes: number;
@@ -263,7 +263,7 @@ export interface AvecServiceRow {
 }
 
 /** "A partir de 250,00" → a partir de; "Sob consulta" → variável. */
-export function parseAvecServicePrice(raw: string): { price: number; priceType: AvecServiceRow['priceType'] } {
+export function parseLegacyServicePrice(raw: string): { price: number; priceType: LegacyServiceRow['priceType'] } {
   const text = String(raw || '').trim();
   if (/sob consulta|^\?$/i.test(text)) return { price: 0, priceType: 'variable' };
   if (/a partir de|^>/i.test(text)) return { price: parseBrMoney(text), priceType: 'from' };
@@ -271,11 +271,11 @@ export function parseAvecServicePrice(raw: string): { price: number; priceType: 
 }
 
 /**
- * Lista de serviços copiada do Avec (Agenda → Serviços, 500 por página).
+ * Lista de serviços copiada do sistema anterior (Agenda → Serviços, 500 por página).
  * Colunas: Serviço · Categoria · Descrição · Duração (min) · Valor (R$).
  * Nomes repetidos ficam só uma vez (o primeiro).
  */
-export function parseAvecServices(headers: string[], rows: string[][]): { services: AvecServiceRow[]; duplicates: string[]; error?: string } {
+export function parseLegacyServices(headers: string[], rows: string[][]): { services: LegacyServiceRow[]; duplicates: string[]; error?: string } {
   const name = findColumn(headers, ['servico', 'servicos', 'nome']);
   const category = findColumn(headers, ['categoria']);
   const duration = findColumn(headers, ['duracao min', 'duracao', 'tempo']);
@@ -283,7 +283,7 @@ export function parseAvecServices(headers: string[], rows: string[][]): { servic
   if (name < 0) return { services: [], duplicates: [], error: 'Não encontrei a coluna Serviço.' };
   const seen = new Set<string>();
   const duplicates: string[] = [];
-  const services: AvecServiceRow[] = [];
+  const services: LegacyServiceRow[] = [];
   for (const r of rows) {
     const n = String(r[name] || '').replace(/\s*Agendamento Online$/i, '').trim();
     if (!n) continue;
@@ -293,7 +293,7 @@ export function parseAvecServices(headers: string[], rows: string[][]): { servic
       continue;
     }
     seen.add(key);
-    const p = parseAvecServicePrice(price >= 0 ? r[price] || '' : '');
+    const p = parseLegacyServicePrice(price >= 0 ? r[price] || '' : '');
     const d = Number(String(duration >= 0 ? r[duration] || '' : '').replace(/\D/g, ''));
     services.push({
       name: n.slice(0, 120),
@@ -306,6 +306,6 @@ export function parseAvecServices(headers: string[], rows: string[][]): { servic
   return { services, duplicates };
 }
 
-export function avecServiceKey(name: string): string {
+export function legacyServiceKey(name: string): string {
   return hashKey(`svc|${normalizeName(name)}`);
 }

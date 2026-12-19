@@ -15,7 +15,7 @@ import { Link } from 'react-router-dom';
 import { APP_INFO } from '../config/appInfo';
 import DemoControlCard from '../components/admin/DemoControlCard';
 import MasterLumiCreditsTab from '../components/admin/MasterLumiCreditsTab';
-import MasterAvecMigrationTab from '../components/admin/MasterAvecMigrationTab';
+import MasterLegacyMigrationTab from '../components/admin/MasterLegacyMigrationTab';
 import MasterNfseCard from '../components/admin/MasterNfseCard';
 import { formatDateBR } from '@/lib/utils';
 import { DeviceCategory, resolvePresenceState } from '@/lib/devicePresence';
@@ -844,11 +844,11 @@ export default function MasterPanel() {
                 : 'border-transparent text-muted-foreground hover:text-foreground'
             }`}
           >
-            Migração Avec
+            Migração de sistema
           </button>
         </div>
 
-        {activeTab === 'migration' && <MasterAvecMigrationTab salons={salons} />}
+        {activeTab === 'migration' && <MasterLegacyMigrationTab salons={salons} />}
 
         {activeTab === 'lumi' && <MasterLumiCreditsTab salons={salons} />}
 

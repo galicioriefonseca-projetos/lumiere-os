@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { avecRowKey, buildImportPlan, parseAvecDateTime, parseAvecTable, parseBrMoney, resolvePlanRow, splitPastedTable, summarizePlan } from '../src/lib/avecImport';
+import { legacyRowKey, buildImportPlan, parseLegacyDateTime, parseLegacyTable, parseBrMoney, resolvePlanRow, splitPastedTable, summarizePlan } from '../src/lib/legacyAgendaImport';
 
-// Formato real da lista do Avec (Essenza, 15/12/2026)
+// Formato real da lista do sistema anterior (Essenza, 15/12/2026)
 const headers = ['Data/Hora', 'Profissional', 'Cliente', 'Serviço', 'Valor', 'Status', 'Ação'];
 const rows = [
   ['15/12/2026 08:00', 'JONAS', 'LUCIANA CUNHA', 'PROGRESSIVA DE COROA SEM FORMOL', '250,00', 'Pago', ''],
@@ -29,17 +29,17 @@ const refs = {
   ],
 };
 
-describe('migração da agenda do Avec', () => {
-  it('lê data e hora nos formatos do Avec (inclusive colados no Excel) e valores em reais', () => {
-    expect(parseAvecDateTime('15/12/202608:00')).toEqual({ date: '2026-12-15', time: '08:00' });
-    expect(parseAvecDateTime('5/1/2027', '9:30')).toEqual({ date: '2027-01-05', time: '09:30' });
-    expect(parseAvecDateTime('2027-03-26T14:00:00')).toEqual({ date: '2027-03-26', time: '14:00' });
+describe('migração da agenda do sistema anterior', () => {
+  it('lê data e hora nos formatos do sistema anterior (inclusive colados no Excel) e valores em reais', () => {
+    expect(parseLegacyDateTime('15/12/202608:00')).toEqual({ date: '2026-12-15', time: '08:00' });
+    expect(parseLegacyDateTime('5/1/2027', '9:30')).toEqual({ date: '2027-01-05', time: '09:30' });
+    expect(parseLegacyDateTime('2027-03-26T14:00:00')).toEqual({ date: '2027-03-26', time: '14:00' });
     expect(parseBrMoney('1.250,50')).toBe(1250.5);
     expect(parseBrMoney('R$ 80,00')).toBe(80);
   });
 
   it('junta arquivos, tira repetidas, deixa de fora cancelados e dias passados, e liga aos cadastros', () => {
-    const t = parseAvecTable(headers, rows, '15-12.xlsx');
+    const t = parseLegacyTable(headers, rows, '15-12.xlsx');
     expect(t.rows).toHaveLength(6);
     const plan = buildImportPlan({ rows: t.rows, ...refs, fromDate: '2026-12-16' });
     expect(plan).toHaveLength(5); // a linha repetida sumiu (nome em caixa diferente)
@@ -54,36 +54,36 @@ describe('migração da agenda do Avec', () => {
   });
 
   it('a recepção resolve o serviço que faltava e a linha fica pronta; a chave é estável', () => {
-    const t = parseAvecTable(headers, rows, 'x');
+    const t = parseLegacyTable(headers, rows, 'x');
     const plan = buildImportPlan({ rows: t.rows, ...refs, fromDate: '2026-12-16' });
     const pending = plan.find((r) => r.state === 'review')!;
     const fixed = resolvePlanRow(pending, { serviceId: 's2' });
     expect(fixed.state).toBe('ready');
     expect(fixed.newClient).toBe(true);
-    expect(avecRowKey({ date: '2026-12-16', time: '10:00', professional: 'MADU', client: 'ROSA FOLCONI', service: 'ESCOVA M' })).toBe(
-      avecRowKey({ date: '2026-12-16', time: '10:00', professional: 'madu', client: 'Rosa  Folconi', service: 'Escova M' })
+    expect(legacyRowKey({ date: '2026-12-16', time: '10:00', professional: 'MADU', client: 'ROSA FOLCONI', service: 'ESCOVA M' })).toBe(
+      legacyRowKey({ date: '2026-12-16', time: '10:00', professional: 'madu', client: 'Rosa  Folconi', service: 'Escova M' })
     );
   });
 
   it('aceita a tabela copiada do navegador (tabulação)', () => {
     const text = 'Data/Hora\tProfissional\tCliente\tServiço\tValor\tStatus\tAção\n16/12/2026 10:00\tMADU\tROSA FOLCONI\tESCOVA M\t80,00\tAgendado\t';
     const { headers: h, rows: r } = splitPastedTable(text);
-    const t = parseAvecTable(h, r, 'colado');
+    const t = parseLegacyTable(h, r, 'colado');
     expect(t.rows[0]).toMatchObject({ date: '2026-12-16', time: '10:00', client: 'ROSA FOLCONI', price: 80 });
   });
 
-  it('avisa quando o arquivo não é a agenda do Avec', () => {
-    expect(parseAvecTable(['Nome', 'Telefone'], [['a', 'b']], 'clientes.xlsx').error).toContain('clientes.xlsx');
+  it('avisa quando o arquivo não é a agenda do sistema anterior', () => {
+    expect(parseLegacyTable(['Nome', 'Telefone'], [['a', 'b']], 'clientes.xlsx').error).toContain('clientes.xlsx');
   });
 });
 
-import { parseAvecServices, parseAvecServicePrice } from '../src/lib/avecImport';
-describe('catálogo de serviços do Avec', () => {
+import { parseLegacyServices, parseLegacyServicePrice } from '../src/lib/legacyAgendaImport';
+describe('catálogo de serviços do sistema anterior', () => {
   it('entende preço fixo, "a partir de" e "sob consulta", tira o selo de agendamento online e repetidos', () => {
-    expect(parseAvecServicePrice('A partir de 250,00')).toEqual({ price: 250, priceType: 'from' });
-    expect(parseAvecServicePrice('Sob consulta')).toEqual({ price: 0, priceType: 'variable' });
-    expect(parseAvecServicePrice('1.320,00')).toEqual({ price: 1320, priceType: 'fixed' });
-    const r = parseAvecServices(
+    expect(parseLegacyServicePrice('A partir de 250,00')).toEqual({ price: 250, priceType: 'from' });
+    expect(parseLegacyServicePrice('Sob consulta')).toEqual({ price: 0, priceType: 'variable' });
+    expect(parseLegacyServicePrice('1.320,00')).toEqual({ price: 1320, priceType: 'fixed' });
+    const r = parseLegacyServices(
       ['Serviço', 'Categoria', 'Descrição', 'Duração (min)', 'Valor (R$)'],
       [
         ['ESCOVA M Agendamento Online', 'Cabelo', '', '60', 'A partir de 80,00'],
