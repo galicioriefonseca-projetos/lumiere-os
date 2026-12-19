@@ -10,14 +10,14 @@ import { parseClientSpreadsheet } from '@/lib/clientSpreadsheetParser';
 import {
   buildImportPlan,
   normalizeName,
-  parseAvecTable,
+  parseLegacyTable,
   resolvePlanRow,
   splitPastedTable,
   summarizePlan,
-  type AvecRawRow,
+  type LegacyRawRow,
   type ImportPlanRow,
-} from '@/lib/avecImport';
-import { importAvecAgendaApi, type AvecImportResult } from '@/services/appointmentsService';
+} from '@/lib/legacyAgendaImport';
+import { importLegacyAgendaApi, type LegacyImportResult } from '@/services/appointmentsService';
 
 interface Props {
   open: boolean;
@@ -35,18 +35,18 @@ const todayYmd = () => {
 };
 const br = (ymd: string) => (ymd ? ymd.split('-').reverse().join('/') : '');
 
-export function AvecAgendaImportDialog({ open, onOpenChange, salonId, clients, professionals, services, onImported }: Props) {
-  const [rawRows, setRawRows] = useState<AvecRawRow[]>([]);
+export function LegacyAgendaImportDialog({ open, onOpenChange, salonId, clients, professionals, services, onImported }: Props) {
+  const [rawRows, setRawRows] = useState<LegacyRawRow[]>([]);
   const [sources, setSources] = useState<string[]>([]);
   const [pasted, setPasted] = useState('');
   const [fromDate, setFromDate] = useState(todayYmd());
   const [overrides, setOverrides] = useState<Record<string, Partial<Pick<ImportPlanRow, 'professionalId' | 'serviceId' | 'clientId'>>>>({});
   const [reading, setReading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [result, setResult] = useState<AvecImportResult | null>(null);
+  const [result, setResult] = useState<LegacyImportResult | null>(null);
   const [sync, setSync] = useState(false);
-  // "MADU" no Avec = "Maria Eduarda" no LumièreOS: liga uma vez e vale para todas as linhas (fica salvo neste navegador)
-  const mapKey = `avecNameMap:${salonId}`;
+  // "MADU" no sistema anterior = "Maria Eduarda" no LumièreOS: liga uma vez e vale para todas as linhas (fica salvo neste navegador)
+  const mapKey = `legacyNameMap:${salonId}`;
   const [nameMap, setNameMap] = useState<{ pro: Record<string, string>; svc: Record<string, string> }>({ pro: {}, svc: {} });
   useEffect(() => {
     try {
@@ -102,7 +102,7 @@ export function AvecAgendaImportDialog({ open, onOpenChange, salonId, clients, p
   const unmatchedSvcs = countBy(reviewRows.filter((r) => !r.serviceId).map((r) => r.service));
   const rowOnlyReview = reviewRows.filter((r) => r.professionalId && r.serviceId);
 
-  const addRows = (rows: AvecRawRow[], source: string) => {
+  const addRows = (rows: LegacyRawRow[], source: string) => {
     setRawRows((prev) => [...prev, ...rows]);
     setSources((prev) => [...prev, source]);
     setResult(null);
@@ -115,7 +115,7 @@ export function AvecAgendaImportDialog({ open, onOpenChange, salonId, clients, p
     for (const file of Array.from(files)) {
       try {
         const parsed = await parseClientSpreadsheet(file);
-        const table = parseAvecTable(parsed.headers, parsed.rows, file.name);
+        const table = parseLegacyTable(parsed.headers, parsed.rows, file.name);
         if (table.error) toast.error(table.error);
         else {
           addRows(table.rows, file.name);
@@ -131,7 +131,7 @@ export function AvecAgendaImportDialog({ open, onOpenChange, salonId, clients, p
 
   const handlePaste = () => {
     const { headers, rows } = splitPastedTable(pasted);
-    const table = parseAvecTable(headers, rows, 'texto colado');
+    const table = parseLegacyTable(headers, rows, 'texto colado');
     if (table.error || !table.rows.length) {
       toast.error(table.error || 'Não encontrei agendamentos no texto. Copie a tabela com o cabeçalho.');
       return;
@@ -149,7 +149,7 @@ export function AvecAgendaImportDialog({ open, onOpenChange, salonId, clients, p
     if (!ready.length && !sync) return;
     setSaving(true);
     try {
-      const res = await importAvecAgendaApi({
+      const res = await importLegacyAgendaApi({
         salonId,
         rows: ready.map((r) => ({
           key: r.key,
@@ -161,7 +161,7 @@ export function AvecAgendaImportDialog({ open, onOpenChange, salonId, clients, p
           clientName: r.client,
           price: r.price,
           status: r.targetStatus,
-          avecStatus: r.status.slice(0, 40),
+          legacyStatus: r.status.slice(0, 40),
         })),
         syncFrom: sync ? fromDate : undefined,
       });
@@ -187,10 +187,10 @@ export function AvecAgendaImportDialog({ open, onOpenChange, salonId, clients, p
       <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto bg-white">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-[#171717]">
-            <FileSpreadsheet className="w-5 h-5 text-[#8A6D36]" /> Migrar agenda do Avec
+            <FileSpreadsheet className="w-5 h-5 text-[#8A6D36]" /> Importar agenda de outro sistema
           </DialogTitle>
           <DialogDescription>
-            No Avec, abra a agenda em lista, escolha 500 por página e baixe o Excel de cada dia com horários. Envie todos os
+            No sistema anterior, abra a agenda em lista, escolha 500 por página e baixe o Excel de cada dia com horários. Envie todos os
             arquivos juntos: o sistema junta, tira duplicados e liga às clientes, profissionais e serviços já cadastrados.
           </DialogDescription>
         </DialogHeader>
@@ -207,7 +207,7 @@ export function AvecAgendaImportDialog({ open, onOpenChange, salonId, clients, p
               value={pasted}
               onChange={(e) => setPasted(e.target.value)}
               rows={4}
-              placeholder="Ou cole aqui a tabela copiada do Avec (com o cabeçalho Data/Hora, Profissional, Cliente, Serviço…)"
+              placeholder="Ou cole aqui a tabela copiada do sistema anterior (com o cabeçalho Data/Hora, Profissional, Cliente, Serviço…)"
               className="text-xs"
             />
             <Button type="button" size="sm" variant="outline" disabled={!pasted.trim()} onClick={handlePaste} className="w-full text-xs">
@@ -227,7 +227,7 @@ export function AvecAgendaImportDialog({ open, onOpenChange, salonId, clients, p
           <label className="flex items-start gap-2 text-[11px] text-[#171717] cursor-pointer max-w-xs">
             <input type="checkbox" checked={sync} onChange={(e) => setSync(e.target.checked)} className="mt-0.5 accent-[#9F844A]" />
             <span>
-              <strong>Sincronizar</strong>: apagar do LumièreOS o que veio do Avec numa importação anterior (a partir desta data) e
+              <strong>Sincronizar</strong>: apagar do LumièreOS o que veio do sistema anterior numa importação anterior (a partir desta data) e
               não está mais nesta lista. Use na importação final, com a agenda completa.
             </span>
           </label>
@@ -264,7 +264,7 @@ export function AvecAgendaImportDialog({ open, onOpenChange, salonId, clients, p
         {(unmatchedPros.length > 0 || unmatchedSvcs.length > 0) && (
           <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50/60 p-3">
             <p className="text-xs font-semibold text-[#171717] flex items-center gap-1.5">
-              <AlertTriangle className="w-3.5 h-3.5 text-amber-600" /> Ligue os nomes do Avec aos cadastros (vale para todas as linhas)
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-600" /> Ligue os nomes do sistema anterior aos cadastros (vale para todas as linhas)
             </p>
             {[
               ...unmatchedPros.map(([name, n]) => ({ kind: 'pro' as const, name, n, label: 'Profissional', options: refs.professionals })),
@@ -272,7 +272,7 @@ export function AvecAgendaImportDialog({ open, onOpenChange, salonId, clients, p
             ].map((item) => (
               <div key={item.kind + item.name} className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-center">
                 <p className="text-xs text-[#171717]">
-                  {item.label} no Avec: <strong>{item.name}</strong> <span className="text-[#6B6B6B]">({item.n} agendamento{item.n > 1 ? 's' : ''})</span>
+                  {item.label} no sistema anterior: <strong>{item.name}</strong> <span className="text-[#6B6B6B]">({item.n} agendamento{item.n > 1 ? 's' : ''})</span>
                 </p>
                 <select
                   className="h-8 rounded-md border border-[#E5E2DC] bg-white px-2 text-xs"
@@ -337,7 +337,7 @@ export function AvecAgendaImportDialog({ open, onOpenChange, salonId, clients, p
               ))}
             </div>
             <p className="text-[11px] text-[#6B6B6B]">
-              Dica: se o mesmo serviço aparece em várias linhas, vale cadastrá-lo em Serviços com o mesmo nome do Avec e reabrir esta tela.
+              Dica: se o mesmo serviço aparece em várias linhas, vale cadastrá-lo em Serviços com o mesmo nome do sistema anterior e reabrir esta tela.
             </p>
           </div>
         )}
@@ -345,7 +345,7 @@ export function AvecAgendaImportDialog({ open, onOpenChange, salonId, clients, p
         {result && (
           <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900 space-y-1">
             <p className="font-semibold flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" /> Importação concluída</p>
-            <p>{result.created} agendamentos novos · {result.alreadyImported} já estavam importados (não duplicaram){result.removed ? ` · ${result.removed} removidos (cancelados ou remarcados no Avec)` : ''}</p>
+            <p>{result.created} agendamentos novos · {result.alreadyImported} já estavam importados (não duplicaram){result.removed ? ` · ${result.removed} removidos (cancelados ou remarcados no sistema anterior)` : ''}</p>
             {result.withoutPhone > 0 && <p>{result.withoutPhone} sem telefone da cliente: complete o cadastro para receberem confirmação.</p>}
             {result.rejected.length > 0 && <p>{result.rejected.length} recusados pelo servidor (profissional ou serviço apagado).</p>}
           </div>

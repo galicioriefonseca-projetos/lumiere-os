@@ -25,6 +25,9 @@ import {
   Receipt,
   DoorOpen,
   History,
+  Columns3,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 import {
   Appointment,
@@ -160,6 +163,27 @@ export const LumiereAgendaView: React.FC<LumiereAgendaViewProps> = ({
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
   const [miniCalMonth, setMiniCalMonth] = useState<string>(todayStr.substring(0, 7));
   const [viewMode, setViewMode] = useState<AgendaMode>('day');
+  // Todas as profissionais numa tela só (colunas estreitas) ou colunas largas com rolagem lateral.
+  const [fitColumns, setFitColumns] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('lumiere:agendaFit') !== 'wide';
+    } catch {
+      return true;
+    }
+  });
+  // Tela cheia: esconde o calendário e a lista lateral para sobrar espaço para as colunas.
+  const [expandedAgenda, setExpandedAgenda] = useState(false);
+  const toggleFitColumns = () => {
+    setFitColumns((v) => {
+      const next = !v;
+      try {
+        window.localStorage.setItem('lumiere:agendaFit', next ? 'fit' : 'wide');
+      } catch {
+        // sem armazenamento local
+      }
+      return next;
+    });
+  };
   const [searchQuery, setSearchQuery] = useState('');
   const [proSearchQuery, setProSearchQuery] = useState('');
   const [selectedProIds, setSelectedProIds] = useState<string[]>([]);
@@ -519,6 +543,34 @@ export const LumiereAgendaView: React.FC<LumiereAgendaViewProps> = ({
               Metas & Previsão
             </button>
 
+            {viewMode === 'day' && (
+              <button
+                type="button"
+                onClick={toggleFitColumns}
+                title={fitColumns ? 'Mostrar colunas largas, com rolagem para o lado' : 'Mostrar todas as profissionais numa tela só'}
+                className={cn(
+                  'h-9 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer',
+                  fitColumns ? 'bg-[#FAF9F7] border-[#B89B5E] text-[#8A6D36]' : 'bg-white border-[#E5E2DC] text-[#6B6B6B]'
+                )}
+              >
+                <Columns3 className="w-3.5 h-3.5" />
+                {fitColumns ? 'Todas na tela' : 'Colunas largas'}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setExpandedAgenda((v) => !v)}
+              title={expandedAgenda ? 'Voltar a mostrar o calendário e a lista de profissionais' : 'Esconder o calendário lateral e usar a tela toda'}
+              className={cn(
+                'h-9 px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer',
+                expandedAgenda ? 'bg-[#171717] border-[#171717] text-white' : 'bg-white border-[#E5E2DC] text-[#6B6B6B]'
+              )}
+            >
+              {expandedAgenda ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              {expandedAgenda ? 'Sair da tela cheia' : 'Tela cheia'}
+            </button>
+
             {onOpenComandasList && (
               <Button
                 type="button"
@@ -643,12 +695,12 @@ export const LumiereAgendaView: React.FC<LumiereAgendaViewProps> = ({
       )}
 
       {/* Main Split Workspace: Left Sidebar + Calendar Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-4 items-start">
+      <div className={cn('grid grid-cols-1 gap-4 items-start', !expandedAgenda && 'lg:grid-cols-[260px_1fr]')}>
         {/* Left Rail */}
         <aside
           className={cn(
             'space-y-4',
-            showSidebarMobile ? 'block' : 'hidden lg:block'
+            expandedAgenda ? 'hidden' : showSidebarMobile ? 'block' : 'hidden lg:block'
           )}
         >
           {/* Mini Calendar */}
@@ -813,10 +865,11 @@ export const LumiereAgendaView: React.FC<LumiereAgendaViewProps> = ({
                 </div>
               ) : (
                 <div
-                  className="min-w-[640px]"
+                  className={fitColumns ? undefined : 'min-w-[640px]'}
                   style={{
-                    width:
-                      visibleProfessionals.length > 4
+                    width: fitColumns
+                      ? `max(100%, ${64 + visibleProfessionals.length * 72}px)`
+                      : visibleProfessionals.length > 4
                         ? `${64 + visibleProfessionals.length * 195}px`
                         : '100%',
                   }}
@@ -825,7 +878,7 @@ export const LumiereAgendaView: React.FC<LumiereAgendaViewProps> = ({
                   <div
                     className="grid border-b border-[#E5E2DC] bg-[#FAF9F7] sticky top-0 z-10"
                     style={{
-                      gridTemplateColumns: `64px repeat(${visibleProfessionals.length}, minmax(180px, 1fr))`,
+                      gridTemplateColumns: `64px repeat(${visibleProfessionals.length}, minmax(${fitColumns ? 64 : 180}px, 1fr))`,
                     }}
                   >
                     <div className="p-2.5 border-r border-[#E5E2DC] flex items-center justify-center text-[10px] font-semibold uppercase tracking-wider text-[#6B6B6B]">
@@ -848,16 +901,18 @@ export const LumiereAgendaView: React.FC<LumiereAgendaViewProps> = ({
                           key={prof.id}
                           className="p-2.5 border-r last:border-r-0 border-[#E5E2DC] flex items-center justify-between gap-2"
                         >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <div className="w-7 h-7 rounded-full bg-[#171717] text-[#D4AF37] text-xs font-bold flex items-center justify-center shrink-0">
-                              {prof.name.charAt(0).toUpperCase()}
-                            </div>
+                          <div className="flex items-center gap-2 min-w-0" title={`${prof.name} · ${dayAppts.length} atend. · ${formatBRL(dayRev)}`}>
+                            {!fitColumns && (
+                              <div className="w-7 h-7 rounded-full bg-[#171717] text-[#D4AF37] text-xs font-bold flex items-center justify-center shrink-0">
+                                {prof.name.charAt(0).toUpperCase()}
+                              </div>
+                            )}
                             <div className="min-w-0">
                               <p className="text-xs font-semibold text-[#171717] truncate">
-                                {prof.name}
+                                {fitColumns ? prof.name.trim().split(/\s+/)[0] : prof.name}
                               </p>
                               <p className="text-[10px] text-[#6B6B6B] truncate">
-                                {dayAppts.length} atend. • {formatBRL(dayRev)}
+                                {fitColumns ? `${dayAppts.length} atend.` : `${dayAppts.length} atend. • ${formatBRL(dayRev)}`}
                               </p>
                             </div>
                           </div>
@@ -870,7 +925,7 @@ export const LumiereAgendaView: React.FC<LumiereAgendaViewProps> = ({
                   <div
                     className="relative grid"
                     style={{
-                      gridTemplateColumns: `64px repeat(${visibleProfessionals.length}, minmax(180px, 1fr))`,
+                      gridTemplateColumns: `64px repeat(${visibleProfessionals.length}, minmax(${fitColumns ? 64 : 180}px, 1fr))`,
                       height: `${(endHour - startHour + 1) * PIXELS_PER_HOUR}px`,
                     }}
                   >
@@ -1013,7 +1068,8 @@ export const LumiereAgendaView: React.FC<LumiereAgendaViewProps> = ({
                                   .filter(Boolean)
                                   .join(' · ')}
                                 className={cn(
-                                  'absolute z-10 rounded-xl border px-2.5 text-left shadow-xs transition-all hover:shadow-md hover:z-20 overflow-hidden cursor-pointer flex flex-col',
+                                  'absolute z-10 rounded-xl border text-left shadow-xs transition-all hover:shadow-md hover:z-20 overflow-hidden cursor-pointer flex flex-col',
+                                  fitColumns ? 'px-1.5' : 'px-2.5',
                                   isCompact ? 'py-1 justify-center' : 'py-1.5 justify-between',
                                   overlapsPrev ? 'left-4 right-1.5' : 'left-1.5 right-1.5',
                                   meta.cardBg,

@@ -43,7 +43,7 @@ describe("auditoria de agendamentos", () => {
   });
 
   it("nomeia a origem quando não há pessoa", () => {
-    expect(sourceLabel("avec_import")).toBe("Migrado do Avec");
+    expect(sourceLabel("legacy_import")).toBe("Importado do sistema anterior");
   });
 });
 

@@ -389,7 +389,7 @@ export async function submitPublicConfirmation(payload: {
   };
 }
 
-export interface AvecImportResult {
+export interface LegacyImportResult {
   created: number;
   removed: number;
   alreadyImported: number;
@@ -397,8 +397,8 @@ export interface AvecImportResult {
   withoutPhone: number;
 }
 
-/** Grava no servidor as linhas da agenda do Avec já conferidas na tela. */
-export async function importAvecAgendaApi(payload: {
+/** Grava no servidor as linhas da agenda do sistema anterior já conferidas na tela. */
+export async function importLegacyAgendaApi(payload: {
   salonId: string;
   rows: Array<{
     key: string;
@@ -410,15 +410,15 @@ export async function importAvecAgendaApi(payload: {
     clientName: string;
     price: number;
     status: 'scheduled' | 'confirmed';
-    avecStatus?: string;
+    legacyStatus?: string;
   }>;
   syncFrom?: string;
-}): Promise<AvecImportResult> {
+}): Promise<LegacyImportResult> {
   const headers = await getAuthHeaders();
-  const res = await fetch('/api/appointments/import-avec', { method: 'POST', headers, body: JSON.stringify(payload) });
-  const data = (await res.json().catch(() => ({}))) as Partial<AvecImportResult> & { error?: string };
+  const res = await fetch('/api/appointments/import-legacy', { method: 'POST', headers, body: JSON.stringify(payload) });
+  const data = (await res.json().catch(() => ({}))) as Partial<LegacyImportResult> & { error?: string };
   if (!res.ok) throw new Error(data.error || 'Não foi possível importar a agenda.');
-  return data as AvecImportResult;
+  return data as LegacyImportResult;
 }
 
 export interface MigrationCatalog {
@@ -436,20 +436,20 @@ export async function getMigrationCatalogApi(salonId: string): Promise<Migration
   return data as MigrationCatalog;
 }
 
-export async function importAvecServicesApi(payload: {
+export async function importLegacyServicesApi(payload: {
   salonId: string;
   services: Array<{ name: string; category: string; durationMinutes: number; price: number; priceType: 'fixed' | 'from' | 'variable' }>;
 }): Promise<{ created: number; alreadyExisted: number }> {
   const headers = await getAuthHeaders();
-  const res = await fetch('/api/appointments/import-avec-services', { method: 'POST', headers, body: JSON.stringify(payload) });
+  const res = await fetch('/api/appointments/import-legacy-services', { method: 'POST', headers, body: JSON.stringify(payload) });
   const data = (await res.json().catch(() => ({}))) as { created?: number; alreadyExisted?: number; error?: string };
   if (!res.ok) throw new Error(data.error || 'Não foi possível cadastrar os serviços.');
   return { created: data.created || 0, alreadyExisted: data.alreadyExisted || 0 };
 }
 
-export async function undoAvecServicesApi(salonId: string): Promise<{ removed: number; keptInUse: number }> {
+export async function undoLegacyServicesApi(salonId: string): Promise<{ removed: number; keptInUse: number }> {
   const headers = await getAuthHeaders();
-  const res = await fetch('/api/appointments/undo-avec-services', { method: 'POST', headers, body: JSON.stringify({ salonId }) });
+  const res = await fetch('/api/appointments/undo-legacy-services', { method: 'POST', headers, body: JSON.stringify({ salonId }) });
   const data = (await res.json().catch(() => ({}))) as { removed?: number; keptInUse?: number; error?: string };
   if (!res.ok) throw new Error(data.error || 'Não foi possível desfazer.');
   return { removed: data.removed || 0, keptInUse: data.keptInUse || 0 };

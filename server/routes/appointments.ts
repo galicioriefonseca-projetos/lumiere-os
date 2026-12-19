@@ -27,7 +27,7 @@ import {
 import { recordWhatsAppSend } from "../lumi/creditWallet.js";
 import { waitUntil } from "@vercel/functions";
 import { handleInboundForAutoReply } from "../lumi/autoAttendant.js";
-import { avecServiceKey, normalizeName } from "../../src/lib/avecImport.js";
+import { legacyServiceKey, normalizeName } from "../../src/lib/legacyAgendaImport.js";
 import { logEntry, statusAuditFields } from "../../src/lib/appointmentAudit.js";
 import { FieldValue } from "firebase-admin/firestore";
 
@@ -378,10 +378,10 @@ const whatsappSettingsBodySchema = z.object({
 });
 
 // =====================================================
-// MIGRAÇÃO DA AGENDA DO AVEC
+// IMPORTAÇÃO DA AGENDA DE OUTRO SISTEMA
 // =====================================================
 
-const avecImportSchema = z.object({
+const legacyAgendaImportSchema = z.object({
   salonId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
   rows: z
     .array(
@@ -395,12 +395,12 @@ const avecImportSchema = z.object({
         clientName: z.string().trim().min(1).max(120),
         price: z.number().min(0).max(100000),
         status: z.enum(["scheduled", "confirmed"]),
-        avecStatus: z.string().max(40).optional(),
+        legacyStatus: z.string().max(40).optional(),
       })
     )
     .max(1500),
   /**
-   * Sincronizar: agendamentos que vieram do Avec numa importação anterior, a partir desta data,
+   * Sincronizar: agendamentos que vieram do sistema anterior numa importação anterior, a partir desta data,
    * e que não estão mais na lista (foram cancelados ou remarcados lá) são apagados,
    * desde que ainda estejam só agendados ou confirmados.
    */
@@ -408,11 +408,11 @@ const avecImportSchema = z.object({
 });
 
 /**
- * Grava a agenda vinda do Avec. O id de cada agendamento vem da linha do Avec
+ * Grava a agenda vinda do sistema anterior. O id de cada agendamento vem da linha do sistema anterior
  * (data, hora, profissional, cliente e serviço), então importar de novo não duplica.
  */
-router.post("/import-avec", adminLimiter, async (req: Request, res: Response) => {
-  const parsed = avecImportSchema.safeParse(req.body);
+router.post("/import-legacy", adminLimiter, async (req: Request, res: Response) => {
+  const parsed = legacyAgendaImportSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Dados da importação inválidos." });
   const { salonId, rows, syncFrom } = parsed.data;
   if (!rows.length && !syncFrom) return res.status(400).json({ error: "Nada para importar." });
@@ -438,7 +438,7 @@ router.post("/import-avec", adminLimiter, async (req: Request, res: Response) =>
       getMany("professionals", uniq(rows.map((r) => r.professionalId))),
       getMany("services", uniq(rows.map((r) => r.serviceId))),
       getMany("clients", uniq(rows.map((r) => r.clientId || "").filter(Boolean))),
-      getMany("appointments", uniq(rows.map((r) => `avec_${r.key}`))),
+      getMany("appointments", uniq(rows.map((r) => `legacy_${r.key}`))),
     ]);
 
     const now = Date.now();
@@ -446,7 +446,7 @@ router.post("/import-avec", adminLimiter, async (req: Request, res: Response) =>
     const rejected: Array<{ key: string; reason: string }> = [];
     let alreadyImported = 0;
     for (const r of rows) {
-      const id = `avec_${r.key}`;
+      const id = `legacy_${r.key}`;
       if (existing.has(id)) {
         alreadyImported += 1;
         continue;
@@ -462,7 +462,7 @@ router.post("/import-avec", adminLimiter, async (req: Request, res: Response) =>
         id,
         data: {
           id,
-          clientId: client ? r.clientId : `client_guest_avec_${r.key}`,
+          clientId: client ? r.clientId : `client_guest_legacy_${r.key}`,
           clientName: client?.name ? String(client.name) : r.clientName,
           clientPhone: client?.phone ? String(client.phone) : "",
           professionalId: r.professionalId,
@@ -474,9 +474,9 @@ router.post("/import-avec", adminLimiter, async (req: Request, res: Response) =>
           date: r.date,
           time: r.time,
           status: r.status,
-          source: "avec_import",
-          createdByName: "Migração do Avec",
-          notes: r.avecStatus && !/^(agendado|confirmado)$/i.test(r.avecStatus) ? `Migrado do Avec (status lá: ${r.avecStatus})` : "Migrado do Avec",
+          source: "legacy_import",
+          createdByName: "Importação do sistema anterior",
+          notes: r.legacyStatus && !/^(agendado|confirmado)$/i.test(r.legacyStatus) ? `Importado do sistema anterior (status lá: ${r.legacyStatus})` : "Importado do sistema anterior",
           createdBy: auth.ctx.uid,
           createdAt: now,
           updatedAt: now,
@@ -492,8 +492,8 @@ router.post("/import-avec", adminLimiter, async (req: Request, res: Response) =>
 
     let removed = 0;
     if (syncFrom) {
-      const keep = new Set(rows.map((r) => `avec_${r.key}`));
-      const prev = await adminDb.collection(`${base}/appointments`).where("source", "==", "avec_import").get();
+      const keep = new Set(rows.map((r) => `legacy_${r.key}`));
+      const prev = await adminDb.collection(`${base}/appointments`).where("source", "==", "legacy_import").get();
       const stale = prev.docs.filter((d) => {
         const a = d.data();
         return String(a.date || "") >= syncFrom && !keep.has(d.id) && ["scheduled", "confirmed"].includes(String(a.status || ""));
@@ -514,7 +514,7 @@ router.post("/import-avec", adminLimiter, async (req: Request, res: Response) =>
       withoutPhone: toWrite.filter((w) => !w.data.clientPhone).length,
     });
   } catch (err: unknown) {
-    console.error("[import-avec]", salonId, err);
+    console.error("[import-legacy]", salonId, err);
     return res.status(500).json({ error: "Não foi possível gravar a importação. Nada foi duplicado; tente de novo." });
   }
 });
@@ -532,7 +532,7 @@ router.get("/migration-catalog", adminLimiter, async (req: Request, res: Respons
       adminDb.collection(`${base}/clients`).select("name", "phone").get(),
       adminDb.collection(`${base}/professionals`).select("name", "isActive", "active", "status").get(),
       adminDb.collection(`${base}/services`).select("name", "isActive", "type", "price", "durationMinutes").get(),
-      adminDb.collection(`${base}/appointments`).where("source", "==", "avec_import").select("date").get(),
+      adminDb.collection(`${base}/appointments`).where("source", "==", "legacy_import").select("date").get(),
     ]);
     return res.json({
       clients: clients.docs.map((d) => ({ id: d.id, name: String(d.get("name") || ""), phone: String(d.get("phone") || "") })).filter((c) => c.name),
@@ -550,7 +550,7 @@ router.get("/migration-catalog", adminLimiter, async (req: Request, res: Respons
   }
 });
 
-const avecServicesSchema = z.object({
+const legacyServicesSchema = z.object({
   salonId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
   services: z
     .array(
@@ -566,9 +566,9 @@ const avecServicesSchema = z.object({
     .max(600),
 });
 
-/** Cadastra os serviços do Avec que ainda não existem (mesmo nome, sem acento nem caixa). Nunca altera os existentes. */
-router.post("/import-avec-services", adminLimiter, async (req: Request, res: Response) => {
-  const parsed = avecServicesSchema.safeParse(req.body);
+/** Cadastra os serviços do sistema anterior que ainda não existem (mesmo nome, sem acento nem caixa). Nunca altera os existentes. */
+router.post("/import-legacy-services", adminLimiter, async (req: Request, res: Response) => {
+  const parsed = legacyServicesSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Lista de serviços inválida." });
   const { salonId, services } = parsed.data;
   const auth = await authorizeSalonAccess(req, salonId, SALON_MANAGEMENT_ROLES);
@@ -588,7 +588,7 @@ router.post("/import-avec-services", adminLimiter, async (req: Request, res: Res
     for (let i = 0; i < toCreate.length; i += 400) {
       const batch = adminDb.batch();
       toCreate.slice(i, i + 400).forEach((svc) => {
-        const id = `avec_svc_${avecServiceKey(svc.name)}`;
+        const id = `legacy_svc_${legacyServiceKey(svc.name)}`;
         batch.set(col.doc(id), {
           id,
           name: svc.name,
@@ -600,7 +600,7 @@ router.post("/import-avec-services", adminLimiter, async (req: Request, res: Res
           type: "service",
           onlineBookingEnabled: false,
           isActive: true,
-          source: "avec_import",
+          source: "legacy_import",
           createdAt: now,
           updatedAt: now,
         });
@@ -609,16 +609,16 @@ router.post("/import-avec-services", adminLimiter, async (req: Request, res: Res
     }
     return res.json({ created: toCreate.length, alreadyExisted: services.length - toCreate.length });
   } catch (err: unknown) {
-    console.error("[import-avec-services]", salonId, err);
+    console.error("[import-legacy-services]", salonId, err);
     return res.status(500).json({ error: "Não foi possível cadastrar os serviços." });
   }
 });
 
 /**
- * Desfaz o cadastro de serviços vindos do Avec: apaga só os que têm source "avec_import"
+ * Desfaz o cadastro de serviços vindos do sistema anterior: apaga só os que têm source "legacy_import"
  * e não são usados por nenhum agendamento. Nunca toca nos serviços cadastrados pelo salão.
  */
-router.post("/undo-avec-services", adminLimiter, async (req: Request, res: Response) => {
+router.post("/undo-legacy-services", adminLimiter, async (req: Request, res: Response) => {
   const salonId = String(req.body?.salonId || "");
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(salonId)) return res.status(400).json({ error: "salonId inválido." });
   const auth = await authorizeSalonAccess(req, salonId, SALON_MANAGEMENT_ROLES);
@@ -627,7 +627,7 @@ router.post("/undo-avec-services", adminLimiter, async (req: Request, res: Respo
     const adminDb = getAdminDb();
     const base = `salons/${salonId}`;
     const [imported, appts] = await Promise.all([
-      adminDb.collection(`${base}/services`).where("source", "==", "avec_import").get(),
+      adminDb.collection(`${base}/services`).where("source", "==", "legacy_import").get(),
       adminDb.collection(`${base}/appointments`).select("serviceId").get(),
     ]);
     const used = new Set(appts.docs.map((d) => String(d.get("serviceId") || "")));
@@ -639,8 +639,72 @@ router.post("/undo-avec-services", adminLimiter, async (req: Request, res: Respo
     }
     return res.json({ removed: removable.length, keptInUse: imported.size - removable.length });
   } catch (err: unknown) {
-    console.error("[undo-avec-services]", salonId, err);
+    console.error("[undo-legacy-services]", salonId, err);
     return res.status(500).json({ error: "Não foi possível desfazer." });
+  }
+});
+
+/**
+ * Rotina única (só admin da plataforma): converte os registros de uma importação antiga para o
+ * formato atual (ids "legacy_", origem "legacy_import" e textos neutros). Pode rodar mais de uma vez.
+ * Será removida depois de usada.
+ */
+const OLD_IMPORT_PREFIX = "avec";
+router.post("/legacy-import/normalize", adminLimiter, async (req: Request, res: Response) => {
+  const salonId = String(req.body?.salonId || "");
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(salonId)) return res.status(400).json({ error: "salonId inválido." });
+  const auth = await authorizeSalonAccess(req, salonId, SALON_MANAGEMENT_ROLES);
+  if (auth.ok === false) return res.status(auth.status).json({ error: auth.error });
+  if (!auth.ctx.isPlatformAdmin) return res.status(403).json({ error: "Só o admin da plataforma." });
+  try {
+    const adminDb = getAdminDb();
+    const base = `salons/${salonId}`;
+    const oldSource = `${OLD_IMPORT_PREFIX}_import`;
+    const now = Date.now();
+    const svcSnap = await adminDb.collection(`${base}/services`).where("source", "==", oldSource).get();
+    const svcMap = new Map<string, string>();
+    let services = 0;
+    for (const d of svcSnap.docs) {
+      const newId = d.id.startsWith(`${OLD_IMPORT_PREFIX}_svc_`) ? d.id.replace(`${OLD_IMPORT_PREFIX}_svc_`, "legacy_svc_") : d.id;
+      svcMap.set(d.id, newId);
+      const batch = adminDb.batch();
+      batch.set(adminDb.doc(`${base}/services/${newId}`), { ...d.data(), id: newId, source: "legacy_import", updatedAt: now });
+      if (newId !== d.id) batch.delete(d.ref);
+      await batch.commit();
+      services += 1;
+    }
+    const apptSnap = await adminDb.collection(`${base}/appointments`).where("source", "==", oldSource).get();
+    let appointments = 0;
+    const clean = (v: unknown) =>
+      String(v || "")
+        .replace(/Migrado do Avec/gi, "Importado do sistema anterior")
+        .replace(/Migração do Avec/gi, "Importação do sistema anterior")
+        .replace(/Avec/gi, "sistema anterior");
+    for (let i = 0; i < apptSnap.docs.length; i += 200) {
+      const batch = adminDb.batch();
+      for (const d of apptSnap.docs.slice(i, i + 200)) {
+        const a = d.data();
+        const newId = d.id.startsWith(`${OLD_IMPORT_PREFIX}_`) ? `legacy_${d.id.slice(OLD_IMPORT_PREFIX.length + 1)}` : d.id;
+        const data: Record<string, unknown> = {
+          ...a,
+          id: newId,
+          source: "legacy_import",
+          notes: clean(a.notes),
+          createdByName: "Importação do sistema anterior",
+          serviceId: svcMap.get(String(a.serviceId || "")) || a.serviceId,
+          clientId: String(a.clientId || "").replace(`client_guest_${OLD_IMPORT_PREFIX}_`, "client_guest_legacy_"),
+          updatedAt: now,
+        };
+        batch.set(adminDb.doc(`${base}/appointments/${newId}`), data);
+        if (newId !== d.id) batch.delete(d.ref);
+        appointments += 1;
+      }
+      await batch.commit();
+    }
+    return res.json({ services, appointments });
+  } catch (err: unknown) {
+    console.error("[legacy-import/normalize]", salonId, err);
+    return res.status(500).json({ error: "Falha ao converter." });
   }
 });
 
