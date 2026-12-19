@@ -206,6 +206,19 @@ export const AuthService = {
       if (!activeAuth) return null;
       const result = await getRedirectResult(activeAuth);
       if (!result?.user) {
+        // Voltou do Google sem sessão: o navegador não deixou o login por redirecionamento terminar
+        // (bloqueio de cookies/armazenamento de outro site). Avisa em vez de voltar ao login calado.
+        let hadPending = false;
+        try {
+          hadPending = Boolean(localStorage.getItem(PENDING_OAUTH_KEY));
+          localStorage.removeItem(PENDING_OAUTH_KEY);
+        } catch {}
+        if (hadPending && !activeAuth.currentUser) {
+          return {
+            error:
+              "O navegador não concluiu o login com o Google. Libere as janelas pop-up deste site (ícone na barra de endereço) e tente de novo.",
+          };
+        }
         return null;
       }
 

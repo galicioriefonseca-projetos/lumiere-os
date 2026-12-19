@@ -73,6 +73,7 @@
   ],
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/index.ts" },
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
+    { "source": "/__/auth/(.*)", "destination": "https://lumiereos-11a95.firebaseapp.com/__/auth/$1" },
+    { "source": "/((?!api/|__/auth/).*)", "destination": "/index.html" }
   ]
 }
