@@ -740,6 +740,30 @@ clientPortalRoutes.post("/clients-with-invite", async (req, res) => {
 // ----------------------------------------------------
 // 3.2 LISTAR CLIENTES DA AGÊNCIA (PARA SELEÇÃO DE RELATÓRIOS E PORTAL)
 // ----------------------------------------------------
+/**
+ * Remove cadastros de cliente vazios (sem nome, contato, e-mail nem telefone), sobra de um erro antigo
+ * que gravava só portalAccessEnabled/status ao pausar o portal de cliente já excluído. Só a agência.
+ */
+const EMPTY_CLIENT_KEYS = new Set(["id", "portalAccessEnabled", "status", "updatedAt", "archived"]);
+clientPortalRoutes.post("/clients/cleanup-empty", async (req, res) => {
+  try {
+    const { salonId } = await getGfAgencyContext(req);
+    if (!salonId) return res.status(403).json({ error: "Agência não identificada." });
+    const adminDb = getAdminDb();
+    const snap = await adminDb.collection(`salons/${salonId}/clients`).get();
+    const empty = snap.docs.filter((d: any) => Object.keys(d.data() || {}).every((k) => EMPTY_CLIENT_KEYS.has(k)));
+    for (let i = 0; i < empty.length; i += 400) {
+      const batch = adminDb.batch();
+      empty.slice(i, i + 400).forEach((d: any) => batch.delete(d.ref));
+      await batch.commit();
+    }
+    return res.json({ removed: empty.length, ids: empty.map((d: any) => d.id) });
+  } catch (error: any) {
+    console.error("[ClientPortal cleanup-empty]", error);
+    return res.status(500).json({ error: "Não foi possível limpar os cadastros vazios." });
+  }
+});
+
 clientPortalRoutes.get("/clients", async (req, res) => {
   try {
     const { salonId } = await getAuthenticatedUserAndSalon(req);
