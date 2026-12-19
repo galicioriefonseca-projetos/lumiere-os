@@ -25,13 +25,14 @@ const inputClass =
 
 function GfMark({ size = 44 }: { size?: number }) {
   return (
-    <div
-      className="rounded-full flex items-center justify-center font-black tracking-tight shrink-0"
-      style={{ width: size, height: size, background: '#FFFFFF', color: GF.navy, fontSize: size * 0.38, boxShadow: `inset 0 0 0 3px ${GF.green}` }}
-      aria-hidden
-    >
-      GF
-    </div>
+    <img
+      src="/gf-logo.webp"
+      alt="GF Soluções Digitais"
+      width={size}
+      height={size}
+      className="rounded-full shrink-0"
+      style={{ width: size, height: size, boxShadow: `0 0 0 2px ${GF.green}` }}
+    />
   );
 }
 
@@ -176,7 +177,7 @@ export default function GfClientLoginPage() {
       >
         <div className="absolute -right-24 -bottom-24 w-80 h-80 rounded-full opacity-20" style={{ background: GF.green }} aria-hidden />
         <div className="relative flex items-center gap-3">
-          <GfMark />
+          <GfMark size={64} />
           <div className="leading-tight">
             <p className="font-bold text-base">GF Soluções Digitais</p>
             <p className="text-xs text-white/70">Área do Cliente</p>
