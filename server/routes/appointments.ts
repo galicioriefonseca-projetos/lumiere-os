@@ -17,6 +17,7 @@ import {
   isEncryptedSecret,
   isTokenEncryptionConfigured,
   normalizeStatusEvent,
+  type CloudSendResult,
   sendCloudMessage,
   sendCloudTemplate,
   shouldAdvanceStatus,
@@ -24,7 +25,12 @@ import {
   verifyMetaSignature,
   type MetaStatusEvent,
 } from "../whatsapp/cloudApi.js";
-import { recordWhatsAppSend } from "../lumi/creditWallet.js";
+import {
+  cancelOutgoingReservation,
+  isWhatsAppMessageLimitReached,
+  recordWhatsAppPricing,
+  tryReserveOutgoing,
+} from "../whatsapp/usageCounter.js";
 import { waitUntil } from "@vercel/functions";
 import { handleInboundForAutoReply } from "../lumi/autoAttendant.js";
 import { legacyServiceKey, normalizeName } from "../../src/lib/legacyAgendaImport.js";
@@ -842,6 +848,7 @@ async function dispatchAppointmentConfirmation(input: ConfirmationDispatchInput)
 
     const waAccessToken = decryptSecret(waConfig.accessToken);
     let sentWith: "template" | "interactive" | undefined;
+    let whatsappLimitReached = false;
 
     if (waConfig.enabled && waConfig.phoneNumberId && waAccessToken && cleanPhone) {
       const confirmPayload = `CONFIRM_APPT|${salonId}|${appointmentId}|${confirmToken}`;
@@ -851,7 +858,13 @@ async function dispatchAppointmentConfirmation(input: ConfirmationDispatchInput)
       // Mensagem iniciada pelo salão: fora da janela de 24h a Meta só aceita MODELO APROVADO.
       // Ordem das variáveis do modelo: {{1}} cliente, {{2}} salão, {{3}} serviço,
       // {{4}} profissional, {{5}} data, {{6}} hora. Botões: 1 Confirmar, 2 Cancelar.
-      const result = templateName
+      // Confere o limite de mensagens do mês definido pela proprietária e já conta o envio
+      // (modelo ou resposta). Se a Meta recusar, a reserva é desfeita.
+      const { reservation, limitError } = await tryReserveOutgoing(salonId, templateName ? "template" : "service");
+
+      const result = limitError
+        ? ({ ok: false, error: limitError.message } as CloudSendResult)
+        : templateName
         ? await sendCloudTemplate(waConfig.phoneNumberId, waAccessToken, {
             to: cleanPhone,
             templateName,
@@ -907,8 +920,9 @@ async function dispatchAppointmentConfirmation(input: ConfirmationDispatchInput)
             updatedAt: now,
           })
           .catch((e) => console.error("[WhatsApp] Falha ao registrar mensagem enviada", e));
-        await recordWhatsAppSend(salonId, templateName ? "template" : "service");
       } else {
+        if (reservation) await cancelOutgoingReservation(salonId, reservation);
+        if (limitError) whatsappLimitReached = true;
         cloudApiError =
           result.errorCode === 131047 && !templateName
             ? "A cliente não conversou com o salão nas últimas 24 horas. Para enviar a confirmação automática, cadastre o nome do modelo aprovado na Meta nas configurações do WhatsApp."
@@ -917,7 +931,7 @@ async function dispatchAppointmentConfirmation(input: ConfirmationDispatchInput)
     }
 
     if (input.onlyIfCloudSent && !sentViaCloudApi) {
-      return { sentViaCloudApi, sentWith, cloudApiError, whatsappUrl, confirmUrl, messageText, phoneFound: Boolean(cleanPhone) };
+      return { sentViaCloudApi, sentWith, cloudApiError, whatsappLimitReached, whatsappUrl, confirmUrl, messageText, phoneFound: Boolean(cleanPhone) };
     }
 
     await apptRef.set(
@@ -936,7 +950,7 @@ async function dispatchAppointmentConfirmation(input: ConfirmationDispatchInput)
       { merge: true }
     );
 
-    return { sentViaCloudApi, sentWith, cloudApiError, whatsappUrl, confirmUrl, messageText, phoneFound: Boolean(cleanPhone) };
+    return { sentViaCloudApi, sentWith, cloudApiError, whatsappLimitReached, whatsappUrl, confirmUrl, messageText, phoneFound: Boolean(cleanPhone) };
 }
 
 /** Data de amanhã no fuso de Brasília (AAAA-MM-DD). */
@@ -968,6 +982,10 @@ export async function runDayBeforeConfirmations(baseOrigin: string) {
     if (await whatsappAutoSendBlocked(salonId)) {
       summary.skipped += 1;
       continue; // limite mensal do WhatsApp atingido: envios automáticos param
+    }
+    if (await isWhatsAppMessageLimitReached(salonId)) {
+      summary.skipped += 1;
+      continue; // limite de mensagens do mês atingido: aguarda a proprietária liberar no CRM
     }
     summary.salons += 1;
     const appts = await adminDb.collection(`salons/${salonId}/appointments`).where("date", "==", date).get();
@@ -1901,6 +1919,10 @@ async function applyDeliveryStatuses(
       for (const raw of statuses) {
         const st = normalizeStatusEvent(raw);
         if (!st) continue;
+        // A Meta cobra na ENTREGA: conta cada mensagem uma vez, cobrada ou grátis, como ela informou.
+        if ((st.status === "delivered" || st.status === "read") && st.billable !== undefined) {
+          await recordWhatsAppPricing(salonId, st.waMessageId, st.billable, st.pricingCategory, st.timestampMs);
+        }
         const msgRef = adminDb.doc(`salons/${salonId}/whatsappMessages/${st.waMessageId}`);
         const msgSnap = await msgRef.get().catch(() => null);
         const msg = msgSnap?.exists ? msgSnap.data() || {} : {};

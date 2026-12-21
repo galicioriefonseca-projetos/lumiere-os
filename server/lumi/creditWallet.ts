@@ -80,6 +80,8 @@ export async function getWallet(salonId: string) {
     balance: Number(d.balance || 0),
     monthlyLimitCredits: Number(d.monthlyLimitCredits || 0),
     whatsappMonthlyLimitBrl: Number(d.whatsappMonthlyLimitBrl || 0),
+    whatsappMonthlyLimitMessages: Number(d.whatsappMonthlyLimitMessages || 0),
+    whatsappAlertAtMessages: Number(d.whatsappAlertAtMessages || 0),
     totalPurchased: Number(d.totalPurchased || 0),
     totalGranted: Number(d.totalGranted || 0),
     totalConsumed: Number(d.totalConsumed || 0),
@@ -115,7 +117,25 @@ export interface MonthlyUsage {
   month: string;
   totalCredits: number;
   lumi: Record<string, { count: number; credits: number }>;
-  whatsapp: { template: number; service: number };
+  whatsapp: {
+    template: number;
+    service: number;
+    /** Confirmadas como cobradas pela Meta no webhook de status, por categoria. */
+    billable: Record<string, number>;
+    /** Confirmadas como grátis pela Meta no webhook de status, por categoria. */
+    free: Record<string, number>;
+  };
+}
+
+function countMap(raw: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (raw && typeof raw === "object") {
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      const n = Number(v);
+      if (Number.isFinite(n) && n > 0) out[k] = n;
+    }
+  }
+  return out;
 }
 
 export async function getMonthlyUsage(salonId: string, month: string): Promise<MonthlyUsage> {
@@ -132,6 +152,8 @@ export async function getMonthlyUsage(salonId: string, month: string): Promise<M
     whatsapp: {
       template: Number(d.whatsapp?.template || 0),
       service: Number(d.whatsapp?.service || 0),
+      billable: countMap(d.whatsapp?.billable),
+      free: countMap(d.whatsapp?.free),
     },
   };
 }
@@ -200,7 +222,11 @@ export async function commitReservation(
   return committed;
 }
 
-/** Conta uma mensagem de WhatsApp enviada pela API oficial (para estimar o custo cobrado pela Meta). */
+/**
+ * Conta uma mensagem de WhatsApp enviada pela API oficial, sem conferir limite.
+ * Os envios do sistema usam `reserveOutgoing` (server/whatsapp/usageCounter.ts), que confere o
+ * limite de mensagens do mês e já conta. Mantido por compatibilidade.
+ */
 export async function recordWhatsAppSend(salonId: string, kind: "template" | "service"): Promise<void> {
   const month = monthKey();
   await usageRef(getAdminDb(), salonId, month)

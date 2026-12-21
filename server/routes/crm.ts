@@ -16,7 +16,11 @@ import {
 } from "../whatsapp/cloudApi.js";
 import { extractJson } from "../lumi/claudeClient.js";
 import { lumiErrorResponse, runLumi } from "../lumi/runLumi.js";
-import { recordWhatsAppSend } from "../lumi/creditWallet.js";
+import {
+  cancelOutgoingReservation,
+  isWhatsAppMessageLimitReached,
+  tryReserveOutgoing,
+} from "../whatsapp/usageCounter.js";
 import { attendantStats, decideAttendantReply, discardLumiDraft, loadAttendantSettings, sendLumiDraft } from "../lumi/autoAttendant.js";
 
 const router = Router();
@@ -131,12 +135,18 @@ router.post("/messages/send", adminLimiter, async (req: Request, res: Response) 
     const waSnap = await adminDb.doc(`salons/${salonId}/integrations/whatsapp`).get();
     const waConfig = waSnap.exists ? waSnap.data() : null;
     if (waConfig?.enabled && waConfig?.phoneNumberId && waConfig?.accessToken && cleanPhone) {
+      // Limite de mensagens do mês definido pela proprietária: confere e já conta o envio.
+      const { reservation, limitError } = await tryReserveOutgoing(salonId, "service");
+      if (limitError) {
+        return res.status(402).json({ code: limitError.code, error: limitError.message, limit: limitError.limit });
+      }
       const cloudRes = await sendWhatsAppCloudText(
         String(waConfig.phoneNumberId),
         String(waConfig.accessToken),
         cleanPhone,
         formattedBody
       );
+      if (!cloudRes.ok && reservation) await cancelOutgoingReservation(salonId, reservation);
       sentViaCloudApi = cloudRes.ok;
       waMessageId = cloudRes.waMessageId;
       cloudApiError = cloudRes.error;
@@ -177,7 +187,6 @@ router.post("/messages/send", adminLimiter, async (req: Request, res: Response) 
           updatedAt: now,
         })
         .catch(() => null);
-      await recordWhatsAppSend(salonId, "service");
     }
 
     // Compute SLA firstResponseMs if this is the first response after lastInboundAt
@@ -320,14 +329,24 @@ router.post("/messages/send-media", adminLimiter, async (req: Request, res: Resp
       return res.status(503).json({ error: "WhatsApp oficial não está conectado neste salão." });
     }
 
+    const { reservation, limitError } = await tryReserveOutgoing(salonId, "service");
+    if (limitError) {
+      return res.status(402).json({ code: limitError.code, error: limitError.message, limit: limitError.limit });
+    }
     const upload = await uploadCloudMedia(String(wa.phoneNumberId), token, bytes, mimeType, fileName);
-    if (upload.ok === false) return res.status(502).json({ error: upload.error });
+    if (upload.ok === false) {
+      if (reservation) await cancelOutgoingReservation(salonId, reservation);
+      return res.status(502).json({ error: upload.error });
+    }
 
     const mediaObject: Record<string, unknown> = { id: upload.mediaId };
     if (caption && kind.type !== "audio") mediaObject.caption = caption;
     if (kind.type === "document") mediaObject.filename = fileName;
     const sent = await sendCloudMessage(String(wa.phoneNumberId), token, { to, type: kind.type, [kind.type]: mediaObject });
-    if (!sent.ok) return res.status(502).json({ error: sent.error || "A Meta recusou o envio." });
+    if (!sent.ok) {
+      if (reservation) await cancelOutgoingReservation(salonId, reservation);
+      return res.status(502).json({ error: sent.error || "A Meta recusou o envio." });
+    }
 
     const now = Date.now();
     const name = attendantName?.trim() || "Equipe";
@@ -355,7 +374,6 @@ router.post("/messages/send-media", adminLimiter, async (req: Request, res: Resp
         .doc(`salons/${salonId}/whatsappMessages/${sent.waMessageId}`)
         .set({ waMessageId: sent.waMessageId, kind: "crm_reply", sentWith: kind.type, conversationId, crmMessageId: msgRef.id, toPhone: to, status: "accepted", createdAt: now, updatedAt: now })
         .catch(() => null);
-      await recordWhatsAppSend(salonId, "service");
     }
     await convRef.set(
       {
@@ -803,6 +821,12 @@ router.post("/campaigns/dispatch", adminLimiter, async (req: Request, res: Respo
         error: "O limite mensal do WhatsApp definido pelo salão foi atingido. A proprietária pode ajustá-lo em Minha assinatura → Créditos e gastos.",
       });
     }
+    if (await isWhatsAppMessageLimitReached(salonId)) {
+      return res.status(402).json({
+        code: "WHATSAPP_MESSAGE_LIMIT",
+        error: "O salão chegou ao limite de mensagens do WhatsApp deste mês. As próximas podem ser cobradas pela Meta. A proprietária pode liberar mais mensagens no CRM.",
+      });
+    }
 
     const waSnap = await adminDb.doc(`salons/${salonId}/integrations/whatsapp`).get();
     const waConfig = waSnap.exists ? waSnap.data() : null;
@@ -822,16 +846,20 @@ router.post("/campaigns/dispatch", adminLimiter, async (req: Request, res: Respo
       let statusReason = "Registrado via fila do CRM";
 
       if (cloudEnabled) {
-        const cloudRes = await sendWhatsAppCloudText(
-          String(waConfig!.phoneNumberId),
-          String(waConfig!.accessToken),
-          cleanPhone,
-          recipient.renderedMessage
-        );
+        const { reservation, limitError } = await tryReserveOutgoing(salonId, "service");
+        const cloudRes = !limitError
+          ? await sendWhatsAppCloudText(
+              String(waConfig!.phoneNumberId),
+              String(waConfig!.accessToken),
+              cleanPhone,
+              recipient.renderedMessage
+            )
+          : { ok: false, error: "Limite de mensagens do mês atingido. A proprietária pode liberar mais no CRM." };
         if (cloudRes.ok) {
           sentCloudCount += 1;
           statusReason = "Enviado via WhatsApp Cloud API";
         } else {
+          if (reservation) await cancelOutgoingReservation(salonId, reservation);
           status = "failed";
           statusReason = cloudRes.error || "Falha na Cloud API";
         }

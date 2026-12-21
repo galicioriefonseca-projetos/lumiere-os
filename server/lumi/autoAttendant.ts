@@ -4,7 +4,11 @@ import { getAdminDb } from "../shared/firebaseAdmin.js";
 import { decryptSecret, sendCloudText } from "../whatsapp/cloudApi.js";
 import { formatBrazilPhoneE164 } from "../services/crmWebhookSync.js";
 import { notifySalonManagers } from "../services/fcmNotifications.js";
-import { recordWhatsAppSend } from "./creditWallet.js";
+import {
+  cancelOutgoingReservation,
+  isWhatsAppMessageLimitReached,
+  tryReserveOutgoing,
+} from "../whatsapp/usageCounter.js";
 import { runLumi } from "./runLumi.js";
 import {
   AVAILABILITY_DAYS,
@@ -370,7 +374,11 @@ async function sendAndRecordOutbound(params: {
   const accessToken = decryptSecret(wa.accessToken);
   const toPhone = formatBrazilPhoneE164(String(conv.clientPhone || ""));
   if (!accessToken || !toPhone) return { ok: false, error: "token ou telefone ausente" };
+  // Confere o limite de mensagens do mês (definido pela proprietária) e já conta o envio.
+  const { reservation, limitError } = await tryReserveOutgoing(salonId, "service");
+  if (limitError) return { ok: false, error: limitError.message };
   const sent = await sendCloudText(String(wa.phoneNumberId), accessToken, toPhone, params.text);
+  if (!sent.ok && reservation) await cancelOutgoingReservation(salonId, reservation);
   const now = Date.now();
   const msgRef = adminDb.collection(`salons/${salonId}/crmConversations/${conversationId}/messages`).doc();
   await msgRef.set({
@@ -392,7 +400,6 @@ async function sendAndRecordOutbound(params: {
       .doc(`salons/${salonId}/whatsappMessages/${sent.waMessageId}`)
       .set({ waMessageId: sent.waMessageId, kind: "lumi_attendant", sentWith: "text", conversationId, crmMessageId: msgRef.id, toPhone, status: "accepted", createdAt: now, updatedAt: now })
       .catch(() => null);
-    await recordWhatsAppSend(salonId, "service").catch(() => null);
   }
   await adminDb.doc(`salons/${salonId}/crmConversations/${conversationId}`).set(
     {
@@ -535,6 +542,7 @@ export async function handleInboundForAutoReply(params: {
     const wa = waSnap.data() || {};
     if (!wa.enabled || !wa.phoneNumberId || !wa.accessToken) return { outcome: "skipped", reply: "", detail: "WhatsApp oficial não conectado" };
     if (await whatsappAutoSendBlocked(salonId)) return { outcome: "skipped", reply: "", detail: "limite mensal do WhatsApp atingido" };
+    if (await isWhatsAppMessageLimitReached(salonId)) return { outcome: "skipped", reply: "", detail: "limite de mensagens do mês atingido" };
 
     // 1) Uma execução por mensagem (a Meta pode reenviar o mesmo evento)
     const runId = params.waMessageId && SAFE_ID.test(params.waMessageId.replace(/[^a-zA-Z0-9_-]/g, "_"))

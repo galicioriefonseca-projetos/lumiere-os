@@ -61,6 +61,11 @@ vi.mock('../server/whatsapp/cloudApi.js', () => ({ sendCloudText, decryptSecret:
 const notifySalonManagers = vi.hoisted(() => vi.fn(async () => ({ inAppCreated: true, pushSentCount: 1 })));
 vi.mock('../server/services/fcmNotifications.js', () => ({ notifySalonManagers }));
 vi.mock('../server/lumi/creditWallet.js', () => ({ recordWhatsAppSend: async () => undefined }));
+vi.mock('../server/whatsapp/usageCounter.js', () => ({
+  tryReserveOutgoing: async () => ({ reservation: { month: '2026-12', kind: 'service' }, limitError: null }),
+  cancelOutgoingReservation: async () => undefined,
+  isWhatsAppMessageLimitReached: async () => false,
+}));
 
 import { discardLumiDraft, handleInboundForAutoReply, sendLumiDraft } from '../server/lumi/autoAttendant.js';
 

@@ -808,6 +808,13 @@ service cloud.firestore {
       );
     }
 
+    // Consumo do mês (créditos da Lumi + contador do WhatsApp). Só leitura, para o contador em
+    // tempo real no CRM. Escrita exclusiva do servidor (Admin SDK).
+    match /salons/{salonId}/usageMonthly/{month} {
+      allow read: if canManageSalon(salonId);
+      allow write: if false;
+    }
+
     // Fallback Catch-All for any other subcollections under salons
     match /salons/{salonId}/{collectionName}/{docId} {
       allow read, write: if isPlatformAdmin();
