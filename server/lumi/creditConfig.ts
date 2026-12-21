@@ -98,8 +98,19 @@ export const lumiCreditConfigSchema = z.object({
   packs: z.array(creditPackSchema).min(1).max(10),
   /** Tarifas da Meta (USD por mensagem entregue), só para ESTIMATIVA do custo do WhatsApp do salão. */
   whatsappRates: z.object({
+    /** Modelo de utilidade (ex.: confirmação de horário). Cobrado desde a 1ª mensagem (01/10/2026). */
     utilityTemplateUsd: z.number().min(0).max(5),
+    /** Modelo de marketing. Sem valor, a estimativa usa o de utilidade (fica abaixo do real). */
+    marketingTemplateUsd: z.number().min(0).max(5).optional(),
+    /** Modelo de autenticação. Sem valor, a estimativa usa o de utilidade. */
+    authenticationTemplateUsd: z.number().min(0).max(5).optional(),
+    /** Resposta (mensagem de serviço) entregue além da franquia grátis do mês. */
     serviceUsd: z.number().min(0).max(5),
+    /**
+     * Franquia grátis de respostas por número por mês. Desde 01/10/2026 a Meta dá 1.000
+     * (developers.facebook.com/docs/whatsapp/pricing/updates-to-pricing). Também é o número do
+     * aviso "franquia grátis atingida" no CRM.
+     */
     serviceFreePerMonth: z.number().int().min(0).max(1_000_000),
   }),
 });
@@ -134,6 +145,7 @@ export const DEFAULT_LUMI_CREDIT_CONFIG: LumiCreditConfig = {
   whatsappRates: {
     // Referência pública para o Brasil (utilidade, faixa até 250 mil/mês). Conferir a tabela oficial da Meta.
     utilityTemplateUsd: 0.0068,
+    // Desde 01/10/2026: 1.000 respostas grátis por número por mês; depois, preço por resposta entregue.
     serviceUsd: 0.0068,
     serviceFreePerMonth: 1000,
   },

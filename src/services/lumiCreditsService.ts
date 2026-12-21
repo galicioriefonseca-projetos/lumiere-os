@@ -37,7 +37,14 @@ export interface LumiCreditConfig {
   actionPrices: Record<LumiFeature, number>;
   modelPrices: Record<string, { inputPerMTok: number; outputPerMTok: number }>;
   packs: LumiCreditPack[];
-  whatsappRates: { utilityTemplateUsd: number; serviceUsd: number; serviceFreePerMonth: number };
+  whatsappRates: {
+    utilityTemplateUsd: number;
+    marketingTemplateUsd?: number;
+    authenticationTemplateUsd?: number;
+    /** Legado (modelo de conversas encerrado em 01/07/2025). */
+    serviceUsd: number;
+    serviceFreePerMonth: number;
+  };
 }
 
 export interface LumiActionPrice {
@@ -50,13 +57,20 @@ export interface LumiMonthlyUsage {
   month: string;
   totalCredits: number;
   lumi: Record<string, { count: number; credits: number }>;
-  whatsapp: { template: number; service: number };
+  whatsapp: { template: number; service: number; billable?: Record<string, number>; free?: Record<string, number> };
 }
 
 export interface WhatsAppCostEstimate {
   templates: number;
   serviceMessages: number;
+  /** Franquia grátis de respostas por mês (Meta: 1.000 por número desde 01/10/2026). */
   freeServiceMessages: number;
+  /** Respostas além da franquia (cobradas). */
+  paidServiceMessages?: number;
+  /** Mensagens que a Meta confirmou como cobradas. */
+  billableConfirmed?: number;
+  /** Modelos enviados sem confirmação da Meta ainda (estimados como utilidade). */
+  pendingTemplates?: number;
   estimatedBrl: number;
   perTemplateBrl: number;
   perServiceBrl: number;
@@ -170,6 +184,62 @@ export function setWhatsappMonthlyLimit(whatsappMonthlyLimitBrl: number) {
   return authedFetch<{ whatsappMonthlyLimitBrl: number }>('/api/lumi/wallet/whatsapp-limit', {
     method: 'PUT',
     body: JSON.stringify({ whatsappMonthlyLimitBrl }),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Contador e limite de mensagens do WhatsApp (CRM)
+// ---------------------------------------------------------------------------
+
+export interface WhatsAppLimitRelease {
+  month: string;
+  extraMessages: number;
+  untilMonthEnd: boolean;
+  releasedAt?: number;
+}
+
+export interface WhatsAppUsageResponse {
+  salonId: string;
+  canManageLimit: boolean;
+  month: string;
+  counts: { template: number; service: number; billable: Record<string, number>; free: Record<string, number> };
+  /** Tudo o que o salão enviou pelo sistema no mês (respostas + modelos). É o que conta para o limite. */
+  sentTotal: number;
+  /** Franquia grátis de respostas por número por mês (Meta: 1.000 desde 01/10/2026). */
+  freeServicePerMonth: number;
+  serviceOverFranchise: number;
+  franchiseReached: boolean;
+  /** Respostas que a própria Meta já informou como cobradas. */
+  serviceBillableConfirmed: number;
+  limitMessages: number;
+  release: WhatsAppLimitRelease | null;
+  /** Limite do mês já com a liberação; null = sem limite. */
+  effectiveLimit: number | null;
+  blocked: boolean;
+  estimate: WhatsAppCostEstimate;
+}
+
+/** Código do servidor quando o limite de mensagens iniciadas pelo salão foi atingido. */
+export const WHATSAPP_MESSAGE_LIMIT = 'WHATSAPP_MESSAGE_LIMIT';
+
+export function getWhatsAppUsage(salonId: string) {
+  return authedFetch<WhatsAppUsageResponse>(`/api/lumi/whatsapp-usage?salonId=${encodeURIComponent(salonId)}`);
+}
+
+export function setWhatsAppMessageLimit(salonId: string, limitMessages: number) {
+  return authedFetch<{ limitMessages: number }>('/api/lumi/wallet/whatsapp-message-limit', {
+    method: 'PUT',
+    body: JSON.stringify({ salonId, limitMessages }),
+  });
+}
+
+export function releaseWhatsAppMessageLimit(
+  salonId: string,
+  params: { extraMessages?: number; untilMonthEnd?: boolean }
+) {
+  return authedFetch<{ release: WhatsAppLimitRelease }>('/api/lumi/wallet/whatsapp-message-limit/release', {
+    method: 'POST',
+    body: JSON.stringify({ salonId, ...params }),
   });
 }
 

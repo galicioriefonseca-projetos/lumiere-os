@@ -1,4 +1,9 @@
 import { whatsappEstimate } from "../lumi/usageAlerts.js";
+import {
+  getWhatsAppUsageStatus,
+  releaseWhatsAppMessageLimit,
+  setWhatsAppMessageLimit,
+} from "../whatsapp/usageCounter.js";
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { env } from "../config/env.js";
@@ -47,6 +52,9 @@ import { LUMI_WALLET_ROLES, LumiAccessError, requirePlatformAdmin, resolveLumiCa
  * Carteira de créditos da Lumi IA.
  *  GET  /api/lumi/wallet                -> saldo, preços, consumo do mês, projeção, estimativa WhatsApp
  *  PUT  /api/lumi/wallet/limit          -> limite mensal de créditos do salão
+ *  GET  /api/lumi/whatsapp-usage        -> contador de mensagens do WhatsApp do mês (CRM)
+ *  PUT  /api/lumi/wallet/whatsapp-message-limit         -> limite de mensagens enviadas no mês
+ *  POST /api/lumi/wallet/whatsapp-message-limit/release -> libera o limite no mês corrente
  *  POST /api/lumi/purchase              -> gera a fatura do Asaas para um pacote (dono/admin)
  *  GET  /api/lumi/admin/config          -> regras comerciais (Master)
  *  PUT  /api/lumi/admin/config          -> salva regras; recusa preço abaixo do custo (Master)
@@ -168,6 +176,67 @@ router.put("/wallet/whatsapp-limit", adminLimiter, async (req: Request, res: Res
     const { whatsappMonthlyLimitBrl } = whatsappLimitSchema.parse(req.body);
     await setWhatsappMonthlyLimit(caller.salonId, whatsappMonthlyLimitBrl, caller.uid);
     return res.json({ whatsappMonthlyLimitBrl });
+  } catch (err) {
+    return handleError(res, err);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Contador e limite de mensagens do WhatsApp (CRM)
+// ---------------------------------------------------------------------------
+
+/** Contador do mês: respostas x franquia grátis, modelos, o que a Meta cobrou e o limite do salão. */
+router.get("/whatsapp-usage", adminLimiter, async (req: Request, res: Response) => {
+  try {
+    const caller = await resolveLumiCaller(req, LUMI_WALLET_ROLES, req.query.salonId);
+    const config = await getLumiCreditConfig();
+    const [status, usage] = await Promise.all([
+      getWhatsAppUsageStatus(caller.salonId, config.whatsappRates.serviceFreePerMonth),
+      getMonthlyUsage(caller.salonId, monthKey()),
+    ]);
+    return res.json({
+      salonId: caller.salonId,
+      canManageLimit: ["owner", "admin", "platform_admin"].includes(caller.role),
+      ...status,
+      estimate: whatsappEstimate(config, usage),
+    });
+  } catch (err) {
+    return handleError(res, err);
+  }
+});
+
+const whatsappMessageLimitSchema = z.object({
+  limitMessages: z.number().int().min(0).max(1_000_000),
+});
+
+/** Limite de mensagens enviadas pelo sistema por mês (0 = sem limite). Volta a contar todo dia 1º. */
+router.put("/wallet/whatsapp-message-limit", adminLimiter, async (req: Request, res: Response) => {
+  try {
+    const caller = await resolveLumiCaller(req, new Set(["owner", "admin"]), req.body?.salonId);
+    const { limitMessages } = whatsappMessageLimitSchema.parse(req.body);
+    await setWhatsAppMessageLimit(caller.salonId, limitMessages, caller.uid);
+    return res.json({ limitMessages });
+  } catch (err) {
+    return handleError(res, err);
+  }
+});
+
+const whatsappReleaseSchema = z
+  .object({
+    extraMessages: z.number().int().min(1).max(100_000).optional(),
+    untilMonthEnd: z.boolean().optional(),
+  })
+  .refine((v) => Boolean(v.extraMessages) || v.untilMonthEnd === true, {
+    message: "Informe quantas mensagens liberar ou libere até o fim do mês.",
+  });
+
+/** Libera o envio depois do limite, só neste mês. A proprietária confirma que as próximas podem ser cobradas. */
+router.post("/wallet/whatsapp-message-limit/release", adminLimiter, async (req: Request, res: Response) => {
+  try {
+    const caller = await resolveLumiCaller(req, new Set(["owner", "admin"]), req.body?.salonId);
+    const params = whatsappReleaseSchema.parse(req.body);
+    const release = await releaseWhatsAppMessageLimit(caller.salonId, params, caller.uid);
+    return res.json({ release });
   } catch (err) {
     return handleError(res, err);
   }

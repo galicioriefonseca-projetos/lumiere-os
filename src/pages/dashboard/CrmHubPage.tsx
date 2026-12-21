@@ -40,6 +40,7 @@ import { CrmCampaignsView } from '@/components/crmHub/CrmCampaignsView';
 import { CrmAnalyticsDashboard } from '@/components/crmHub/CrmAnalyticsDashboard';
 import { CrmTeamAndSettingsView } from '@/components/crmHub/CrmTeamAndSettingsView';
 import ClientDetailsDrawer from '@/components/crm/ClientDetailsDrawer';
+import { WhatsAppUsageCounter } from '@/components/crmHub/WhatsAppUsageCounter';
 
 type CrmHubTab = 'inbox' | 'funnel' | 'campaigns' | 'analytics' | 'settings';
 
@@ -57,6 +58,8 @@ export default function CrmHubPage() {
   const hasCrmAccess = ['owner', 'admin', 'manager', 'receptionist', 'attendant', 'platform_admin'].includes(
     userRole
   );
+  // Contador de mensagens do WhatsApp: só para quem gerencia o salão (a API recusa os demais).
+  const canSeeWhatsAppUsage = ['owner', 'admin', 'manager', 'platform_admin'].includes(userRole);
   const currentUserName =
     userData?.fullName || currentUser?.displayName || currentUser?.email || 'Equipe';
 
@@ -276,6 +279,8 @@ export default function CrmHubPage() {
           </Link>
         </div>
       </div>
+
+      {canSeeWhatsAppUsage && <WhatsAppUsageCounter salonId={salonId} />}
 
       {activeTab === 'inbox' && (
         <CrmInboxView
