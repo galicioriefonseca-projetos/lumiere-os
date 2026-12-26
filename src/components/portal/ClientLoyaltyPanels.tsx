@@ -33,8 +33,9 @@ export function AgencyWorkLogCard({ deliverables, agencyName }: { deliverables: 
   const currentMonth = today.slice(0, 7);
 
   const { thisMonth, upcoming, pastMonths } = useMemo(() => {
+    // Feito = concluído com data até hoje; concluído com data futura = programado
     const done = deliverables
-      .filter((d) => d.status === 'completed' && /^\d{4}-\d{2}-\d{2}$/.test(d.dueDate || ''))
+      .filter((d) => d.status === 'completed' && /^\d{4}-\d{2}-\d{2}$/.test(d.dueDate || '') && d.dueDate <= today)
       .sort((a, b) => b.dueDate.localeCompare(a.dueDate));
     const byMonth = new Map<string, ClientDeliverable[]>();
     done.forEach((d) => {
@@ -45,9 +46,9 @@ export function AgencyWorkLogCard({ deliverables, agencyName }: { deliverables: 
     return {
       thisMonth: byMonth.get(currentMonth) || [],
       upcoming: deliverables
-        .filter((d) => d.status !== 'completed' && (d.dueDate || '') >= today)
+        .filter((d) => (d.status === 'completed' ? (d.dueDate || '') > today : (d.dueDate || '') >= today))
         .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
-        .slice(0, 4),
+        .slice(0, 8),
       pastMonths: [...byMonth.entries()].filter(([k]) => k !== currentMonth).slice(0, 6),
     };
   }, [deliverables, currentMonth, today]);
@@ -60,6 +61,25 @@ export function AgencyWorkLogCard({ deliverables, agencyName }: { deliverables: 
       return acc;
     }, {})
   );
+
+  /** Mesma entrega em vários dias vira uma linha só, com as datas. */
+  const renderGrouped = (list: ClientDeliverable[]) => {
+    const map = new Map<string, ClientDeliverable[]>();
+    list.forEach((d) => map.set(d.title, [...(map.get(d.title) || []), d]));
+    return [...map.entries()].map(([title, ds]) => {
+      if (ds.length === 1) return renderItem(ds[0]);
+      const dates = ds.map((d) => formatDay(d.dueDate)).sort((a, b) => a.split('/').reverse().join().localeCompare(b.split('/').reverse().join()));
+      return (
+        <li key={title} className="flex items-start gap-2 text-xs">
+          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 mt-0.5 shrink-0" />
+          <span className="flex-1 min-w-0">
+            <span className="text-white">{title}</span> <span className="text-[#DFC498] font-semibold">× {ds.length}</span>
+            <span className="block text-[10px] text-[#8FAEA2] font-mono">{dates.join(' · ')}</span>
+          </span>
+        </li>
+      );
+    });
+  };
 
   const renderItem = (d: ClientDeliverable) => (
     <li key={d.id} className="flex items-start gap-2 text-xs">
@@ -100,7 +120,7 @@ export function AgencyWorkLogCard({ deliverables, agencyName }: { deliverables: 
                 {(CATEGORY[cat] || CATEGORY.geral).icon} {(CATEGORY[cat] || CATEGORY.geral).label}
                 <span className="text-[#8FAEA2] font-normal normal-case">({items.length})</span>
               </div>
-              <ul className="space-y-1.5">{items.map(renderItem)}</ul>
+              <ul className="space-y-1.5">{renderGrouped(items)}</ul>
             </div>
           ))}
         </div>
@@ -108,12 +128,13 @@ export function AgencyWorkLogCard({ deliverables, agencyName }: { deliverables: 
 
       {upcoming.length > 0 && (
         <div className="space-y-1.5">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-[#8FAEA2]">Próximas entregas</div>
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-[#8FAEA2]">Programado e próximas entregas</div>
           <ul className="space-y-1">
             {upcoming.map((d) => (
               <li key={d.id} className="flex items-center gap-2 text-xs text-white">
                 <Clock className="w-3.5 h-3.5 text-[#DFC498] shrink-0" />
                 <span className="flex-1 min-w-0 truncate">{d.title}</span>
+                {d.status === 'completed' && <span className="text-[10px] text-sky-300 border border-sky-400/30 rounded-full px-1.5">programado</span>}
                 <span className="text-[10px] text-[#8FAEA2] font-mono">{formatDay(d.dueDate)}</span>
               </li>
             ))}
@@ -138,7 +159,7 @@ export function AgencyWorkLogCard({ deliverables, agencyName }: { deliverables: 
               </button>
             ))}
           </div>
-          {openMonth && <ul className="space-y-1.5 pt-1">{(pastMonths.find(([k]) => k === openMonth)?.[1] || []).map(renderItem)}</ul>}
+          {openMonth && <ul className="space-y-1.5 pt-1">{renderGrouped(pastMonths.find(([k]) => k === openMonth)?.[1] || [])}</ul>}
         </div>
       )}
     </section>
