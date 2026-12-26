@@ -54,6 +54,7 @@ import type { ClientSurvey } from '@/lib/clientSurvey';
 import { buildGrowthReport, parseYmd } from '@/lib/growthReport';
 import { openContractPdf } from '@/lib/contractFile';
 import GoogleBusinessMap from '@/components/maps/GoogleBusinessMap';
+import { AgencyWorkLogCard, ReviewRequestCard } from '@/components/portal/ClientLoyaltyPanels';
 
 interface ClientPortalData {
   agency: {
@@ -71,6 +72,7 @@ interface ClientPortalData {
     contactName: string;
     email: string;
     phone: string;
+    googleReviewUrl?: string;
   };
   reports: ClientReport[];
   contracts: ClientContract[];
@@ -408,6 +410,9 @@ export default function ClientPortalPage() {
         )}
 
         {/* Link da pesquisa já respondida/cancelada cai na Evolução */}
+        {activeTab === 'growth' && <AgencyWorkLogCard deliverables={deliverables} agencyName={agency.name} />}
+        {activeTab === 'growth' && <ReviewRequestCard googleReviewUrl={client.googleReviewUrl} businessName={client.name} />}
+
         {(activeTab === 'growth' || (activeTab === 'survey' && !shownSurvey)) && (
           <GrowthJourneyView
             report={growthReport}

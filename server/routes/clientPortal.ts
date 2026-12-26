@@ -1323,7 +1323,7 @@ clientPortalRoutes.get("/client-view", publicLimiter, async (req, res) => {
     const approvals: any[] = [];
     approvalsSnap.forEach(doc => {
       const data = doc.data();
-      if (isPreview || data.clientId === finalClientId || (data.clientEmail && String(data.clientEmail).toLowerCase() === userEmail)) {
+      if ((isPreview && !finalClientId) || data.clientId === finalClientId || (data.clientEmail && String(data.clientEmail).toLowerCase() === userEmail)) {
         approvals.push({ id: doc.id, ...data });
       }
     });
@@ -1333,7 +1333,7 @@ clientPortalRoutes.get("/client-view", publicLimiter, async (req, res) => {
     const tickets: any[] = [];
     ticketsSnap.forEach(doc => {
       const data = doc.data();
-      if (isPreview || data.clientId === finalClientId || (data.clientEmail && String(data.clientEmail).toLowerCase() === userEmail)) {
+      if ((isPreview && !finalClientId) || data.clientId === finalClientId || (data.clientEmail && String(data.clientEmail).toLowerCase() === userEmail)) {
         tickets.push({ id: doc.id, ...data });
       }
     });
@@ -1343,7 +1343,7 @@ clientPortalRoutes.get("/client-view", publicLimiter, async (req, res) => {
     const deliverables: any[] = [];
     deliverablesSnap.forEach(doc => {
       const data = doc.data();
-      if (isPreview || data.clientId === finalClientId || (data.clientEmail && String(data.clientEmail).toLowerCase() === userEmail)) {
+      if ((isPreview && !finalClientId) || data.clientId === finalClientId || (data.clientEmail && String(data.clientEmail).toLowerCase() === userEmail)) {
         deliverables.push({ id: doc.id, ...data });
       }
     });
@@ -1363,7 +1363,8 @@ clientPortalRoutes.get("/client-view", publicLimiter, async (req, res) => {
         name: userData?.companyName || clientInfo?.name || userData?.fullName || "Cliente",
         contactName: userData?.fullName || clientInfo?.contactName || "",
         email: user.email,
-        phone: userData?.phone || clientInfo?.phone || ""
+        phone: userData?.phone || clientInfo?.phone || "",
+        googleReviewUrl: String(clientInfo?.googleReviewUrl || "")
       },
       reports,
       contracts,
@@ -3252,36 +3253,73 @@ clientPortalRoutes.get("/deliverables", async (req, res) => {
   }
 });
 
+const DELIVERABLE_CATEGORIES = ["google_meu_negocio", "site_landing_page", "instagram", "geral"];
+
 clientPortalRoutes.post("/deliverables", async (req, res) => {
   try {
     const { salonId } = await getAuthenticatedUserAndSalon(req);
     if (!salonId) return res.status(403).json({ error: "Agência não identificada." });
-    
-    const { title, dueDate, category, notes, deliverableUrl, clientId, clientName } = req.body || {};
-    if (!title || !dueDate) {
-      return res.status(400).json({ error: "Título e data de entrega são obrigatórios." });
+
+    const b = req.body || {};
+    const title = String(b.title || "").trim().slice(0, 160);
+    const dueDate = String(b.dueDate || "").trim();
+    if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) {
+      return res.status(400).json({ error: "Informe o que foi feito e a data." });
+    }
+    const category = DELIVERABLE_CATEGORIES.includes(b.category) ? b.category : "geral";
+    const status = b.status === "completed" ? "completed" : "pending";
+    const deliverableUrl = String(b.deliverableUrl || "").trim();
+    if (deliverableUrl && !/^https:\/\/[^\s]+$/i.test(deliverableUrl)) {
+      return res.status(400).json({ error: "O link precisa começar com https://" });
     }
 
     const adminDb = getAdminDb();
+    const clientId = b.clientId ? String(b.clientId) : null;
+    let clientName = String(b.clientName || "").trim() || "Geral";
+    if (clientId) {
+      const clientSnap = await adminDb.collection(`salons/${salonId}/clients`).doc(clientId).get();
+      if (!clientSnap.exists) return res.status(404).json({ error: "Cliente não encontrado." });
+      clientName = String(clientSnap.data()?.name || clientName);
+    }
+
     const ref = adminDb.collection(`salons/${salonId}/deliverables`).doc();
     const now = Date.now();
     const payload = {
       id: ref.id,
       salonId,
-      clientId: clientId || null,
-      clientName: clientName || "Geral",
-      title: title.trim(),
+      clientId,
+      clientName,
+      title,
       dueDate,
-      category: category || "geral",
-      status: "pending",
-      notes: notes || "",
-      deliverableUrl: deliverableUrl || "",
+      category,
+      status,
+      notes: String(b.notes || "").trim().slice(0, 500),
+      deliverableUrl,
+      completedAt: status === "completed" ? now : null,
       createdAt: now
     };
     await ref.set(payload);
     return res.json({ success: true, data: payload });
   } catch (error: any) {
-    return res.status(500).json({ error: "Erro ao criar entregável." });
+    return res.status(500).json({ error: "Erro ao salvar a entrega." });
+  }
+});
+
+/** Link "Avalie no Google" do próprio cliente, para ele pedir avaliações pelo portal. */
+clientPortalRoutes.put("/clients/:id/review-link", async (req, res) => {
+  try {
+    const { salonId } = await getAuthenticatedUserAndSalon(req);
+    if (!salonId) return res.status(403).json({ error: "Agência não identificada." });
+    const url = String(req.body?.googleReviewUrl || "").trim();
+    if (url && !/^https:\/\/[^\s]+$/i.test(url)) return res.status(400).json({ error: "Cole um link que comece com https://" });
+    const ref = getAdminDb().collection(`salons/${salonId}/clients`).doc(String(req.params.id));
+    const snap = await ref.get();
+    if (!snap.exists) return res.status(404).json({ error: "Cliente não encontrado." });
+    await ref.set({ googleReviewUrl: url, updatedAt: Date.now() }, { merge: true });
+    return res.json({ success: true, googleReviewUrl: url });
+  } catch (error: any) {
+    console.error("[ClientPortal review link]", error);
+    return res.status(500).json({ error: "Erro ao salvar o link." });
   }
 });
 
