@@ -5,6 +5,7 @@ import {
   Award,
   CalendarClock,
   Compass,
+  Eye,
   FileDown,
   Flag,
   Handshake,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 import {
   GrowthReport,
+  ATTENTION_GUIDE,
   METRIC_DEFS,
   MetricKey,
   formatMetric,
@@ -129,6 +131,11 @@ export default function GrowthJourneyView({ report, agencyName, clientName, vari
       ? { label: proj.hasFollowup ? 'Otimização entregue · acompanhamento' : 'Otimização entregue', tone: 'bg-emerald-50 text-emerald-800 border-emerald-200' }
       : { label: 'Otimização em andamento', tone: 'bg-amber-50 text-amber-800 border-amber-200' }
     : statusInfo[p.status];
+  // Primeiro as conquistas, depois os pontos de atenção (com explicação) e por fim o plano
+  const wins = report.comparisons.filter((c) => c.improved || c.diff === 0);
+  const attention = report.comparisons.filter((c) => !c.improved && c.diff !== 0);
+  // O índice só aparece como manchete quando é positivo; as quedas ficam explicadas uma a uma
+  const showIndex = report.growthIndexPct !== null && report.growthIndexPct >= 0;
   // Totais acumulados só fazem sentido na gestão mensal
   const showTotals = (!isProject || report.newProfile) && totalItems.length > 0;
 
@@ -235,14 +242,14 @@ export default function GrowthJourneyView({ report, agencyName, clientName, vari
       </section>
 
       {/* 2. Índice de crescimento + totais */}
-      {(report.growthIndexPct !== null || showTotals) && (
+      {(showIndex || showTotals) && (
         <section className="grid grid-cols-1 lg:grid-cols-5 gap-5">
-          {report.growthIndexPct !== null && (
+          {showIndex && report.growthIndexPct !== null && (
             <div className={`${card} ${showTotals ? 'lg:col-span-2' : 'lg:col-span-5'} flex flex-col justify-between`} style={{ background: 'linear-gradient(160deg,#FFFDF8,#F6F1E6)' }}>
               <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[#8A6D36]">
                 <TrendingUp className="w-3.5 h-3.5" /> {isProject ? 'Melhora média' : 'Índice de crescimento'}
               </p>
-              <p className={`mt-3 text-5xl font-semibold tracking-tight ${report.growthIndexPct >= 0 ? 'text-[#171717]' : 'text-red-700'}`}>
+              <p className={`mt-3 text-5xl font-semibold tracking-tight text-[#171717]`}>
                 {report.growthIndexPct > 0 ? '+' : ''}
                 {formatMetric(report.growthIndexPct, Math.abs(report.growthIndexPct) < 10 ? 1 : 0)}%
               </p>
@@ -252,7 +259,7 @@ export default function GrowthJourneyView({ report, agencyName, clientName, vari
             </div>
           )}
           {showTotals && (
-            <div className={`${card} ${report.growthIndexPct !== null ? 'lg:col-span-3' : 'lg:col-span-5'}`}>
+            <div className={`${card} ${showIndex ? 'lg:col-span-3' : 'lg:col-span-5'}`}>
               <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[#8A6D36]">
                 <Sparkles className="w-3.5 h-3.5" /> {report.newProfile ? 'Desde a criação, o seu perfil gerou' : 'Desde o início, o seu perfil gerou'}
               </p>
@@ -270,10 +277,10 @@ export default function GrowthJourneyView({ report, agencyName, clientName, vari
         </section>
       )}
 
-      {/* 3. Antes x agora */}
-      {report.comparisons.length > 0 && (
+      {/* 3. O que cresceu (primeiro as conquistas) */}
+      {wins.length > 0 && (
         <section className={card}>
-          <h4 className="text-sm font-semibold text-[#171717]">{isProject ? 'Antes e depois' : 'Antes x agora'}</h4>
+          <h4 className="inline-flex items-center gap-1.5 text-base font-semibold text-[#171717]"><ArrowUpRight className="w-4 h-4 text-emerald-700" /> {isProject ? 'O que melhorou do antes para o depois' : 'O que cresceu'}</h4>
           <p className={`text-xs ${muted} mt-0.5`}>
             {isProject && report.newProfile && !proj?.hasBefore
               ? `Antes: o perfil não existia no Google. Depois: o relatório de ${proj?.hasFollowup ? 'acompanhamento' : 'entrega'}${proj?.afterLabel ? ` (${proj.afterLabel})` : ''}.`
@@ -294,7 +301,7 @@ export default function GrowthJourneyView({ report, agencyName, clientName, vari
             </p>
           )}
           <div className="mt-4 grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
-            {report.comparisons.map((c) => (
+            {wins.map((c) => (
               <div key={c.key} className="rounded-xl border border-[#EFECE6] bg-[#FCFBF9] p-3 sm:p-4" style={{ breakInside: 'avoid' }}>
                 <div className="flex flex-col-reverse items-start sm:flex-row sm:items-start justify-between gap-1.5 sm:gap-2">
                   <p className="text-xs font-medium text-[#44423E]">{c.label}</p>
@@ -317,6 +324,90 @@ export default function GrowthJourneyView({ report, agencyName, clientName, vari
                 </div>
               </div>
             ))}
+          </div>
+        </section>
+      )}
+
+      {/* 5. Trabalho entregue + marcos (o esforço por trás do resultado) */}
+      {(workItems.length > 0 || report.milestones.length > 0 || Boolean(isProject && proj?.deliveryNotes)) && (
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {(workItems.length > 0 || Boolean(isProject && proj?.deliveryNotes)) && (
+            <div className={card} style={{ breakInside: 'avoid' }}>
+              <h4 className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#171717]">
+                <Flag className="w-4 h-4 text-[#8A6D36]" /> {isProject ? 'O que fizemos na otimização' : 'Trabalho realizado na parceria'}
+              </h4>
+              {isProject && proj?.deliveryNotes && (
+                <p className="mt-2 text-sm text-[#44423E] whitespace-pre-line leading-relaxed">{proj.deliveryNotes}</p>
+              )}
+              {!isProject && work.monthsWithWork > 0 && work.monthsWithWork < report.reportsCount && (
+                <p className={`text-[11px] ${muted} mt-0.5`}>
+                  Publicações e fotos registradas nos relatórios de {work.workMonths.join(', ')} ({work.monthsWithWork} de {report.reportsCount} meses).
+                </p>
+              )}
+              <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3">
+                {workItems.map((w) => (
+                  <div key={w.label} className="flex items-baseline gap-2">
+                    <span className="text-2xl font-semibold text-[#171717]">{formatMetric(w.value)}</span>
+                    <span className={`text-xs ${muted}`}>{w.label}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {report.milestones.length > 0 && (
+            <div className={card} style={{ breakInside: 'avoid' }}>
+              <h4 className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#171717]">
+                <Award className="w-4 h-4 text-[#8A6D36]" /> Marcos conquistados
+              </h4>
+              <ul className="mt-4 space-y-3">
+                {report.milestones.map((m) => (
+                  <li key={m.id} className="flex items-start gap-3">
+                    <span className="mt-0.5 w-7 h-7 shrink-0 rounded-full bg-[#F6F1E6] border border-[#E9DCC0] flex items-center justify-center">
+                      <Award className="w-3.5 h-3.5 text-[#8A6D36]" />
+                    </span>
+                    <span>
+                      <span className="block text-sm font-semibold text-[#171717]">{m.title}</span>
+                      <span className={`block text-xs ${muted}`}>{m.detail}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 4. Pontos de atenção: transparente, com o porquê e o plano */}
+      {attention.length > 0 && (
+        <section className="rounded-2xl border border-amber-200 bg-amber-50/50 p-5 sm:p-6" style={{ breakInside: 'avoid' }}>
+          <h4 className="inline-flex items-center gap-1.5 text-base font-semibold text-[#171717]">
+            <Eye className="w-4 h-4 text-amber-700" /> Pontos que estamos acompanhando de perto
+          </h4>
+          <p className={`text-sm ${muted} mt-1`}>
+            Sendo transparentes com você: {attention.length === 1 ? 'este número caiu' : 'estes números caíram'} no período. Veja o que costuma causar isso e o que já estamos fazendo.
+          </p>
+          <div className="mt-4 space-y-3">
+            {attention.map((c) => {
+              const guide = ATTENTION_GUIDE[c.key];
+              return (
+                <div key={c.key} className="rounded-xl border border-amber-200/80 bg-white p-4">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <p className="text-sm font-semibold text-[#171717]">{c.label}</p>
+                    <p className="text-sm text-[#44423E]">
+                      {c.beforePeriod}: <strong>{c.lowerIsBetter ? `${formatMetric(c.before)}º` : formatMetric(c.before, c.decimals)}</strong>
+                      <span className="mx-1.5 text-amber-600">→</span>
+                      {c.afterPeriod}: <strong>{c.lowerIsBetter ? `${formatMetric(c.after)}º` : formatMetric(c.after, c.decimals)}</strong>
+                    </p>
+                  </div>
+                  <p className={`mt-2 text-sm ${muted} leading-relaxed`}>
+                    <strong className="text-[#44423E]">Por que acontece:</strong> {guide.why}
+                  </p>
+                  <p className="mt-1 text-sm text-[#44423E] leading-relaxed">
+                    <strong className="text-emerald-800">O que vamos fazer:</strong> {guide.plan}
+                  </p>
+                </div>
+              );
+            })}
           </div>
         </section>
       )}
@@ -394,73 +485,35 @@ export default function GrowthJourneyView({ report, agencyName, clientName, vari
         </section>
       )}
 
-      {/* 6. Trabalho entregue + marcos */}
-      {(workItems.length > 0 || report.milestones.length > 0 || Boolean(isProject && proj?.deliveryNotes)) && (
-        <section className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {(workItems.length > 0 || Boolean(isProject && proj?.deliveryNotes)) && (
-            <div className={card} style={{ breakInside: 'avoid' }}>
-              <h4 className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#171717]">
-                <Flag className="w-4 h-4 text-[#8A6D36]" /> {isProject ? 'O que fizemos na otimização' : 'Trabalho realizado na parceria'}
-              </h4>
-              {isProject && proj?.deliveryNotes && (
-                <p className="mt-2 text-sm text-[#44423E] whitespace-pre-line leading-relaxed">{proj.deliveryNotes}</p>
-              )}
-              {!isProject && work.monthsWithWork > 0 && work.monthsWithWork < report.reportsCount && (
-                <p className={`text-[11px] ${muted} mt-0.5`}>
-                  Publicações e fotos registradas nos relatórios de {work.workMonths.join(', ')} ({work.monthsWithWork} de {report.reportsCount} meses).
-                </p>
-              )}
-              <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3">
-                {workItems.map((w) => (
-                  <div key={w.label} className="flex items-baseline gap-2">
-                    <span className="text-2xl font-semibold text-[#171717]">{formatMetric(w.value)}</span>
-                    <span className={`text-xs ${muted}`}>{w.label}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-          {report.milestones.length > 0 && (
-            <div className={card} style={{ breakInside: 'avoid' }}>
-              <h4 className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#171717]">
-                <Award className="w-4 h-4 text-[#8A6D36]" /> Marcos conquistados
-              </h4>
-              <ul className="mt-4 space-y-3">
-                {report.milestones.map((m) => (
-                  <li key={m.id} className="flex items-start gap-3">
-                    <span className="mt-0.5 w-7 h-7 shrink-0 rounded-full bg-[#F6F1E6] border border-[#E9DCC0] flex items-center justify-center">
-                      <Award className="w-3.5 h-3.5 text-[#8A6D36]" />
-                    </span>
-                    <span>
-                      <span className="block text-sm font-semibold text-[#171717]">{m.title}</span>
-                      <span className={`block text-xs ${muted}`}>{m.detail}</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* 7. Próximo capítulo */}
-      {report.suggestions.length > 0 && (
-        <section className={card} style={{ breakInside: 'avoid', background: 'linear-gradient(160deg,#FFFFFF,#FBF8F1)' }}>
-          <h4 className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#171717]">
-            <Compass className="w-4 h-4 text-[#8A6D36]" /> Próximo capítulo
-          </h4>
-          <p className={`text-xs ${muted} mt-0.5`}>Onde ainda há espaço para crescer, segundo os seus próprios números.</p>
+      {/* 8. Como vamos seguir: fecha com confiança */}
+      <section className={card} style={{ breakInside: 'avoid', background: 'linear-gradient(160deg,#FFFFFF,#F2FAF6)' }}>
+        <h4 className="inline-flex items-center gap-1.5 text-base font-semibold text-[#171717]">
+          <Compass className="w-4 h-4 text-emerald-700" /> Como vamos seguir
+        </h4>
+        <p className="mt-2 text-sm text-[#44423E] leading-relaxed">
+          {attention.length > 0
+            ? `Oscilações fazem parte do caminho de qualquer perfil no Google, e ${wins.length > 0 ? `o seu já mostra ${wins.length === 1 ? 'um ponto de crescimento' : `${wins.length} pontos de crescimento`}` : 'o trabalho de base já está feito'}. A ${agencyName} acompanha seus números todo mês e ajusta o trabalho sempre que algo muda. Você não está sozinho(a) nisso.`
+            : `Seu perfil está no caminho certo. A ${agencyName} segue acompanhando seus números todo mês para manter e ampliar esse resultado.`}
+        </p>
+        {report.agencyPlan && (
+          <div className="mt-4 rounded-xl border border-emerald-200 bg-white p-4">
+            <p className="text-xs font-semibold uppercase tracking-wide text-emerald-800">Plano da {agencyName} · {report.agencyPlan.period}</p>
+            <p className="mt-1.5 text-sm text-[#171717] whitespace-pre-line leading-relaxed">{report.agencyPlan.text}</p>
+          </div>
+        )}
+        {report.suggestions.length > 0 && (
           <div className="mt-4 grid grid-cols-1 md:grid-cols-3 gap-3">
-            {report.suggestions.map((s, i) => (
-              <div key={s.id} className="rounded-xl border border-[#EFECE6] bg-white p-4">
-                <p className="text-[11px] font-semibold text-[#8A6D36]">{String(i + 1).padStart(2, '0')}</p>
-                <p className="mt-1 text-sm font-semibold text-[#171717]">{s.title}</p>
-                <p className={`mt-1 text-xs ${muted}`}>{s.detail}</p>
+            {report.suggestions.map((sg, i) => (
+              <div key={sg.id} className="rounded-xl border border-[#EFECE6] bg-white p-4">
+                <p className="text-[11px] font-semibold text-emerald-800">{String(i + 1).padStart(2, '0')}</p>
+                <p className="mt-1 text-sm font-semibold text-[#171717]">{sg.title}</p>
+                <p className={`mt-1 text-xs ${muted}`}>{sg.detail}</p>
               </div>
             ))}
           </div>
-        </section>
-      )}
+        )}
+        <p className={`mt-4 text-sm ${muted}`}>Ficou com alguma dúvida sobre esses números? Chame a gente no WhatsApp que explicamos com calma.</p>
+      </section>
     </div>
   );
 }

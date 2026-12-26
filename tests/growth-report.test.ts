@@ -188,3 +188,18 @@ describe('Jornada de Crescimento', () => {
     expect(addMonthsYmd('Indeterminado', 6)).toBeNull();
   });
 });
+
+describe('Resultados: conquistas, pontos de atenção e plano', () => {
+  it('traz o plano escrito pela agência no relatório mais recente', () => {
+    const g = buildGrowthReport({
+      now,
+      reports: [
+        rep('2026-06', { calls: 7, directionRequests: 40 }, { nextSteps: 'Plano antigo' }),
+        rep('2026-11', { calls: 3, directionRequests: 55 }, { nextSteps: 'Postagens semanais e fotos novas.' }),
+      ],
+    });
+    expect(g.agencyPlan).toEqual({ period: 'nov/26', text: 'Postagens semanais e fotos novas.' });
+    expect(g.comparisons.find((c) => c.key === 'calls')!.improved).toBe(false);
+    expect(g.comparisons.find((c) => c.key === 'directionRequests')!.improved).toBe(true);
+  });
+});

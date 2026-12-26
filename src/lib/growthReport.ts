@@ -158,8 +158,69 @@ export interface GrowthReport {
   milestones: GrowthMilestone[];
   suggestions: GrowthSuggestion[];
   series: MonthlyPoint[];
+  /** Próximos passos escritos pela agência no relatório mais recente que tiver esse texto. */
+  agencyPlan: { period: string; text: string } | null;
   hasData: boolean;
 }
+
+/**
+ * Explicação honesta e plano de ação para cada indicador que caiu.
+ * As causas são as mais comuns (sem afirmar o motivo exato); o plano é o que a agência faz.
+ */
+export const ATTENTION_GUIDE: Record<MetricKey, { why: string; plan: string }> = {
+  calls: {
+    why: 'Ligações costumam variar com a época do ano e com quem passa a falar com você por mensagem ou WhatsApp em vez de ligar.',
+    plan: 'Vamos reforçar postagens com chamada para ligar e conferir se o telefone está em destaque e certo no perfil.',
+  },
+  directionRequests: {
+    why: 'Pedidos de rota caem em feriados, férias e fim de ano, quando as pessoas circulam menos pela região.',
+    plan: 'Vamos atualizar fotos da fachada e do acesso e reforçar o endereço e pontos de referência nas postagens.',
+  },
+  websiteClicks: {
+    why: 'Cliques no site oscilam conforme a procura do mês e quando a pessoa já resolve tudo pelo próprio perfil, ligando ou mandando mensagem.',
+    plan: 'Vamos incluir o link do site nas postagens certas e conferir se o site abre rápido no celular.',
+  },
+  chatClicks: {
+    why: 'Mensagens pelo perfil acompanham a procura do mês e a rapidez das respostas, que o Google leva em conta.',
+    plan: 'Vamos revisar o recurso de mensagens e combinar com você uma forma de responder mais rápido.',
+  },
+  bookings: {
+    why: 'Agendamentos variam com a agenda do mês e com a época do ano.',
+    plan: 'Vamos destacar o botão de agendamento nas postagens e conferir se o link de agendamento está funcionando.',
+  },
+  totalInteractions: {
+    why: 'As interações somam ligações, rotas, mensagens e cliques; quando a procura do mês diminui, elas caem juntas.',
+    plan: 'Vamos manter a frequência de postagens, fotos novas e respostas às avaliações, que ajudam o Google a mostrar mais o seu perfil.',
+  },
+  peopleViewedProfile: {
+    why: 'A procura no Google muda ao longo do ano, e o próprio Google muda com frequência a forma de mostrar os resultados.',
+    plan: 'Vamos seguir com postagens frequentes, fotos novas e respostas às avaliações, que são sinais que o Google usa para mostrar o perfil.',
+  },
+  searchImpressions: {
+    why: 'As aparições na Pesquisa acompanham quantas pessoas procuram o seu tipo de serviço no mês e as mudanças do Google.',
+    plan: 'Vamos revisar as palavras usadas na descrição, nos serviços e nas postagens para aparecer em mais buscas.',
+  },
+  mapsImpressions: {
+    why: 'As aparições no Maps mudam conforme o local de onde a pessoa pesquisa e a atividade dos concorrentes próximos.',
+    plan: 'Vamos reforçar categorias, serviços e fotos do local, e manter o perfil sempre atualizado.',
+  },
+  reviewsCount: {
+    why: 'O Google às vezes remove avaliações que considera fora das regras dele, mesmo que sejam verdadeiras.',
+    plan: 'Vamos incentivar avaliações novas com a ferramenta de pedir avaliações e responder todas elas.',
+  },
+  rating: {
+    why: 'Uma ou duas avaliações mais baixas já mexem na média, principalmente quando há poucas avaliações.',
+    plan: 'Vamos responder cada avaliação com cuidado e incentivar quem foi bem atendido a avaliar também.',
+  },
+  rankingPosition: {
+    why: 'A posição no mapa muda conforme o ponto de onde a pessoa pesquisa e o que os concorrentes estão fazendo.',
+    plan: 'Vamos reforçar palavras-chave, categorias e a frequência de postagens para recuperar e subir posições.',
+  },
+  localScore: {
+    why: 'O Local Score reúne vários pontos do perfil; uma mudança em um deles já altera a nota.',
+    plan: 'Vamos atacar primeiro o pilar com a menor nota e acompanhar a melhora no próximo relatório.',
+  },
+};
 
 const MONTHS_PT = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 
@@ -646,6 +707,13 @@ export function buildGrowthReport(input: GrowthInput): GrowthReport {
     milestones,
     suggestions: suggestions.slice(0, 3),
     series,
+    agencyPlan: (() => {
+      for (let i = months.length - 1; i >= 0; i--) {
+        const text = String(months[i][1].nextSteps || '').trim();
+        if (text) return { period: series[i]?.label || months[i][1].period || '', text };
+      }
+      return null;
+    })(),
     hasData: months.length > 0,
   };
 }
