@@ -100,11 +100,11 @@ const buildPortalWhatsAppMessage = (name: string, _agencyName: string, link: str
 
 export default function ClientPortalManagementPage() {
   const { currentUser, salonData, isPlatformAdmin } = useAuth();
-  type ManagementTab = 'systemUsers' | 'invites' | 'reports' | 'comparison' | 'contracts' | 'approvals' | 'deliverables' | 'tickets' | 'serviceRequests' | 'missions' | 'surveys';
+  type ManagementTab = 'clients' | 'systemUsers' | 'invites' | 'reports' | 'comparison' | 'contracts' | 'approvals' | 'deliverables' | 'tickets' | 'serviceRequests' | 'missions' | 'surveys';
   // Abre direto numa aba pelo link (ex.: notificação de pesquisa respondida → ?tab=surveys)
   const [activeTab, setActiveTab] = useState<ManagementTab>(() => {
     const fromUrl = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('tab') : null;
-    return fromUrl === 'surveys' || fromUrl === 'contracts' || fromUrl === 'missions' ? fromUrl : 'systemUsers';
+    return fromUrl === 'surveys' || fromUrl === 'contracts' || fromUrl === 'missions' ? fromUrl : 'clients';
   });
   const location = useLocation();
   useEffect(() => {
@@ -263,6 +263,34 @@ export default function ClientPortalManagementPage() {
     .filter((x): x is { contract: ClientContract; info: { days: number } } => Boolean(x.info))
     .map(({ contract, info }) => ({ contract, days: info.days }))
     .sort((a, b) => a.days - b.days);
+
+  // Visão geral por cliente: o que precisa de atenção em cada um (tela inicial da Área do Cliente GF)
+  const currentPeriodKey = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  })();
+  const clientOverview = availableCompanies
+    .filter((c) => c.source === 'client')
+    .map((c) => {
+      const nameLc = String(c.name || '').toLowerCase();
+      const emailLc = String(c.email || '').toLowerCase();
+      const clientReports = reports.filter(
+        (r) =>
+          r.clientId === c.id ||
+          (emailLc && String(r.clientEmail || '').toLowerCase() === emailLc) ||
+          (nameLc && String(r.clientName || '').toLowerCase() === nameLc)
+      );
+      const latestReport = [...clientReports].sort((a, b) => String(b.periodKey || '').localeCompare(String(a.periodKey || '')))[0];
+      const hasCurrentReport = clientReports.some((r) => r.periodKey === currentPeriodKey);
+      const clientContracts = contracts.filter((k) => k.clientId === c.id && k.status !== 'canceled');
+      const renewal = clientContracts.map((k) => contractRenewalInfo(k)).find(Boolean) || null;
+      const openTickets = tickets.filter((t) => t.clientId === c.id && (t.status === 'open' || t.status === 'in_progress')).length;
+      const openRequests = serviceRequests.filter((r) => r.clientId === c.id && (r.status === 'requested' || r.status === 'in_review')).length;
+      const attention = (hasCurrentReport ? 0 : 1) + (renewal ? 2 : 0) + openTickets * 2 + openRequests;
+      return { company: c, latestReport, hasCurrentReport, renewal, hasContract: clientContracts.length > 0, openTickets, openRequests, attention };
+    })
+    .sort((a, b) => b.attention - a.attention || String(a.company.name).localeCompare(String(b.company.name)));
+
 
   const openNewContract = () => {
     const comp = selectedAgencyCompanyId !== 'all' ? selectedCompanyObj : null;
@@ -533,7 +561,7 @@ export default function ClientPortalManagementPage() {
         setSelectedAgencyCompanyId(data.client.id);
       }
 
-      toast.success('Empresa cadastrada no Firestore com sucesso!');
+      toast.success('Cliente cadastrado!');
       setIsInviteModalOpen(false);
       setInviteForm({
         clientName: '',
@@ -1039,14 +1067,14 @@ export default function ClientPortalManagementPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#0A261E] border border-[#17473A] p-6 rounded-2xl shadow-xl">
         <div className="space-y-1">
           <div className="inline-flex items-center gap-1.5 text-xs text-[#DFC498] font-bold uppercase tracking-wider bg-[#DFC498]/10 px-2.5 py-0.5 rounded-full border border-[#DFC498]/20">
-            <Sparkles className="w-3.5 h-3.5" /> Módulo Agência de Marketing
+            <Sparkles className="w-3.5 h-3.5" /> GF Soluções Digitais
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-2">
             <Building2 className="w-6 h-6 text-[#DFC498]" />
-            Área do Cliente (Portal de Relatórios & Contratos)
+            Área do Cliente GF
           </h1>
           <p className="text-xs text-[#8FAEA2] max-w-2xl leading-relaxed">
-            Compartilhe um link exclusivo de convite para que seus clientes de marketing acessem relatórios de tráfego, métricas de crescimento e contratos vigentes com a sua marca.
+            Relatórios, contratos, plano de ação e pedidos dos seus clientes, num só lugar. O cliente entra pelo link da Área do Cliente com o e-mail cadastrado.
           </p>
         </div>
 
@@ -1054,10 +1082,10 @@ export default function ClientPortalManagementPage() {
           <Button
             onClick={() => window.open('/portal', '_blank')}
             variant="outline"
-            className="border-white/10 hover:bg-white/5 text-white text-xs h-10 rounded-xl gap-2 font-medium"
+            className="border-[#DFC498]/50 bg-[#DFC498]/10 hover:bg-[#DFC498]/20 text-[#DFC498] text-xs h-10 rounded-xl gap-2 font-semibold"
           >
-            <Eye className="w-4 h-4 text-[#DFC498]" />
-            Ver Portal como Cliente
+            <Eye className="w-4 h-4" />
+            Ver como o cliente vê
           </Button>
 
           {invites.length === 0 && reports.length === 0 && (
@@ -1077,7 +1105,7 @@ export default function ClientPortalManagementPage() {
             className="bg-gradient-to-r from-[#DFC498] to-[#C5A880] hover:from-[#C5A880] hover:to-[#B0926A] text-[#04140F] font-bold text-xs h-10 rounded-xl shadow-lg gap-2 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            Cadastrar Empresa (Firestore)
+            Novo cliente
           </Button>
         </div>
       </div>
@@ -1095,7 +1123,8 @@ export default function ClientPortalManagementPage() {
         </button>
       )}
 
-      {/* Seletor Global de Empresa para Evitar Portais Misturados */}
+      {/* Seletor de cliente: só nas abas de um cliente */}
+      {activeTab !== 'clients' && activeTab !== 'systemUsers' && (
       <div className="bg-[#0A261E] border border-[#DFC498]/30 p-4 rounded-2xl shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <div className="w-9 h-9 rounded-xl bg-[#DFC498]/10 border border-[#DFC498]/20 flex items-center justify-center text-[#DFC498] shrink-0">
@@ -1155,28 +1184,22 @@ export default function ClientPortalManagementPage() {
             </>
           )}
 
-          <Button
-            onClick={() => setIsInviteModalOpen(true)}
-            size="sm"
-            className="bg-[#DFC498] hover:bg-[#C5A880] text-[#04140F] font-bold text-xs h-10 rounded-xl gap-1.5"
-          >
-            <Plus className="w-3.5 h-3.5" /> Nova Empresa
-          </Button>
         </div>
       </div>
+      )}
 
       {/* Tabs */}
       <div className="flex items-center gap-2 border-b border-[#17473A] pb-1 overflow-x-auto">
         <button
-          onClick={() => setActiveTab('systemUsers')}
+          onClick={() => setActiveTab('clients')}
           className={`px-4 py-2.5 text-xs font-semibold rounded-t-xl transition-all flex items-center gap-2 border-b-2 shrink-0 ${
-            activeTab === 'systemUsers'
+            activeTab === 'clients'
               ? 'border-[#DFC498] text-[#DFC498] bg-[#0A261E]'
               : 'border-transparent text-[#8FAEA2] hover:text-white'
           }`}
         >
-          <Sparkles className="w-4 h-4 text-[#DFC498]" />
-          Empresas & Proprietários ({filteredSystemUsers.length})
+          <Users className="w-4 h-4" />
+          Clientes ({clientOverview.length})
         </button>
 
         <button
@@ -1264,34 +1287,116 @@ export default function ClientPortalManagementPage() {
           <Zap className="w-4 h-4" />
           Pedidos de Serviços ({filteredServiceRequests.length})
         </button>
+        <button
+          onClick={() => setActiveTab('systemUsers')}
+          className={`px-4 py-2.5 text-xs font-semibold rounded-t-xl transition-all flex items-center gap-2 border-b-2 shrink-0 ${
+            activeTab === 'systemUsers'
+              ? 'border-[#DFC498] text-[#DFC498] bg-[#0A261E]'
+              : 'border-transparent text-[#8FAEA2] hover:text-white'
+          }`}
+        >
+          <Sparkles className="w-4 h-4 text-[#DFC498]" />
+          Salões no LumièreOS ({filteredSystemUsers.length})
+        </button>
       </div>
 
-      {/* TAB 0: SYSTEM USERS / CLIENTES LUMIÈRE (GMN) */}
+      {/* CLIENTES: visão geral de cada cliente da GF, quem precisa de atenção primeiro */}
+      {activeTab === 'clients' && (
+        <div className="space-y-4">
+          {loading ? (
+            <div className="p-12 text-center text-[#8FAEA2]">
+              <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-[#DFC498]" />
+              Carregando clientes...
+            </div>
+          ) : clientOverview.length === 0 ? (
+            <div className="p-10 text-center text-sm text-[#8FAEA2] bg-[#0A261E] border border-[#17473A] rounded-2xl">
+              Nenhum cliente cadastrado ainda. Clique em <strong className="text-white">Novo cliente</strong> para começar.
+            </div>
+          ) : (
+            <>
+              <p className="text-xs text-[#8FAEA2]">
+                Quem precisa de atenção aparece primeiro. Toque num cliente para abrir os relatórios, contratos e o plano de ação dele.
+              </p>
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                {clientOverview.map(({ company: c, latestReport, hasCurrentReport, renewal, hasContract, openTickets, openRequests }) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedAgencyCompanyId(c.id);
+                      setActiveTab('reports');
+                    }}
+                    className="text-left bg-[#0A261E] border border-[#17473A] hover:border-[#DFC498]/50 rounded-2xl p-4 transition-colors space-y-3 cursor-pointer"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="block text-sm font-bold text-white truncate">{c.name}</span>
+                        {c.contactName && c.contactName !== c.name && <span className="block text-xs text-[#8FAEA2] truncate">{c.contactName}</span>}
+                      </div>
+                      {c.portalAccess === 'active' ? (
+                        <Badge className="bg-emerald-500/15 text-emerald-300 border-emerald-500/30 text-[10px] shrink-0">Já entrou</Badge>
+                      ) : (
+                        <Badge className="bg-white/5 text-[#8FAEA2] border-white/10 text-[10px] shrink-0">Ainda não entrou</Badge>
+                      )}
+                    </div>
+                    <ul className="space-y-1.5 text-xs">
+                      <li className={`flex items-center gap-2 ${hasCurrentReport ? 'text-emerald-300' : 'text-amber-300'}`}>
+                        <FileText className="w-3.5 h-3.5 shrink-0" />
+                        {hasCurrentReport
+                          ? `Relatório de ${new Date(`${currentPeriodKey}-01T12:00:00`).toLocaleDateString('pt-BR', { month: 'long' })} feito`
+                          : latestReport
+                            ? `Falta o relatório de ${new Date(`${currentPeriodKey}-01T12:00:00`).toLocaleDateString('pt-BR', { month: 'long' })} (último: ${latestReport.period || latestReport.periodKey})`
+                            : 'Nenhum relatório ainda'}
+                      </li>
+                      <li className={`flex items-center gap-2 ${renewal ? 'text-amber-300' : 'text-[#8FAEA2]'}`}>
+                        <CalendarClock className="w-3.5 h-3.5 shrink-0" />
+                        {renewal
+                          ? renewal.days < 0
+                            ? `Contrato venceu há ${Math.abs(renewal.days)} dia(s)`
+                            : `Contrato vence em ${renewal.days} dia(s)`
+                          : hasContract
+                            ? 'Contrato em dia'
+                            : 'Sem contrato cadastrado'}
+                      </li>
+                      {openTickets > 0 && (
+                        <li className="flex items-center gap-2 text-red-300">
+                          <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+                          {openTickets} chamado(s) em aberto
+                        </li>
+                      )}
+                      {openRequests > 0 && (
+                        <li className="flex items-center gap-2 text-[#DFC498]">
+                          <Zap className="w-3.5 h-3.5 shrink-0" />
+                          {openRequests} pedido(s) de serviço novo(s)
+                        </li>
+                      )}
+                    </ul>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* SALÕES DO LUMIÈREOS (proprietárias com Área do Cliente) */}
       {activeTab === 'systemUsers' && (
         <div className="space-y-6">
           {/* Top Info Banner */}
           <div className="bg-gradient-to-r from-[#0A261E] via-[#0E352A] to-[#0A261E] border border-[#DFC498]/30 p-5 rounded-2xl shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="space-y-1.5 max-w-3xl">
               <div className="inline-flex items-center gap-1.5 text-xs text-[#DFC498] font-bold uppercase tracking-wider bg-[#DFC498]/10 px-2.5 py-0.5 rounded-full border border-[#DFC498]/20">
-                <Sparkles className="w-3.5 h-3.5" /> Exclusivo para Contas de Empresas & Proprietários
+                <Sparkles className="w-3.5 h-3.5" /> Salões que usam o LumièreOS
               </div>
               <h3 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                Ativação do Portal para Empresas e Proprietários (Google Meu Negócio)
+                Área do Cliente para salões do LumièreOS
               </h3>
               <p className="text-xs text-[#8FAEA2] leading-relaxed">
-                Apenas a conta da empresa (proprietário do salão) tem acesso ao Portal do Cliente para acompanhar os dados reais de desempenho do Google Meu Negócio, comparativos mensais e aprovação de posts. Os profissionais da equipe não possuem acesso a esta área.
+                Libera a Área do Cliente para a conta da dona de um salão que usa o LumièreOS e também é cliente da GF. Só a proprietária vê; a equipe do salão não tem acesso.
               </p>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <Button
-                onClick={() => setIsInviteModalOpen(true)}
-                className="bg-gradient-to-r from-[#DFC498] to-[#C5A880] hover:from-[#C5A880] hover:to-[#B0926A] text-[#04140F] font-bold text-xs h-10 px-4 rounded-xl shadow-lg gap-2 cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                Cadastrar Empresa no Firestore
-              </Button>
-            </div>
+
           </div>
 
           {/* KPI Cards */}
@@ -1307,7 +1412,7 @@ export default function ClientPortalManagementPage() {
 
             <div className="bg-[#0A261E] border border-[#17473A] p-4 rounded-2xl shadow-sm">
               <div className="flex items-center justify-between text-[#8FAEA2] mb-1">
-                <span className="text-xs font-medium">Portais Ativos (Clientes GMN)</span>
+                <span className="text-xs font-medium">Área do Cliente liberada</span>
                 <ShieldCheck className="w-4 h-4 text-emerald-400" />
               </div>
               <p className="text-2xl font-bold text-emerald-400 tracking-tight">
@@ -2670,10 +2775,10 @@ export default function ClientPortalManagementPage() {
           <DialogHeader>
             <DialogTitle className="text-lg font-bold flex items-center gap-2">
               <Building2 className="w-5 h-5 text-[#DFC498]" />
-              Cadastrar Nova Empresa no Firestore
+              Novo cliente
             </DialogTitle>
             <DialogDescription className="text-xs text-[#8FAEA2]">
-              Cadastre a empresa cliente no Firestore. O portal exclusivo é gerado instantaneamente com link direto para você copiar e enviar via WhatsApp sem que o cliente precise se cadastrar.
+              Cadastre o cliente com o e-mail que ele vai usar para entrar na Área do Cliente (pelo Google ou criando a senha).
             </DialogDescription>
           </DialogHeader>
 
@@ -2755,12 +2860,12 @@ export default function ClientPortalManagementPage() {
               {actionLoading ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  Cadastrando no Firestore...
+                  Cadastrando...
                 </>
               ) : (
                 <>
                   <Building2 className="w-4 h-4" />
-                  Salvar Empresa no Firestore & Criar Portal
+                  Cadastrar cliente
                 </>
               )}
             </Button>
@@ -3512,7 +3617,7 @@ export default function ClientPortalManagementPage() {
               <CheckCircle2 className="w-6 h-6" />
             </div>
             <DialogTitle className="text-center text-lg font-bold text-white">
-              Empresa Cadastrada no Firestore!
+              Cliente cadastrado!
             </DialogTitle>
             <DialogDescription className="text-center text-xs text-[#8FAEA2]">
               A empresa <strong className="text-white">{createdInviteModal?.companyName || createdInviteModal?.clientName}</strong> foi cadastrada. O cliente entra pela tela da Área do Cliente GF com o e-mail cadastrado: pelo Google, ou criando a senha em "Primeiro acesso".
