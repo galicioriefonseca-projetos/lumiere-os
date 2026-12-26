@@ -62,6 +62,7 @@ import {
   Power,
   ShieldCheck
 } from 'lucide-react';
+import DeliveriesManager from '@/components/portal/DeliveriesManager';
 import { ClientReport, ClientContract, ClientPortalInvite, ClientApproval, ClientTicket, ClientDeliverable, ClientServiceRequest, LumiereSystemUser } from '../../types';
 import { copyTextToClipboard, openExternalUrl } from '@/lib/utils';
 import { RENEWAL_WINDOW_DAYS, addMonthsYmd, parseYmd, toYmd } from '@/lib/growthReport';
@@ -286,8 +287,9 @@ export default function ClientPortalManagementPage() {
       const renewal = clientContracts.map((k) => contractRenewalInfo(k)).find(Boolean) || null;
       const openTickets = tickets.filter((t) => t.clientId === c.id && (t.status === 'open' || t.status === 'in_progress')).length;
       const openRequests = serviceRequests.filter((r) => r.clientId === c.id && (r.status === 'requested' || r.status === 'in_review')).length;
-      const attention = (hasCurrentReport ? 0 : 1) + (renewal ? 2 : 0) + openTickets * 2 + openRequests;
-      return { company: c, latestReport, hasCurrentReport, renewal, hasContract: clientContracts.length > 0, openTickets, openRequests, attention };
+      const deliveriesThisMonth = deliverables.filter((d) => d.clientId === c.id && d.status === 'completed' && String(d.dueDate || '').startsWith(currentPeriodKey)).length;
+      const attention = (hasCurrentReport ? 0 : 1) + (deliveriesThisMonth > 0 ? 0 : 1) + (renewal ? 2 : 0) + openTickets * 2 + openRequests;
+      return { company: c, latestReport, hasCurrentReport, renewal, hasContract: clientContracts.length > 0, openTickets, openRequests, deliveriesThisMonth, attention };
     })
     .sort((a, b) => b.attention - a.attention || String(a.company.name).localeCompare(String(b.company.name)));
 
@@ -1227,6 +1229,18 @@ export default function ClientPortalManagementPage() {
         </button>
 
         <button
+          onClick={() => setActiveTab('deliverables')}
+          className={`px-4 py-2.5 text-xs font-semibold rounded-t-xl transition-all flex items-center gap-2 border-b-2 shrink-0 ${
+            activeTab === 'deliverables'
+              ? 'border-[#DFC498] text-[#DFC498] bg-[#0A261E]'
+              : 'border-transparent text-[#8FAEA2] hover:text-white'
+          }`}
+        >
+          <CheckCircle2 className="w-4 h-4" />
+          Entregas{selectedAgencyCompanyId !== 'all' ? ` (${filteredDeliverables.length})` : ''}
+        </button>
+
+        <button
           onClick={() => setActiveTab('contracts')}
           className={`px-4 py-2.5 text-xs font-semibold rounded-t-xl transition-all flex items-center gap-2 border-b-2 shrink-0 ${
             activeTab === 'contracts'
@@ -1318,7 +1332,7 @@ export default function ClientPortalManagementPage() {
                 Quem precisa de atenção aparece primeiro. Toque num cliente para abrir os relatórios, contratos e o plano de ação dele.
               </p>
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                {clientOverview.map(({ company: c, latestReport, hasCurrentReport, renewal, hasContract, openTickets, openRequests }) => (
+                {clientOverview.map(({ company: c, latestReport, hasCurrentReport, renewal, hasContract, openTickets, openRequests, deliveriesThisMonth }) => (
                   <button
                     key={c.id}
                     type="button"
@@ -1347,6 +1361,12 @@ export default function ClientPortalManagementPage() {
                           : latestReport
                             ? `Falta o relatório de ${new Date(`${currentPeriodKey}-01T12:00:00`).toLocaleDateString('pt-BR', { month: 'long' })} (último: ${latestReport.period || latestReport.periodKey})`
                             : 'Nenhum relatório ainda'}
+                      </li>
+                      <li className={`flex items-center gap-2 ${deliveriesThisMonth > 0 ? 'text-emerald-300' : 'text-amber-300'}`}>
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        {deliveriesThisMonth > 0
+                          ? `${deliveriesThisMonth} entrega(s) registrada(s) no mês`
+                          : 'Nenhuma entrega registrada no mês'}
                       </li>
                       <li className={`flex items-center gap-2 ${renewal ? 'text-amber-300' : 'text-[#8FAEA2]'}`}>
                         <CalendarClock className="w-3.5 h-3.5 shrink-0" />
@@ -2519,93 +2539,16 @@ export default function ClientPortalManagementPage() {
       )}
 
       {activeTab === 'deliverables' && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-bold text-white">Cronograma de Entregas</h3>
-              <p className="text-xs text-[#8FAEA2]">Defina os prazos e entregáveis que seus clientes acompanham no calendário.</p>
-            </div>
-            <Button
-              onClick={() => setIsDeliverableModalOpen(true)}
-              size="sm"
-              className="bg-[#DFC498] hover:bg-[#C5A880] text-[#04140F] font-bold text-xs rounded-xl h-9 gap-1.5"
-            >
-              <Plus className="w-3.5 h-3.5" /> Novo Entregável
-            </Button>
-          </div>
-
-          {loading ? (
-            <div className="p-12 text-center text-[#8FAEA2]">
-              <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-[#DFC498]" />
-              Carregando cronograma...
-            </div>
-          ) : deliverables.length === 0 ? (
-            <Card className="bg-[#0A261E]/60 border-[#17473A] text-center py-12">
-              <CardContent className="space-y-3">
-                <div className="w-12 h-12 rounded-full bg-white/5 flex items-center justify-center mx-auto text-[#8FAEA2]">
-                  <Calendar className="w-6 h-6" />
-                </div>
-                <h4 className="text-sm font-bold text-white">Nenhum entregável agendado</h4>
-                <p className="text-xs text-[#8FAEA2] max-w-sm mx-auto">
-                  Agende a próxima entrega de post, otimização de Google Meu Negócio ou Landing Page.
-                </p>
-                <Button
-                  onClick={() => setIsDeliverableModalOpen(true)}
-                  className="bg-[#DFC498] text-[#04140F] font-bold text-xs h-9 rounded-xl"
-                >
-                  Agendar Primeira Entrega
-                </Button>
-              </CardContent>
-            </Card>
-          ) : (
-            <div className="space-y-3">
-              {filteredDeliverables.map(deliv => (
-                <div
-                  key={deliv.id}
-                  className="bg-[#0A261E] border border-[#17473A] p-4 rounded-2xl flex flex-col md:flex-row md:items-center justify-between gap-3"
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-mono text-[#DFC498] bg-[#DFC498]/10 px-2 py-0.5 rounded-full border border-[#DFC498]/20">
-                        {deliv.dueDate}
-                      </span>
-                      <span className="text-xs text-[#8FAEA2]">Cliente: <strong className="text-white">{deliv.clientName}</strong></span>
-                      <Badge className="bg-white/5 text-[#8FAEA2] text-[10px]">
-                        {deliv.category}
-                      </Badge>
-                    </div>
-                    <h4 className="text-sm font-bold text-white">{deliv.title}</h4>
-                    {deliv.notes && <p className="text-xs text-[#8FAEA2]">{deliv.notes}</p>}
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <Button
-                      onClick={() => handleToggleDeliverableStatus(deliv.id, deliv.status)}
-                      variant="outline"
-                      size="sm"
-                      className={`text-xs h-8 rounded-xl ${
-                        deliv.status === 'completed'
-                          ? 'border-emerald-500/30 text-emerald-400 bg-emerald-500/10'
-                          : 'border-white/10 text-white hover:bg-white/5'
-                      }`}
-                    >
-                      {deliv.status === 'completed' ? 'Concluído ✓' : 'Marcar Concluído'}
-                    </Button>
-
-                    <Button
-                      onClick={() => handleDeleteDeliverable(deliv.id)}
-                      variant="ghost"
-                      size="sm"
-                      className="h-8 px-2 text-red-400 hover:bg-red-500/10 rounded-lg text-xs"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        <DeliveriesManager
+          company={selectedAgencyCompanyId !== 'all' && selectedCompanyObj ? { id: selectedCompanyObj.id, name: selectedCompanyObj.name } : null}
+          deliverables={deliverables}
+          reviewUrl={String(clients.find((cl) => cl.id === selectedAgencyCompanyId)?.googleReviewUrl || '')}
+          getIdToken={() => (currentUser ? currentUser.getIdToken() : Promise.reject(new Error('Entre novamente.')))}
+          onCreated={(d) => setDeliverables((prev) => [d, ...prev])}
+          onUpdated={(id, patch) => setDeliverables((prev) => prev.map((d) => (d.id === id ? { ...d, ...patch } : d)))}
+          onDeleted={(id) => setDeliverables((prev) => prev.filter((d) => d.id !== id))}
+          onReviewUrlSaved={(url) => setClients((prev) => prev.map((cl) => (cl.id === selectedAgencyCompanyId ? { ...cl, googleReviewUrl: url } : cl)))}
+        />
       )}
 
       {/* TAB 6: TICKETS DE SUPORTE */}
