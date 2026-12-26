@@ -2437,11 +2437,12 @@ export default function ClientPortalManagementPage() {
           company={selectedAgencyCompanyId !== 'all' && selectedCompanyObj ? { id: selectedCompanyObj.id, name: selectedCompanyObj.name } : null}
           deliverables={deliverables}
           reviewUrl={String(clients.find((cl) => cl.id === selectedAgencyCompanyId)?.googleReviewUrl || '')}
+          profileUrl={String(clients.find((cl) => cl.id === selectedAgencyCompanyId)?.googleProfileUrl || '')}
           getIdToken={() => (currentUser ? currentUser.getIdToken() : Promise.reject(new Error('Entre novamente.')))}
           onCreated={(d) => setDeliverables((prev) => [d, ...prev])}
           onUpdated={(id, patch) => setDeliverables((prev) => prev.map((d) => (d.id === id ? { ...d, ...patch } : d)))}
           onDeleted={(id) => setDeliverables((prev) => prev.filter((d) => d.id !== id))}
-          onReviewUrlSaved={(url) => setClients((prev) => prev.map((cl) => (cl.id === selectedAgencyCompanyId ? { ...cl, googleReviewUrl: url } : cl)))}
+          onLinksSaved={(links) => setClients((prev) => prev.map((cl) => (cl.id === selectedAgencyCompanyId ? { ...cl, ...links } : cl)))}
         />
       )}
 

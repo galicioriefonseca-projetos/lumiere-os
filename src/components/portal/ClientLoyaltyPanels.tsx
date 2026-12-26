@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
-import { CheckCircle2, Clock, Copy, ExternalLink, Globe, Instagram, MapPin, MessageCircle, Printer, Sparkles, Star } from 'lucide-react';
+import { Bell, BellRing, CheckCircle2, Clock, Copy, ExternalLink, Globe, Instagram, MapPin, MessageCircle, Printer, Sparkles, Star } from 'lucide-react';
+import { registerPushNotificationsDetailed } from '@/lib/pushNotifications';
 import { toast } from 'sonner';
 import type { ClientDeliverable } from '../../types';
 
@@ -27,7 +28,7 @@ const formatDay = (ymd: string) => {
 };
 
 /** "O que a agência fez por você": entregas concluídas do mês, próximas e meses anteriores. */
-export function AgencyWorkLogCard({ deliverables, agencyName }: { deliverables: ClientDeliverable[]; agencyName: string }) {
+export function AgencyWorkLogCard({ deliverables, agencyName, googleProfileUrl }: { deliverables: ClientDeliverable[]; agencyName: string; googleProfileUrl?: string }) {
   const [openMonth, setOpenMonth] = useState<string | null>(null);
   const today = localYmd();
   const currentMonth = today.slice(0, 7);
@@ -46,7 +47,8 @@ export function AgencyWorkLogCard({ deliverables, agencyName }: { deliverables: 
     return {
       thisMonth: byMonth.get(currentMonth) || [],
       upcoming: deliverables
-        .filter((d) => (d.status === 'completed' ? (d.dueDate || '') > today : (d.dueDate || '') >= today))
+        // Programados ficam escondidos até o dia; aqui só o que ainda vai ser feito
+        .filter((d) => d.status !== 'completed' && (d.dueDate || '') >= today)
         .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
         .slice(0, 8),
       pastMonths: [...byMonth.entries()].filter(([k]) => k !== currentMonth).slice(0, 6),
@@ -126,15 +128,25 @@ export function AgencyWorkLogCard({ deliverables, agencyName }: { deliverables: 
         </div>
       )}
 
+      {googleProfileUrl && (
+        <a
+          href={googleProfileUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-[#DFC498]/40 text-[#DFC498] hover:bg-[#DFC498]/10 text-xs font-semibold px-3 h-9"
+        >
+          <MapPin className="w-3.5 h-3.5" /> Conferir no meu perfil do Google
+        </a>
+      )}
+
       {upcoming.length > 0 && (
         <div className="space-y-1.5">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-[#8FAEA2]">Programado e próximas entregas</div>
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-[#8FAEA2]">Próximas entregas</div>
           <ul className="space-y-1">
             {upcoming.map((d) => (
               <li key={d.id} className="flex items-center gap-2 text-xs text-white">
                 <Clock className="w-3.5 h-3.5 text-[#DFC498] shrink-0" />
                 <span className="flex-1 min-w-0 truncate">{d.title}</span>
-                {d.status === 'completed' && <span className="text-[10px] text-sky-300 border border-sky-400/30 rounded-full px-1.5">programado</span>}
                 <span className="text-[10px] text-[#8FAEA2] font-mono">{formatDay(d.dueDate)}</span>
               </li>
             ))}
@@ -266,6 +278,101 @@ export function ReviewRequestCard({ googleReviewUrl, businessName }: { googleRev
           </div>
         )}
       </div>
+    </section>
+  );
+}
+
+/** Convite para ativar o aviso no celular quando uma entrega é publicada. */
+export function DeliveryPushOptInCard({ userId, agencyName, isPreview }: { userId: string; agencyName: string; isPreview?: boolean }) {
+  const [state, setState] = useState<'idle' | 'loading' | 'done' | 'hidden'>('idle');
+  const [hint, setHint] = useState('');
+
+  useEffect(() => {
+    try {
+      if (typeof window === 'undefined') return;
+      if (localStorage.getItem('lumiere_portal_push_dismissed') === '1') setState('hidden');
+      else if ('Notification' in window && Notification.permission === 'granted' && localStorage.getItem('lumiere_portal_push_on') === '1') setState('hidden');
+    } catch {
+      // armazenamento indisponível: mostra o cartão
+    }
+  }, []);
+
+  if (state === 'hidden' || !userId) return null;
+
+  const enable = async () => {
+    if (isPreview) {
+      toast.info('Na pré-visualização não dá para ativar. O cliente ativa no celular dele.');
+      return;
+    }
+    setState('loading');
+    setHint('');
+    const result = await registerPushNotificationsDetailed('', userId);
+    if (result.success) {
+      try {
+        localStorage.setItem('lumiere_portal_push_on', '1');
+      } catch {
+        // ignore
+      }
+      setState('done');
+      toast.success('Pronto! Você vai receber um aviso no celular a cada publicação.');
+      return;
+    }
+    setState('idle');
+    setHint(
+      result.permission === 'denied'
+        ? 'As notificações estão bloqueadas neste aparelho. Libere nas configurações do navegador para este site e tente de novo.'
+        : result.errorReason || 'Não foi possível ativar agora. Tente de novo mais tarde.'
+    );
+  };
+
+  const dismiss = () => {
+    try {
+      localStorage.setItem('lumiere_portal_push_dismissed', '1');
+    } catch {
+      // ignore
+    }
+    setState('hidden');
+  };
+
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const isIphone = /iPhone|iPad|iPod/i.test(ua);
+
+  return (
+    <section className="rounded-2xl border border-[#DFC498]/30 bg-[#DFC498]/5 p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+      <span className="w-10 h-10 shrink-0 rounded-xl bg-[#DFC498]/10 border border-[#DFC498]/30 flex items-center justify-center">
+        {state === 'done' ? <BellRing className="w-5 h-5 text-[#DFC498]" /> : <Bell className="w-5 h-5 text-[#DFC498]" />}
+      </span>
+      <div className="flex-1 min-w-0">
+        <h3 className="text-sm font-bold text-white">
+          {state === 'done' ? 'Avisos ativados neste aparelho' : 'Quer saber na hora quando sua postagem for publicada?'}
+        </h3>
+        <p className="text-xs text-[#8FAEA2]">
+          {state === 'done'
+            ? `A cada publicação da ${agencyName} no seu perfil, você recebe um aviso aqui.`
+            : `Ative os avisos e receba uma notificação no celular sempre que a ${agencyName} publicar algo no seu perfil do Google.`}
+        </p>
+        {isIphone && state !== 'done' && (
+          <p className="text-[11px] text-[#DFC498]/90 mt-1">
+            No iPhone: toque em Compartilhar e em "Adicionar à Tela de Início", abra pelo ícone e ative aqui.
+          </p>
+        )}
+        {hint && <p className="text-[11px] text-amber-300 mt-1">{hint}</p>}
+      </div>
+      {state !== 'done' && (
+        <div className="flex gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={enable}
+            disabled={state === 'loading'}
+            className="rounded-xl bg-[#DFC498] hover:bg-[#C5A880] text-[#04140F] font-bold text-xs px-4 h-9 cursor-pointer disabled:opacity-60"
+          >
+            {state === 'loading' ? 'Ativando...' : 'Ativar avisos'}
+          </button>
+          <button type="button" onClick={dismiss} className="rounded-xl border border-white/10 text-[#8FAEA2] hover:text-white text-xs px-3 h-9 cursor-pointer">
+            Agora não
+          </button>
+        </div>
+      )}
     </section>
   );
 }

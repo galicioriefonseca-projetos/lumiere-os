@@ -34,6 +34,7 @@ import { pwaRoutes } from "./routes/pwa.js";
 import { brandingRoutes } from "./routes/branding.js";
 import { clientsRoutes } from "./routes/clients.js";
 import { appointmentsRoutes, runDayBeforeConfirmations } from "./routes/appointments.js";
+import { runDailyClientDeliveryNotifications } from "./services/clientDeliveryNotifications.js";
 import { operationsRoutes } from "./routes/operations.js";
 import { inventoryRoutes } from "./routes/inventory.js";
 import { crmRoutes } from "./routes/crm.js";
@@ -162,9 +163,14 @@ app.get(["/api/cron/day-before-confirmations", "/cron/day-before-confirmations"]
   if (!allowed) return res.status(401).json({ ok: false, error: "Não autorizado." });
   try {
     const base = process.env.APP_URL || "https://lumiere-os.vercel.app";
+    // Avisos de entrega do dia aos clientes da agência (independente da confirmação)
+    const clientDeliveries = await runDailyClientDeliveryNotifications().catch((err) => {
+      console.error("[Cron avisos de entrega]", err);
+      return { error: true };
+    });
     const summary = await runDayBeforeConfirmations(base);
-    console.log("[Cron confirmação da véspera]", summary);
-    return res.json({ ok: true, ...summary });
+    console.log("[Cron confirmação da véspera]", summary, clientDeliveries);
+    return res.json({ ok: true, ...summary, clientDeliveries });
   } catch (err) {
     console.error("[Cron confirmação da véspera]", err);
     return res.status(500).json({ ok: false, error: "Falha na rotina de confirmação." });
