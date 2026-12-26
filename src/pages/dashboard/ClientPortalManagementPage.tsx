@@ -161,6 +161,7 @@ export default function ClientPortalManagementPage() {
       inviteToken?: string;
       /** active = já criou o acesso; invited = tem convite esperando; none = sem convite */
       portalAccess?: 'active' | 'invited' | 'none';
+      portalAccessEnabled?: boolean;
       source: 'client' | 'systemUser';
     }> = [];
 
@@ -214,6 +215,7 @@ export default function ClientPortalManagementPage() {
           phone: u.phone,
           reportsCount: repCount,
           inviteToken: invite?.token,
+          portalAccessEnabled: Boolean(u.portalAccessEnabled),
           source: 'systemUser'
         });
       }
@@ -223,6 +225,8 @@ export default function ClientPortalManagementPage() {
   }, [clients, systemUsers, invites, reports]);
 
   const selectedCompanyObj = availableCompanies.find(c => c.id === selectedAgencyCompanyId);
+  // Empresas das abas de cliente: clientes da GF e salões com a Área do Cliente liberada (sem contas de teste nem demo)
+  const portalCompanies = availableCompanies.filter(c => c.source === 'client' || c.portalAccessEnabled);
 
   // Filtered lists based on selectedAgencyCompanyId
   const filteredSystemUsers = systemUsers.filter(u => {
@@ -1124,7 +1128,7 @@ export default function ClientPortalManagementPage() {
       )}
 
       {/* Seletor de cliente: só nas abas de um cliente */}
-      {activeTab !== 'clients' && activeTab !== 'systemUsers' && (
+      {activeTab !== 'clients' && activeTab !== 'systemUsers' && activeTab !== 'invites' && (
       <div className="bg-[#0A261E] border border-[#DFC498]/30 p-4 rounded-2xl shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <div className="w-9 h-9 rounded-xl bg-[#DFC498]/10 border border-[#DFC498]/20 flex items-center justify-center text-[#DFC498] shrink-0">
@@ -1154,7 +1158,7 @@ export default function ClientPortalManagementPage() {
             className="bg-[#061A14] border border-[#17473A] text-white rounded-xl h-10 px-3 text-xs focus:border-[#DFC498] min-w-[260px]"
           >
             <option value="all">🔍 Selecionar Empresa na Lista...</option>
-            {availableCompanies.map(comp => (
+            {portalCompanies.map(comp => (
               <option key={comp.id} value={comp.id}>
                 🏢 {comp.name} {comp.contactName ? `(${comp.contactName})` : ''} • {comp.reportsCount} relatório(s)
               </option>
@@ -1787,145 +1791,35 @@ export default function ClientPortalManagementPage() {
       {/* TAB 2: REPORTS */}
       {activeTab === 'reports' && (
         <div className="space-y-6">
-          {/* CASO 1: NENHUMA EMPRESA SELECIONADA -> TELA DE SELEÇÃO EXCLUSIVA DE EMPRESA */}
+          {/* Nenhum cliente escolhido: lista curta para escolher */}
           {selectedAgencyCompanyId === 'all' ? (
-            <div className="space-y-6">
-              {/* Card Orientador de Seleção Obrigatória de Empresa */}
-              <div className="bg-gradient-to-r from-[#0A261E] via-[#0E352A] to-[#0A261E] border border-[#DFC498]/30 p-6 rounded-2xl shadow-xl space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="space-y-1.5">
-                    <div className="inline-flex items-center gap-1.5 text-xs text-[#DFC498] font-bold uppercase tracking-wider bg-[#DFC498]/10 px-2.5 py-0.5 rounded-full border border-[#DFC498]/20">
-                      <Building2 className="w-3.5 h-3.5" /> Isolamento Total Entre Portais de Clientes
-                    </div>
-                    <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                      Selecione uma Empresa para Acessar seus Relatórios e Portal
-                    </h3>
-                    <p className="text-xs text-[#8FAEA2] max-w-2xl leading-relaxed">
-                      Para garantir que os relatórios e métricas de desempenho nunca fiquem misturados entre clientes, selecione a empresa abaixo para abrir o painel exclusivo, visualizar o histórico de métricas, cadastrar novos períodos e copiar o link de acesso direto do cliente.
-                    </p>
-                  </div>
-
-                  <Button
-                    onClick={() => setIsInviteModalOpen(true)}
-                    className="bg-gradient-to-r from-[#DFC498] to-[#C5A880] hover:from-[#C5A880] hover:to-[#B0926A] text-[#04140F] font-bold text-xs h-10 px-4 rounded-xl shadow-lg gap-2 cursor-pointer shrink-0"
-                  >
-                    <Plus className="w-4 h-4" /> Cadastrar Empresa
-                  </Button>
-                </div>
+            <div className="bg-[#0A261E] border border-[#17473A] rounded-2xl p-5 space-y-4">
+              <div>
+                <h3 className="text-sm font-bold text-white">De qual cliente são os relatórios?</h3>
+                <p className="text-xs text-[#8FAEA2]">Escolha o cliente. Cada um vê só os relatórios dele.</p>
               </div>
-
-              {/* Grade de Empresas Disponíveis */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-[#8FAEA2] flex items-center gap-1.5">
-                    <Building2 className="w-4 h-4 text-[#DFC498]" />
-                    Empresas Disponíveis para Gestão ({availableCompanies.length})
-                  </h4>
-                  <span className="text-xs text-[#8FAEA2]">
-                    Clique em <strong>"Acessar Relatórios"</strong> para desbloquear a empresa
-                  </span>
+              {loading ? (
+                <div className="py-6 text-center text-[#8FAEA2] text-xs">
+                  <Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-[#DFC498]" /> Carregando clientes...
                 </div>
-
-                {loading ? (
-                  <div className="p-12 text-center text-[#8FAEA2]">
-                    <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-[#DFC498]" />
-                    Carregando empresas...
-                  </div>
-                ) : availableCompanies.length === 0 ? (
-                  <Card className="bg-[#0A261E]/60 border-[#17473A] text-center py-12">
-                    <CardContent className="space-y-3">
-                      <div className="w-12 h-12 rounded-full bg-white/5 flex items-center justify-center mx-auto text-[#8FAEA2]">
-                        <Building2 className="w-6 h-6" />
-                      </div>
-                      <h4 className="text-sm font-bold text-white">Nenhuma empresa cadastrada ainda</h4>
-                      <p className="text-xs text-[#8FAEA2] max-w-sm mx-auto">
-                        Cadastre o primeiro cliente da agência com Nome da Empresa, Email e WhatsApp para começar a lançar os relatórios.
-                      </p>
-                      <Button
-                        onClick={() => setIsInviteModalOpen(true)}
-                        className="bg-[#DFC498] text-[#04140F] font-bold text-xs h-9 rounded-xl"
-                      >
-                        <Plus className="w-3.5 h-3.5 mr-1" /> Cadastrar Primeira Empresa
-                      </Button>
-                    </CardContent>
-                  </Card>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {availableCompanies.map(comp => (
-                      <Card
-                        key={comp.id}
-                        className="bg-[#0A261E] border-[#17473A] hover:border-[#DFC498]/40 transition-all flex flex-col justify-between"
-                      >
-                        <CardHeader className="pb-3 space-y-2">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="w-10 h-10 rounded-xl bg-[#DFC498]/10 border border-[#DFC498]/20 flex items-center justify-center text-[#DFC498] shrink-0">
-                              <Building2 className="w-5 h-5" />
-                            </div>
-                            <Badge className="bg-[#DFC498]/10 text-[#DFC498] border-[#DFC498]/20 text-[10px] font-mono">
-                              {comp.reportsCount} relatório(s)
-                            </Badge>
-                          </div>
-                          <div>
-                            <CardTitle className="text-sm font-bold text-white group-hover:text-[#DFC498] transition-colors">
-                              {comp.name}
-                            </CardTitle>
-                            {comp.contactName && comp.contactName !== comp.name && (
-                              <CardDescription className="text-xs text-[#8FAEA2]">
-                                Contato: {comp.contactName}
-                              </CardDescription>
-                            )}
-                          </div>
-                        </CardHeader>
-
-                        <CardContent className="space-y-3 pt-0">
-                          <div className="space-y-1.5 text-xs bg-black/25 p-2.5 rounded-xl border border-white/5">
-                            <div className="flex items-center gap-2 text-[#8FAEA2] truncate">
-                              <Mail className="w-3.5 h-3.5 text-[#DFC498] shrink-0" />
-                              <span className="truncate">{comp.email || 'E-mail não informado'}</span>
-                            </div>
-                            <div className="flex items-center gap-2 text-[#8FAEA2]">
-                              <Phone className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                              <span>{comp.phone || 'WhatsApp não informado'}</span>
-                            </div>
-                          </div>
-
-                          <div className="flex flex-col gap-2 pt-1">
-                            <Button
-                              onClick={() => setSelectedAgencyCompanyId(comp.id)}
-                              className="w-full bg-[#DFC498] hover:bg-[#C5A880] text-[#04140F] font-bold text-xs h-9 rounded-xl gap-2 cursor-pointer shadow-md"
-                            >
-                              <FileText className="w-3.5 h-3.5" />
-                              Acessar Relatórios & Portal
-                            </Button>
-
-                            <div className="flex items-center gap-2">
-                              <Button
-                                onClick={() => handleCopyPortalLink(comp.id, comp.name)}
-                                variant="outline"
-                                size="sm"
-                                className="flex-1 border-white/10 hover:bg-white/5 text-[#8FAEA2] hover:text-white text-xs h-8 rounded-xl gap-1.5"
-                              >
-                                <Copy className="w-3 h-3 text-[#DFC498]" /> Copiar Link
-                              </Button>
-
-                              {comp.phone && (
-                                <Button
-                                  onClick={() => handleSendPortalWhatsApp(comp)}
-                                  variant="outline"
-                                  size="sm"
-                                  className="border-emerald-500/20 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 text-xs h-8 rounded-xl gap-1.5"
-                                >
-                                  <Phone className="w-3 h-3" /> WhatsApp
-                                </Button>
-                              )}
-                            </div>
-                          </div>
-                        </CardContent>
-                      </Card>
-                    ))}
-                  </div>
-                )}
-              </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {portalCompanies.map(comp => (
+                    <button
+                      key={comp.id}
+                      type="button"
+                      onClick={() => setSelectedAgencyCompanyId(comp.id)}
+                      className="flex items-center justify-between gap-2 text-left px-3 py-2.5 rounded-xl border border-white/10 bg-black/20 hover:border-[#DFC498]/50 hover:bg-[#DFC498]/5 transition-colors cursor-pointer"
+                    >
+                      <span className="min-w-0">
+                        <span className="block text-xs font-semibold text-white truncate">{comp.name}</span>
+                        {comp.contactName && comp.contactName !== comp.name && <span className="block text-[11px] text-[#8FAEA2] truncate">{comp.contactName}</span>}
+                      </span>
+                      <span className="text-[10px] font-mono text-[#DFC498] shrink-0">{comp.reportsCount || 0} relatório(s)</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           ) : (
             /* CASO 2: EMPRESA ESPECÍFICA SELECIONADA -> EXIBE RELATÓRIOS EXCLUSIVOS DA EMPRESA */
