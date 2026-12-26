@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Clock, ExternalLink, Loader2, Plus, Star, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { ClientDeliverable } from '../../types';
+import MultiDayPicker from './MultiDayPicker';
 
 type Category = ClientDeliverable['category'];
 
@@ -40,7 +41,8 @@ interface Props {
 }
 
 export default function DeliveriesManager({ company, deliverables, reviewUrl, getIdToken, onCreated, onUpdated, onDeleted, onReviewUrlSaved }: Props) {
-  const emptyForm = { title: '', category: 'google_meu_negocio' as Category, dueDate: localYmd(), notes: '', deliverableUrl: '', done: true };
+  const OTHER = '__other__';
+  const emptyForm = { service: PRESETS[0].title, title: '', category: PRESETS[0].category as Category, dates: [localYmd()], notes: '', deliverableUrl: '', done: true };
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
   const [review, setReview] = useState(reviewUrl);
@@ -53,7 +55,17 @@ export default function DeliveriesManager({ company, deliverables, reviewUrl, ge
     () => (company ? deliverables.filter((d) => d.clientId === company.id).sort((a, b) => String(b.dueDate).localeCompare(String(a.dueDate))) : []),
     [deliverables, company]
   );
-  const doneThisMonth = items.filter((d) => d.status === 'completed' && String(d.dueDate).startsWith(monthKey)).length;
+  const todayYmd = localYmd();
+  const doneThisMonth = items.filter((d) => d.status === 'completed' && String(d.dueDate).startsWith(monthKey) && String(d.dueDate) <= todayYmd).length;
+  const groups = useMemo(() => {
+    const map = new Map<string, { key: string; title: string; category: Category; items: ClientDeliverable[] }>();
+    items.forEach((d) => {
+      const key = `${d.category}|${d.title}`;
+      if (!map.has(key)) map.set(key, { key, title: d.title, category: d.category, items: [] });
+      map.get(key)!.items.push(d);
+    });
+    return [...map.values()].map((g) => ({ ...g, items: g.items.sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate))) }));
+  }, [items]);
 
   if (!company) {
     return (
@@ -73,15 +85,17 @@ export default function DeliveriesManager({ company, deliverables, reviewUrl, ge
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.title.trim()) return toast.error('Escreva o que foi feito.');
+    const title = form.service === OTHER ? form.title.trim() : form.service;
+    if (!title) return toast.error('Escreva o que foi feito.');
+    if (form.dates.length === 0) return toast.error('Marque no calendário o dia ou os dias.');
     setSaving(true);
     try {
       const data = await authed('/api/client-portal/deliverables', {
         method: 'POST',
         body: JSON.stringify({
-          title: form.title,
+          title,
           category: form.category,
-          dueDate: form.dueDate,
+          dueDates: form.dates,
           notes: form.notes,
           deliverableUrl: form.deliverableUrl,
           status: form.done ? 'completed' : 'pending',
@@ -89,9 +103,10 @@ export default function DeliveriesManager({ company, deliverables, reviewUrl, ge
           clientName: company.name,
         }),
       });
-      onCreated(data.data);
-      toast.success(form.done ? 'Entrega registrada. O cliente já vê na Área do Cliente.' : 'Entrega agendada.');
-      setForm({ ...emptyForm, category: form.category, dueDate: form.dueDate });
+      (data.items || [data.data]).forEach((d: ClientDeliverable) => onCreated(d));
+      const n = form.dates.length;
+      toast.success(`${n} registro(s) salvo(s). Dias que ainda não chegaram aparecem para o cliente como programados.`);
+      setForm({ ...form, title: '', notes: '', deliverableUrl: '', dates: [] });
     } catch (err: any) {
       toast.error(err.message);
     } finally {
@@ -146,45 +161,57 @@ export default function DeliveriesManager({ company, deliverables, reviewUrl, ge
           </div>
           <span className="shrink-0 text-center bg-[#DFC498]/10 border border-[#DFC498]/30 rounded-xl px-3 py-1.5">
             <span className="block text-lg font-bold text-[#DFC498] leading-none">{doneThisMonth}</span>
-            <span className="block text-[10px] text-[#DFC498]/80">neste mês</span>
+            <span className="block text-[10px] text-[#DFC498]/80">feitas no mês</span>
           </span>
         </div>
 
-        <div className="flex flex-wrap gap-1.5">
-          {PRESETS.map((p) => (
-            <button
-              key={p.title}
-              type="button"
-              onClick={() => setForm((f) => ({ ...f, title: p.title, category: p.category }))}
-              className="text-[11px] px-2.5 py-1 rounded-full border border-white/10 text-[#8FAEA2] hover:text-white hover:border-[#DFC498]/50 cursor-pointer"
+        <form onSubmit={save} className="grid gap-4 md:grid-cols-[1fr_auto]">
+          <div className="space-y-2">
+            <label className="block text-[11px] font-semibold uppercase tracking-wide text-[#8FAEA2]">Serviço</label>
+            <select
+              className={input}
+              value={form.service}
+              onChange={(e) => {
+                const preset = PRESETS.find((p) => p.title === e.target.value);
+                setForm({ ...form, service: e.target.value, category: preset ? preset.category : form.category });
+              }}
             >
-              {p.title}
-            </button>
-          ))}
-        </div>
-
-        <form onSubmit={save} className="grid gap-2 md:grid-cols-[2fr_1fr_1fr]">
-          <input className={input} placeholder="O que foi feito (ex.: 4 postagens no Google)" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} maxLength={160} />
-          <select className={input} value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value as Category })}>
-            {(Object.keys(CATEGORY_LABEL) as Category[]).map((c) => (
-              <option key={c} value={c}>{CATEGORY_LABEL[c]}</option>
-            ))}
-          </select>
-          <input type="date" className={input} value={form.dueDate} onChange={(e) => setForm({ ...form, dueDate: e.target.value })} />
-          <input className={`${input} md:col-span-2`} placeholder="Detalhe para o cliente (opcional)" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} maxLength={500} />
-          <input className={input} placeholder="Link para ver (opcional, https://)" value={form.deliverableUrl} onChange={(e) => setForm({ ...form, deliverableUrl: e.target.value })} />
-          <div className="md:col-span-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex gap-1 text-xs">
+              {PRESETS.map((p) => (
+                <option key={p.title} value={p.title}>{p.title}</option>
+              ))}
+              <option value={OTHER}>Outro (escrever)</option>
+            </select>
+            {form.service === OTHER && (
+              <div className="grid gap-2 sm:grid-cols-[2fr_1fr]">
+                <input className={input} placeholder="O que foi feito" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} maxLength={160} />
+                <select className={input} value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value as Category })}>
+                  {(Object.keys(CATEGORY_LABEL) as Category[]).map((c) => (
+                    <option key={c} value={c}>{CATEGORY_LABEL[c]}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <input className={input} placeholder="Detalhe para o cliente (opcional, ex.: tema Janeiro Branco)" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} maxLength={500} />
+            <input className={input} placeholder="Link para ver (opcional, https://)" value={form.deliverableUrl} onChange={(e) => setForm({ ...form, deliverableUrl: e.target.value })} />
+            <div className="flex flex-wrap gap-1 text-xs pt-1">
               <button type="button" onClick={() => setForm({ ...form, done: true })} className={`px-3 h-8 rounded-lg border cursor-pointer ${form.done ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : 'border-white/10 text-[#8FAEA2]'}`}>
-                Já foi feito
+                Feito ou já programado
               </button>
               <button type="button" onClick={() => setForm({ ...form, done: false })} className={`px-3 h-8 rounded-lg border cursor-pointer ${!form.done ? 'border-[#DFC498]/40 bg-[#DFC498]/10 text-[#DFC498]' : 'border-white/10 text-[#8FAEA2]'}`}>
-                Vai ser feito (próxima entrega)
+                Ainda vou fazer
               </button>
             </div>
+            <p className="text-[11px] text-[#8FAEA2]">
+              Marque no calendário todos os dias. Dias que já passaram contam como feitos; dias futuros aparecem para o cliente como programados e passam a contar como feitos quando a data chega.
+            </p>
             <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded-xl bg-[#DFC498] hover:bg-[#C5A880] text-[#04140F] font-bold text-xs px-4 h-9 cursor-pointer disabled:opacity-60">
-              {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />} Registrar
+              {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+              Registrar {form.dates.length > 1 ? `${form.dates.length} dias` : ''}
             </button>
+          </div>
+          <div className="space-y-2">
+            <label className="block text-[11px] font-semibold uppercase tracking-wide text-[#8FAEA2]">Dias</label>
+            <MultiDayPicker value={form.dates} onChange={(dates) => setForm({ ...form, dates })} today={localYmd()} />
           </div>
         </form>
       </div>
@@ -205,30 +232,45 @@ export default function DeliveriesManager({ company, deliverables, reviewUrl, ge
         </div>
       </div>
 
-      {items.length > 0 && (
+      {groups.length > 0 && (
         <div className="space-y-2">
-          {items.map((d) => (
-            <div key={d.id} className="bg-[#0A261E] border border-[#17473A] rounded-xl px-4 py-3 flex items-center gap-3">
-              <button type="button" onClick={() => toggle(d)} title={d.status === 'completed' ? 'Marcar como não feito' : 'Marcar como feito'} className="shrink-0 cursor-pointer">
-                {d.status === 'completed' ? <CheckCircle2 className="w-4 h-4 text-emerald-400" /> : <Clock className="w-4 h-4 text-[#DFC498]" />}
-              </button>
-              <div className="flex-1 min-w-0">
-                <div className="text-xs text-white truncate">{d.title}</div>
-                <div className="text-[11px] text-[#8FAEA2] truncate">
-                  {String(d.dueDate).split('-').reverse().join('/')} · {CATEGORY_LABEL[d.category] || 'Outras'}
-                  {d.notes ? ` · ${d.notes}` : ''}
+          {groups.map((g) => (
+            <div key={g.key} className="bg-[#0A261E] border border-[#17473A] rounded-xl px-4 py-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs text-white truncate">{g.title}</div>
+                  <div className="text-[11px] text-[#8FAEA2]">{CATEGORY_LABEL[g.category] || 'Outras'} · {g.items.length} dia(s)</div>
                 </div>
               </div>
-              {d.deliverableUrl && (
-                <a href={d.deliverableUrl} target="_blank" rel="noopener noreferrer" className="text-[#DFC498]" aria-label="Abrir link">
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-              )}
-              <button type="button" onClick={() => remove(d)} className="text-red-400 hover:bg-red-500/10 rounded-lg p-1.5 cursor-pointer" aria-label="Apagar">
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
+              <div className="flex flex-wrap gap-1.5">
+                {g.items.map((d) => {
+                  const future = String(d.dueDate) > todayYmd;
+                  const done = d.status === 'completed';
+                  return (
+                    <span
+                      key={d.id}
+                      className={`inline-flex items-center gap-1 text-[11px] rounded-full border pl-2 pr-1 py-0.5 ${
+                        done ? (future ? 'border-sky-400/30 text-sky-300' : 'border-emerald-500/30 text-emerald-300') : 'border-[#DFC498]/30 text-[#DFC498]'
+                      }`}
+                      title={done ? (future ? 'Programado' : 'Feito') : 'Ainda vai ser feito'}
+                    >
+                      <button type="button" onClick={() => toggle(d)} className="inline-flex items-center gap-1 cursor-pointer" title="Alternar feito / a fazer">
+                        {done ? <CheckCircle2 className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
+                        {String(d.dueDate).slice(8, 10)}/{String(d.dueDate).slice(5, 7)}
+                      </button>
+                      {d.deliverableUrl && (
+                        <a href={d.deliverableUrl} target="_blank" rel="noopener noreferrer" aria-label="Abrir link"><ExternalLink className="w-3 h-3" /></a>
+                      )}
+                      <button type="button" onClick={() => remove(d)} className="text-red-300/80 hover:text-red-300 rounded-full p-0.5 cursor-pointer" aria-label="Apagar">
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
             </div>
           ))}
+          <p className="text-[11px] text-[#8FAEA2]">Verde: feito · Azul: programado · Dourado: ainda vai ser feito.</p>
         </div>
       )}
     </div>

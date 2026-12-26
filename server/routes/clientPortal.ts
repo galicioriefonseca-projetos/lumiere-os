@@ -3262,10 +3262,14 @@ clientPortalRoutes.post("/deliverables", async (req, res) => {
 
     const b = req.body || {};
     const title = String(b.title || "").trim().slice(0, 160);
-    const dueDate = String(b.dueDate || "").trim();
-    if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) {
-      return res.status(400).json({ error: "Informe o que foi feito e a data." });
+    // Vários dias de uma vez (ex.: postagens programadas): um registro por dia
+    const rawDates: unknown[] = Array.isArray(b.dueDates) && b.dueDates.length ? b.dueDates : [b.dueDate];
+    const cleanDates = rawDates.map((d) => String(d || "").trim());
+    const dueDates = [...new Set(cleanDates)].sort();
+    if (!title || dueDates.length === 0 || cleanDates.some((d) => !/^\d{4}-\d{2}-\d{2}$/.test(d))) {
+      return res.status(400).json({ error: "Informe o que foi feito e escolha pelo menos um dia." });
     }
+    if (dueDates.length > 62) return res.status(400).json({ error: "Escolha no máximo 62 dias de uma vez." });
     const category = DELIVERABLE_CATEGORIES.includes(b.category) ? b.category : "geral";
     const status = b.status === "completed" ? "completed" : "pending";
     const deliverableUrl = String(b.deliverableUrl || "").trim();
@@ -3282,24 +3286,30 @@ clientPortalRoutes.post("/deliverables", async (req, res) => {
       clientName = String(clientSnap.data()?.name || clientName);
     }
 
-    const ref = adminDb.collection(`salons/${salonId}/deliverables`).doc();
     const now = Date.now();
-    const payload = {
-      id: ref.id,
-      salonId,
-      clientId,
-      clientName,
-      title,
-      dueDate,
-      category,
-      status,
-      notes: String(b.notes || "").trim().slice(0, 500),
-      deliverableUrl,
-      completedAt: status === "completed" ? now : null,
-      createdAt: now
-    };
-    await ref.set(payload);
-    return res.json({ success: true, data: payload });
+    const notes = String(b.notes || "").trim().slice(0, 500);
+    const batch = adminDb.batch();
+    const created = dueDates.map((dueDate) => {
+      const ref = adminDb.collection(`salons/${salonId}/deliverables`).doc();
+      const payload = {
+        id: ref.id,
+        salonId,
+        clientId,
+        clientName,
+        title,
+        dueDate,
+        category,
+        status,
+        notes,
+        deliverableUrl,
+        completedAt: status === "completed" ? now : null,
+        createdAt: now
+      };
+      batch.set(ref, payload);
+      return payload;
+    });
+    await batch.commit();
+    return res.json({ success: true, data: created[0], items: created });
   } catch (error: any) {
     return res.status(500).json({ error: "Erro ao salvar a entrega." });
   }

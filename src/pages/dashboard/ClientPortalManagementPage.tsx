@@ -291,7 +291,7 @@ export default function ClientPortalManagementPage() {
       const renewal = clientContracts.map((k) => contractRenewalInfo(k)).find(Boolean) || null;
       const openTickets = tickets.filter((t) => t.clientId === c.id && (t.status === 'open' || t.status === 'in_progress')).length;
       const openRequests = serviceRequests.filter((r) => r.clientId === c.id && (r.status === 'requested' || r.status === 'in_review')).length;
-      const deliveriesThisMonth = deliverables.filter((d) => d.clientId === c.id && d.status === 'completed' && String(d.dueDate || '').startsWith(currentPeriodKey)).length;
+      const deliveriesThisMonth = deliverables.filter((d) => d.clientId === c.id && d.status === 'completed' && String(d.dueDate || '').startsWith(currentPeriodKey) && String(d.dueDate || '') <= toYmd(new Date())).length;
       const attention = (hasCurrentReport ? 0 : 1) + (deliveriesThisMonth > 0 ? 0 : 1) + (renewal ? 2 : 0) + openTickets * 2 + openRequests;
       return { company: c, latestReport, hasCurrentReport, renewal, hasContract: clientContracts.length > 0, openTickets, openRequests, deliveriesThisMonth, attention };
     })

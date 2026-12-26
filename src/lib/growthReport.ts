@@ -428,7 +428,7 @@ export function buildGrowthReport(input: GrowthInput): GrowthReport {
     photos: 0,
     reviewsAnswered: 0,
     profileUpdates: 0,
-    deliverablesDone: (input.deliverables || []).filter((d) => d.status === 'completed').length,
+    deliverablesDone: (input.deliverables || []).filter((d) => d.status === 'completed' && (!d.dueDate || d.dueDate <= toYmd(new Date()))).length,
     approvalsApproved: (input.approvals || []).filter((a) => a.status === 'approved').length,
     agencyMissionsDone: 0,
     clientMissionsDone: 0,
