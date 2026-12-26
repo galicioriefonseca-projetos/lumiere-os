@@ -55,6 +55,7 @@ import { buildGrowthReport, parseYmd } from '@/lib/growthReport';
 import { openContractPdf } from '@/lib/contractFile';
 import GoogleBusinessMap from '@/components/maps/GoogleBusinessMap';
 import { AgencyWorkLogCard, DeliveryPushOptInCard, ReviewRequestCard } from '@/components/portal/ClientLoyaltyPanels';
+import PortalHome, { type PortalHomeTarget } from '@/components/portal/PortalHome';
 
 interface ClientPortalData {
   agency: {
@@ -65,6 +66,7 @@ interface ClientPortalData {
     email: string;
     city: string;
     state: string;
+    isGf?: boolean;
   };
   client: {
     id: string;
@@ -90,18 +92,43 @@ export default function ClientPortalPage() {
   const { currentUser, userData, logout } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const validTabs = ['growth', 'survey', 'reports', 'missions', 'approvals', 'calendar', 'contracts', 'services'];
-  // A Evolução é a porta de entrada: o cliente vê primeiro o quanto cresceu
-  const queryTab = searchParams.get('tab') || 'growth';
-  const initialTab = validTabs.includes(queryTab) ? (queryTab as any) : 'growth';
+  const validTabs = ['home', 'work', 'growth', 'survey', 'reports', 'missions', 'approvals', 'calendar', 'contracts', 'services'];
+  // O Início é a porta de entrada: cartões grandes, fáceis de entender e de tocar
+  const queryTab = searchParams.get('tab') || 'home';
+  const initialTab = validTabs.includes(queryTab) ? (queryTab as any) : 'home';
 
   const [activeTab, setActiveTab] = useState<
-    'growth' | 'survey' | 'reports' | 'missions' | 'approvals' | 'calendar' | 'contracts' | 'services'
+    'home' | 'work' | 'growth' | 'survey' | 'reports' | 'missions' | 'approvals' | 'calendar' | 'contracts' | 'services'
   >(initialTab);
+
+  // Tamanho da letra escolhido pelo cliente (fica salvo neste aparelho)
+  const [fontScale, setFontScale] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('lumiere_portal_font_scale'));
+      return [1, 1.15, 1.3].includes(saved) ? saved : 1;
+    } catch {
+      return 1;
+    }
+  });
+  useEffect(() => {
+    const root = document.documentElement;
+    const previous = root.style.fontSize;
+    root.style.fontSize = fontScale === 1 ? '' : `${16 * fontScale}px`;
+    try {
+      localStorage.setItem('lumiere_portal_font_scale', String(fontScale));
+    } catch {
+      // armazenamento indisponível
+    }
+    return () => {
+      root.style.fontSize = previous;
+    };
+  }, [fontScale]);
+  const cycleFontScale = () => setFontScale((v) => (v === 1 ? 1.15 : v === 1.15 ? 1.3 : 1));
 
   /** Troca de aba sem perder a pré-visualização da agência. */
   const goToTab = (tab: typeof activeTab) => {
     setActiveTab(tab);
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev);
@@ -251,6 +278,36 @@ export default function ClientPortalPage() {
   // Cálculo leve e puro (sem hook: fica depois dos retornos de carregamento)
   const growthReport = buildGrowthReport({ reports, contracts, deliverables, approvals, missions });
 
+  const agencyShortName = agency.isGf ? 'GF' : agency.name;
+  const firstName = String(client.contactName || client.name || '').trim().split(/\s+/)[0] || 'tudo bem';
+  const todayYmdLocal = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  })();
+  const monthName = new Date().toLocaleDateString('pt-BR', { month: 'long' });
+  const deliveriesThisMonth = deliverables.filter(
+    (d) => d.status === 'completed' && String(d.dueDate || '').startsWith(todayYmdLocal.slice(0, 7)) && String(d.dueDate || '') <= todayYmdLocal
+  ).length;
+  const latestReportPeriod = [...reports].sort((a: any, b: any) => String(b.periodKey || '').localeCompare(String(a.periodKey || '')))[0]?.period;
+  const openFromHome = (target: PortalHomeTarget) => {
+    if (target === 'reviews') {
+      goToTab('work');
+      setTimeout(() => document.getElementById('pedir-avaliacoes')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 350);
+      return;
+    }
+    goToTab(target);
+  };
+  const SECTION_TITLES: Partial<Record<typeof activeTab, { title: string; text: string }>> = {
+    work: { title: `O que a ${agencyShortName} fez por você`, text: 'Cada postagem, foto e ajuste feito no seu perfil, com a data.' },
+    growth: { title: 'Seus resultados no Google', text: 'Como as pessoas encontram e procuram seu negócio, mês a mês.' },
+    reports: { title: 'Relatórios do mês', text: 'Toque em um relatório para ver os detalhes.' },
+    missions: { title: 'Seu plano de ação', text: 'As próximas etapas, em ordem. Algumas dependem de você.' },
+    services: { title: 'Pedir um novo serviço', text: 'Escolha o que precisa e a gente entra em contato.' },
+    contracts: { title: 'Seu contrato', text: 'O que está combinado entre você e a ' + agencyShortName + '.' },
+    survey: { title: 'Pesquisa de satisfação', text: 'Sua opinião ajuda a gente a melhorar.' },
+  };
+  const sectionHeader = SECTION_TITLES[activeTab];
+
   const pendingApprovalsCount = approvals.filter((a: any) => a.status === 'pending').length;
   const openTicketsCount = tickets.filter((t: any) => t.status === 'open' || t.status === 'in_progress').length;
 
@@ -272,111 +329,115 @@ export default function ClientPortalPage() {
         </div>
       )}
 
-      {/* Main Header */}
-      <header className="border-b border-[#17473A]/80 bg-[#061A14]/90 backdrop-blur-md sticky top-0 z-40 px-6 py-4 flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#DFC498] to-[#997C4D] flex items-center justify-center text-[#04140F] font-bold shadow-lg">
-            <Building2 className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-[#DFC498] bg-[#DFC498]/10 px-2 py-0.5 rounded-full border border-[#DFC498]/20">
-                Portal do Cliente
+      {/* Cabeçalho */}
+      <header className="border-b border-[#17473A]/80 bg-[#061A14]/95 backdrop-blur-md sticky top-0 z-40 px-4 sm:px-6 py-3">
+        <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
+          <button type="button" onClick={() => goToTab('home')} className="flex items-center gap-3 min-w-0 text-left cursor-pointer" aria-label="Voltar para o início">
+            {agency.isGf ? (
+              <img src="/gf-logo.webp" alt="GF Soluções Digitais" className="w-11 h-11 rounded-full object-cover shrink-0 border border-[#17473A]" />
+            ) : (
+              <span className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#DFC498] to-[#997C4D] flex items-center justify-center text-[#04140F] shrink-0">
+                <Building2 className="w-5 h-5" />
               </span>
-              <span className="text-xs text-[#8FAEA2]">• {agency.name}</span>
-            </div>
-            <h1 className="text-sm sm:text-base font-semibold text-white tracking-tight">{client.name}</h1>
-          </div>
-        </div>
+            )}
+            <span className="min-w-0">
+              <span className="block text-xs text-[#8FAEA2]">Área do Cliente {agency.isGf ? 'GF' : `· ${agency.name}`}</span>
+              <span className="block text-base font-bold text-white truncate">{client.name}</span>
+            </span>
+          </button>
 
-        <div className="flex items-center gap-2.5">
-          {userData?.role && userData.role !== 'client' && (
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={cycleFontScale}
+              className="h-10 px-3 rounded-xl border border-white/10 hover:bg-white/5 text-white font-bold cursor-pointer flex items-center gap-1"
+              aria-label="Aumentar ou diminuir o tamanho da letra"
+              title="Tamanho da letra"
+            >
+              <span className="text-sm">A</span>
+              <span className="text-lg leading-none">A</span>
+              <span className="hidden sm:inline text-xs font-medium text-[#8FAEA2] ml-1">
+                {fontScale === 1 ? 'Letra normal' : fontScale === 1.15 ? 'Letra grande' : 'Letra maior'}
+              </span>
+            </button>
+            {userData?.role && userData.role !== 'client' && (
+              <Button
+                onClick={() => navigate('/dashboard')}
+                variant="outline"
+                size="sm"
+                className="hidden md:flex border-[#DFC498]/30 bg-[#DFC498]/10 hover:bg-[#DFC498]/20 text-[#DFC498] text-xs font-semibold rounded-xl h-10 gap-1.5"
+              >
+                <Home className="w-4 h-4" /> Painel
+              </Button>
+            )}
             <Button
-              onClick={() => navigate('/dashboard')}
+              onClick={handleWhatsAppSupport}
+              className="hidden sm:flex bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold rounded-xl h-10 gap-2"
+            >
+              <Phone className="w-4 h-4" /> Falar com a {agencyShortName}
+            </Button>
+            <Button
+              onClick={logout}
               variant="outline"
               size="sm"
-              className="border-[#DFC498]/30 bg-[#DFC498]/10 hover:bg-[#DFC498]/20 text-[#DFC498] text-xs font-semibold rounded-xl h-9 gap-1.5"
+              className="border-white/10 hover:bg-white/5 text-[#8FAEA2] hover:text-white rounded-xl h-10 text-sm gap-1.5"
             >
-              <Home className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Meu Salão LumièreOS</span>
+              <LogOut className="w-4 h-4" />
+              <span className="hidden sm:inline">Sair</span>
             </Button>
-          )}
-
-          <Button
-            onClick={handleWhatsAppSupport}
-            variant="outline"
-            size="sm"
-            className="hidden sm:flex border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 text-xs font-medium rounded-xl h-9 gap-2"
-          >
-            <Phone className="w-3.5 h-3.5" />
-            Falar com a Agência
-          </Button>
-
-          <Button
-            onClick={logout}
-            variant="outline"
-            size="sm"
-            className="border-white/10 hover:bg-white/5 text-[#8FAEA2] hover:text-white rounded-xl h-9 text-xs gap-1.5"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Sair</span>
-          </Button>
+          </div>
         </div>
       </header>
 
-      {/* Hero Welcome Bar */}
-      <div className="bg-gradient-to-b from-[#0A261E] to-[#061A14] border-b border-[#17473A]/40 px-6 py-6">
-        <div className="max-w-6xl mx-auto">
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-1.5 text-xs text-[#DFC498] font-medium">
-              <Sparkles className="w-3.5 h-3.5" />
-              Espaço Exclusivo de Acompanhamento
-            </div>
-            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
-              Bem-vindo(a), {client.contactName || client.name}
-            </h2>
-            <p className="text-xs sm:text-sm text-[#8FAEA2]">
-              Acompanhe em tempo real os relatórios de desempenho e contratos vigentes com a <strong className="text-white">{agency.name}</strong>.
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Tabs Navigation: só o que o cliente usa; abas vazias não aparecem */}
-      <div className="border-b border-[#17473A]/60 bg-[#061A14] px-4 sm:px-6 sticky top-[69px] z-30 overflow-x-auto">
-        <div className="max-w-6xl mx-auto flex items-center gap-2 sm:gap-6 min-w-max">
+      {/* Menu de cima (computador e tablet). No celular fica o menu de baixo. */}
+      <nav className="hidden sm:block border-b border-[#17473A]/60 bg-[#061A14] px-6 sticky top-[69px] z-30">
+        <div className="max-w-5xl mx-auto flex flex-wrap items-center gap-x-6">
           {(
             [
-              { id: 'growth', label: growthReport.mode === 'project' ? 'Antes e depois' : 'Evolução', icon: <TrendingUp className="w-4 h-4" /> },
-              shownSurvey && { id: 'survey', label: 'Pesquisa', icon: <MessageSquareQuote className="w-4 h-4" />, badge: pendingSurvey ? 1 : 0 },
-              { id: 'reports', label: 'Relatórios', icon: <FileText className="w-4 h-4" />, count: reports.length },
+              { id: 'home', label: 'Início', icon: <Home className="w-4 h-4" /> },
+              { id: 'work', label: 'O que fizemos', icon: <CheckCircle2 className="w-4 h-4" />, badge: deliveriesThisMonth },
+              { id: 'growth', label: growthReport.mode === 'project' ? 'Antes e depois' : 'Resultados', icon: <TrendingUp className="w-4 h-4" /> },
+              { id: 'reports', label: 'Relatórios', icon: <FileText className="w-4 h-4" /> },
               { id: 'missions', label: 'Plano de ação', icon: <Target className="w-4 h-4" />, badge: pendingMissions },
-              contracts.length > 0 && { id: 'contracts', label: 'Contratos', icon: <Briefcase className="w-4 h-4" /> },
-              { id: 'services', label: 'Contratar serviços', icon: <Sparkles className="w-4 h-4" /> },
-            ].filter(Boolean) as Array<{ id: typeof activeTab; label: string; icon: React.ReactNode; count?: number; badge?: number }>
+              shownSurvey && { id: 'survey', label: 'Pesquisa', icon: <MessageSquareQuote className="w-4 h-4" />, badge: pendingSurvey ? 1 : 0 },
+              contracts.length > 0 && { id: 'contracts', label: 'Contrato', icon: <Briefcase className="w-4 h-4" /> },
+              { id: 'services', label: 'Pedir serviço', icon: <Sparkles className="w-4 h-4" /> },
+            ].filter(Boolean) as Array<{ id: typeof activeTab; label: string; icon: React.ReactNode; badge?: number }>
           ).map((t) => (
             <button
               key={t.id}
               onClick={() => goToTab(t.id)}
-              className={`py-3.5 text-xs sm:text-sm font-semibold border-b-2 flex items-center gap-1.5 transition-all shrink-0 ${
+              className={`py-3.5 text-sm font-semibold border-b-2 flex items-center gap-1.5 transition-all cursor-pointer ${
                 activeTab === t.id ? 'border-[#DFC498] text-[#DFC498]' : 'border-transparent text-[#8FAEA2] hover:text-white'
               }`}
             >
               {t.icon}
               {t.label}
-              {typeof t.count === 'number' && <span className="text-[11px] opacity-70">({t.count})</span>}
-              {!!t.badge && (
-                <span className="bg-[#DFC498]/20 text-[#DFC498] text-[10px] px-1.5 rounded-full border border-[#DFC498]/30">{t.badge}</span>
-              )}
+              {!!t.badge && <span className="bg-emerald-600 text-white text-[11px] font-bold px-1.5 rounded-full">{t.badge}</span>}
             </button>
           ))}
         </div>
-      </div>
+      </nav>
 
       {/* Main Body */}
-      <main className="max-w-6xl w-full mx-auto p-4 sm:p-6 flex-1 space-y-6">
+      <main className="max-w-5xl w-full mx-auto p-4 sm:p-6 pb-28 sm:pb-10 flex-1 space-y-6">
+        {sectionHeader && (
+          <div className="space-y-3">
+            <button
+              type="button"
+              onClick={() => goToTab('home')}
+              className="inline-flex items-center gap-2 h-11 px-4 rounded-xl border border-white/10 hover:bg-white/5 text-sm font-semibold text-white cursor-pointer"
+            >
+              <ArrowRight className="w-4 h-4 rotate-180" /> Voltar para o início
+            </button>
+            <div>
+              <h2 className="text-xl sm:text-2xl font-bold text-white">{sectionHeader.title}</h2>
+              <p className="text-sm sm:text-base text-[#8FAEA2]">{sectionHeader.text}</p>
+            </div>
+          </div>
+        )}
 
-        {pendingSurvey && activeTab !== 'survey' && (
+        {pendingSurvey && activeTab === 'home' && (
           <button
             type="button"
             onClick={() => goToTab('survey')}
@@ -411,9 +472,36 @@ export default function ClientPortalPage() {
         )}
 
         {/* Link da pesquisa já respondida/cancelada cai na Evolução */}
-        {activeTab === 'growth' && <DeliveryPushOptInCard userId={currentUser?.uid || ''} agencyName={agency.name} isPreview={isPreview} />}
-        {activeTab === 'growth' && <AgencyWorkLogCard deliverables={deliverables} agencyName={agency.name} googleProfileUrl={client.googleProfileUrl} />}
-        {activeTab === 'growth' && <ReviewRequestCard googleReviewUrl={client.googleReviewUrl} businessName={client.name} />}
+        {activeTab === 'home' && <DeliveryPushOptInCard userId={currentUser?.uid || ''} agencyName={agencyShortName} isPreview={isPreview} />}
+        {activeTab === 'home' && (
+          <PortalHome
+            firstName={firstName}
+            agencyShortName={agencyShortName}
+            monthName={monthName}
+            deliveriesThisMonth={deliveriesThisMonth}
+            reportsCount={reports.length}
+            latestReportPeriod={latestReportPeriod}
+            pendingMissions={pendingMissions}
+            hasContracts={contracts.length > 0}
+            hasReviewTool={Boolean(client.googleReviewUrl)}
+            onOpen={openFromHome}
+            onWhatsApp={handleWhatsAppSupport}
+          />
+        )}
+
+        {activeTab === 'work' && (
+          <>
+            <AgencyWorkLogCard deliverables={deliverables} agencyName={agencyShortName} googleProfileUrl={client.googleProfileUrl} />
+            {deliverables.length === 0 && (
+              <div className="rounded-2xl border border-[#17473A] bg-[#0A261E] p-6 text-center text-base text-[#8FAEA2]">
+                As entregas aparecem aqui conforme forem feitas.
+              </div>
+            )}
+            <div id="pedir-avaliacoes" className="scroll-mt-24">
+              <ReviewRequestCard googleReviewUrl={client.googleReviewUrl} businessName={client.name} />
+            </div>
+          </>
+        )}
 
         {(activeTab === 'growth' || (activeTab === 'survey' && !shownSurvey)) && (
           <GrowthJourneyView
@@ -574,49 +662,32 @@ export default function ClientPortalPage() {
           />
         )}
 
-        {/* Agency Direct Contact Box */}
-        <div className="p-6 rounded-2xl bg-gradient-to-r from-[#0A261E] via-[#0D3026] to-[#0A261E] border border-[#17473A] flex flex-col md:flex-row items-center justify-between gap-6">
-          <div className="space-y-1 text-center md:text-left">
-            <h4 className="text-sm font-bold text-white flex items-center justify-center md:justify-start gap-2">
-              <MessageSquare className="w-4 h-4 text-[#DFC498]" />
-              Dúvidas sobre seus relatórios ou demandas de campanhas?
-            </h4>
-            <p className="text-xs text-[#8FAEA2]">
-              Entre em contato direto com a equipe da <strong className="text-white">{agency.name}</strong> para alinhamentos estratégicos.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              onClick={handleWhatsAppSupport}
-              className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs h-10 rounded-xl gap-2 shadow-lg"
-            >
-              <Phone className="w-4 h-4" />
-              WhatsApp da Agência
-            </Button>
-            {agency.email && (
-              <a
-                href={`mailto:${agency.email}?subject=Contato%20Portal%20do%20Cliente`}
-                className="inline-flex items-center gap-2 border border-white/10 hover:bg-white/5 text-white px-4 h-10 rounded-xl text-xs font-medium transition-colors"
-              >
-                <Mail className="w-4 h-4 text-[#DFC498]" />
-                {agency.email}
-              </a>
-            )}
-          </div>
-        </div>
       </main>
 
-      {/* Botão fixo de WhatsApp da agência */}
-      <button
-        type="button"
-        onClick={handleWhatsAppSupport}
-        className="fixed bottom-5 right-5 z-40 flex items-center gap-2 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white shadow-xl px-4 h-12 text-sm font-semibold"
-        aria-label={`Falar com a ${agency.name} no WhatsApp`}
-      >
-        <Phone className="w-5 h-5" />
-        <span className="hidden sm:inline">Falar com a agência</span>
-      </button>
+      {/* Menu de baixo no celular: botões grandes, com nome escrito */}
+      <nav className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-[#061A14] border-t border-[#17473A] grid grid-cols-4 pb-[env(safe-area-inset-bottom)]" aria-label="Menu principal">
+        {(
+          [
+            { id: 'home', label: 'Início', icon: <Home className="w-6 h-6" /> },
+            { id: 'work', label: 'Entregas', icon: <CheckCircle2 className="w-6 h-6" /> },
+            { id: 'growth', label: 'Resultados', icon: <TrendingUp className="w-6 h-6" /> },
+          ] as Array<{ id: typeof activeTab; label: string; icon: React.ReactNode }>
+        ).map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => goToTab(t.id)}
+            className={`flex flex-col items-center justify-center gap-1 h-16 text-xs font-semibold cursor-pointer ${activeTab === t.id ? 'text-[#DFC498]' : 'text-[#8FAEA2]'}`}
+          >
+            {t.icon}
+            {t.label}
+          </button>
+        ))}
+        <button type="button" onClick={handleWhatsAppSupport} className="flex flex-col items-center justify-center gap-1 h-16 text-xs font-semibold text-emerald-600 cursor-pointer">
+          <Phone className="w-6 h-6" />
+          WhatsApp
+        </button>
+      </nav>
 
       {/* REPORT DETAILS MODAL */}
       <Dialog open={!!selectedReport} onOpenChange={open => !open && setSelectedReport(null)}>

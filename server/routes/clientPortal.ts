@@ -1248,6 +1248,7 @@ clientPortalRoutes.get("/client-view", publicLimiter, async (req, res) => {
     // Busca agência
     const salonSnap = await adminDb.collection("salons").doc(finalSalonId).get();
     const salonData = salonSnap.data() || {};
+    const isGfAgencySalon = env.app.agencyOwnerEmails.includes(String(salonData.ownerEmail || "").toLowerCase());
 
     // Busca informações do cliente na agência
     let clientInfo: any = null;
@@ -1354,7 +1355,9 @@ clientPortalRoutes.get("/client-view", publicLimiter, async (req, res) => {
     return res.json({
       agency: {
         id: finalSalonId,
-        name: salonData.name || "Agência de Marketing",
+        // Salão da GF: aparece com o nome da marca para o cliente
+        name: isGfAgencySalon ? "GF Soluções Digitais" : salonData.name || "Agência de Marketing",
+        isGf: isGfAgencySalon,
         ownerName: salonData.ownerName || "",
         phone: salonData.phone || "",
         email: salonData.ownerEmail || salonData.email || "",
@@ -1363,8 +1366,9 @@ clientPortalRoutes.get("/client-view", publicLimiter, async (req, res) => {
       },
       client: {
         id: finalClientId || user.uid,
-        name: userData?.companyName || clientInfo?.name || userData?.fullName || "Cliente",
-        contactName: userData?.fullName || clientInfo?.contactName || "",
+        // Na pré-visualização da agência, os dados são os do cliente, não os de quem está vendo
+        name: (isPreview ? clientInfo?.name : userData?.companyName || clientInfo?.name || userData?.fullName) || "Cliente",
+        contactName: (isPreview ? clientInfo?.contactName || clientInfo?.name : userData?.fullName || clientInfo?.contactName) || "",
         email: user.email,
         phone: userData?.phone || clientInfo?.phone || "",
         googleReviewUrl: String(clientInfo?.googleReviewUrl || ""),
@@ -3321,6 +3325,32 @@ clientPortalRoutes.post("/deliverables", async (req, res) => {
     return res.json({ success: true, data: created[0], items: created, notified });
   } catch (error: any) {
     return res.status(500).json({ error: "Erro ao salvar a entrega." });
+  }
+});
+
+/**
+ * Apaga cadastros de cliente vazios (sem nome nem dados), criados por engano.
+ * Só apaga documentos que têm apenas campos técnicos.
+ */
+clientPortalRoutes.post("/clients/cleanup-empty", async (req, res) => {
+  try {
+    const { salonId } = await getGfAgencyContext(req);
+    if (!salonId) return res.status(403).json({ error: "Agência não identificada." });
+    const technical = new Set(["id", "portalAccessEnabled", "status", "updatedAt", "archived", "createdAt", "salonId"]);
+    const snap = await getAdminDb().collection(`salons/${salonId}/clients`).get();
+    const empty = snap.docs.filter((d) => {
+      const data = d.data() || {};
+      return Object.keys(data).every((k) => technical.has(k) || data[k] === "" || data[k] === null);
+    });
+    for (let i = 0; i < empty.length; i += 400) {
+      const batch = getAdminDb().batch();
+      empty.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+    }
+    return res.json({ success: true, deleted: empty.length, ids: empty.map((d) => d.id) });
+  } catch (error: any) {
+    console.error("[ClientPortal cleanup-empty]", error);
+    return res.status(500).json({ error: error.message || "Erro ao limpar cadastros vazios." });
   }
 });
 

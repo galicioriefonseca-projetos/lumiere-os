@@ -75,7 +75,7 @@ export async function notifyClientDeliveriesForDay(params: {
     if (tokenSources.size === 0) continue;
 
     const copy = buildDeliveryPushCopy(items, agencyName);
-    const link = "/portal?tab=growth";
+    const link = "/portal?tab=work";
     await Promise.all(
       Array.from(tokenSources.entries()).map(async ([token, refs]) => {
         try {
