@@ -33,22 +33,27 @@ interface Props {
   company: { id: string; name: string } | null;
   deliverables: ClientDeliverable[];
   reviewUrl: string;
+  profileUrl: string;
   getIdToken: () => Promise<string>;
   onCreated: (d: ClientDeliverable) => void;
   onUpdated: (id: string, patch: Partial<ClientDeliverable>) => void;
   onDeleted: (id: string) => void;
-  onReviewUrlSaved: (url: string) => void;
+  onLinksSaved: (links: { googleReviewUrl: string; googleProfileUrl: string }) => void;
 }
 
-export default function DeliveriesManager({ company, deliverables, reviewUrl, getIdToken, onCreated, onUpdated, onDeleted, onReviewUrlSaved }: Props) {
+export default function DeliveriesManager({ company, deliverables, reviewUrl, profileUrl, getIdToken, onCreated, onUpdated, onDeleted, onLinksSaved }: Props) {
   const OTHER = '__other__';
   const emptyForm = { service: PRESETS[0].title, title: '', category: PRESETS[0].category as Category, dates: [localYmd()], notes: '', deliverableUrl: '', done: true };
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
   const [review, setReview] = useState(reviewUrl);
+  const [profile, setProfile] = useState(profileUrl);
   const [savingReview, setSavingReview] = useState(false);
 
-  useEffect(() => setReview(reviewUrl), [reviewUrl, company?.id]);
+  useEffect(() => {
+    setReview(reviewUrl);
+    setProfile(profileUrl);
+  }, [reviewUrl, profileUrl, company?.id]);
 
   const monthKey = localYmd().slice(0, 7);
   const items = useMemo(
@@ -105,7 +110,12 @@ export default function DeliveriesManager({ company, deliverables, reviewUrl, ge
       });
       (data.items || [data.data]).forEach((d: ClientDeliverable) => onCreated(d));
       const n = form.dates.length;
-      toast.success(`${n} registro(s) salvo(s). Dias que ainda não chegaram aparecem para o cliente como programados.`);
+      const future = form.done ? form.dates.filter((d) => d > localYmd()).length : 0;
+      toast.success(
+        `${n} registro(s) salvo(s).` +
+          (data.notified ? ' O cliente recebeu o aviso no celular.' : '') +
+          (future ? ` ${future} programado(s): o cliente só vê e recebe o aviso no dia.` : '')
+      );
       setForm({ ...form, title: '', notes: '', deliverableUrl: '', dates: [] });
     } catch (err: any) {
       toast.error(err.message);
@@ -137,9 +147,12 @@ export default function DeliveriesManager({ company, deliverables, reviewUrl, ge
   const saveReview = async () => {
     setSavingReview(true);
     try {
-      const data = await authed(`/api/client-portal/clients/${company.id}/review-link`, { method: 'PUT', body: JSON.stringify({ googleReviewUrl: review }) });
-      onReviewUrlSaved(data.googleReviewUrl);
-      toast.success(data.googleReviewUrl ? 'Link salvo. O cliente já pode pedir avaliações pela Área do Cliente.' : 'Link removido.');
+      const data = await authed(`/api/client-portal/clients/${company.id}/review-link`, {
+        method: 'PUT',
+        body: JSON.stringify({ googleReviewUrl: review.trim(), googleProfileUrl: profile.trim() }),
+      });
+      onLinksSaved({ googleReviewUrl: data.googleReviewUrl, googleProfileUrl: data.googleProfileUrl });
+      toast.success('Links salvos.');
     } catch (err: any) {
       toast.error(err.message);
     } finally {
@@ -202,7 +215,7 @@ export default function DeliveriesManager({ company, deliverables, reviewUrl, ge
               </button>
             </div>
             <p className="text-[11px] text-[#8FAEA2]">
-              Marque no calendário todos os dias. Dias que já passaram contam como feitos; dias futuros aparecem para o cliente como programados e passam a contar como feitos quando a data chega.
+              Marque no calendário todos os dias. Dias que já passaram contam como feitos (sem aviso). Dias futuros ficam escondidos do cliente: no dia, por volta das 11h, a entrega aparece como feita e ele recebe um aviso no celular. Marcar o dia de hoje avisa na hora.
             </p>
             <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded-xl bg-[#DFC498] hover:bg-[#C5A880] text-[#04140F] font-bold text-xs px-4 h-9 cursor-pointer disabled:opacity-60">
               {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
@@ -219,15 +232,17 @@ export default function DeliveriesManager({ company, deliverables, reviewUrl, ge
       <div className="bg-[#0A261E] border border-[#17473A] rounded-2xl p-5 space-y-3">
         <div className="flex items-center gap-2">
           <Star className="w-4 h-4 text-[#F5B400]" />
-          <h4 className="text-sm font-bold text-white">Link de avaliação do Google deste cliente</h4>
+          <h4 className="text-sm font-bold text-white">Links do Google deste cliente</h4>
         </div>
         <p className="text-xs text-[#8FAEA2]">
-          Com o link salvo, o cliente ganha na Área do Cliente uma ferramenta para pedir avaliações: mensagem pronta para WhatsApp e QR code para imprimir no balcão. O link fica no perfil do Google dele, em "Pedir avaliações".
+          <strong className="text-white">Perfil:</strong> vira o botão "Conferir no meu perfil do Google" na Área do Cliente (copie o link em Compartilhar, no perfil).{' '}
+          <strong className="text-white">Avaliação:</strong> libera a ferramenta de pedir avaliações (WhatsApp e QR code). Fica no perfil, em "Pedir avaliações".
         </p>
-        <div className="flex flex-col sm:flex-row gap-2">
-          <input className={input} placeholder="https://g.page/r/..." value={review} onChange={(e) => setReview(e.target.value)} />
-          <button type="button" onClick={saveReview} disabled={savingReview || review.trim() === reviewUrl} className="shrink-0 rounded-xl border border-[#DFC498]/40 text-[#DFC498] hover:bg-[#DFC498]/10 text-xs font-semibold px-4 h-9 cursor-pointer disabled:opacity-50">
-            {savingReview ? 'Salvando...' : 'Salvar link'}
+        <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+          <input className={input} placeholder="Link do perfil (https://maps.app.goo.gl/...)" value={profile} onChange={(e) => setProfile(e.target.value)} />
+          <input className={input} placeholder="Link de avaliação (https://g.page/r/...)" value={review} onChange={(e) => setReview(e.target.value)} />
+          <button type="button" onClick={saveReview} disabled={savingReview || (review.trim() === reviewUrl && profile.trim() === profileUrl)} className="shrink-0 rounded-xl border border-[#DFC498]/40 text-[#DFC498] hover:bg-[#DFC498]/10 text-xs font-semibold px-4 h-9 cursor-pointer disabled:opacity-50">
+            {savingReview ? 'Salvando...' : 'Salvar links'}
           </button>
         </div>
       </div>

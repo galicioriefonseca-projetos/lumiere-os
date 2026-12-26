@@ -4,6 +4,7 @@ import { Router } from "express";
 import { getAdminDb, getAdminAuth, isFirebaseAdminCredentialError } from "../firebaseAdmin.js";
 import { verifyIdToken, resolvePlatformAdmin, isAgencyOwnerEmail, isVerifiedAgencyOwner } from "../shared/auth.js";
 import { env } from "../config/env.js";
+import { notifyClientDeliveriesForDay, todayInBrazil } from "../services/clientDeliveryNotifications.js";
 import { withDeveloperAuth } from "../shared/gemini.js";
 import crypto from "crypto";
 import { FieldValue } from "firebase-admin/firestore";
@@ -1343,6 +1344,8 @@ clientPortalRoutes.get("/client-view", publicLimiter, async (req, res) => {
     const deliverables: any[] = [];
     deliverablesSnap.forEach(doc => {
       const data = doc.data();
+      // Programado (feito com data futura) só aparece para o cliente quando o dia chega
+      if (data.status === "completed" && String(data.dueDate || "") > todayInBrazil()) return;
       if ((isPreview && !finalClientId) || data.clientId === finalClientId || (data.clientEmail && String(data.clientEmail).toLowerCase() === userEmail)) {
         deliverables.push({ id: doc.id, ...data });
       }
@@ -1364,7 +1367,8 @@ clientPortalRoutes.get("/client-view", publicLimiter, async (req, res) => {
         contactName: userData?.fullName || clientInfo?.contactName || "",
         email: user.email,
         phone: userData?.phone || clientInfo?.phone || "",
-        googleReviewUrl: String(clientInfo?.googleReviewUrl || "")
+        googleReviewUrl: String(clientInfo?.googleReviewUrl || ""),
+        googleProfileUrl: String(clientInfo?.googleProfileUrl || "")
       },
       reports,
       contracts,
@@ -3309,7 +3313,12 @@ clientPortalRoutes.post("/deliverables", async (req, res) => {
       return payload;
     });
     await batch.commit();
-    return res.json({ success: true, data: created[0], items: created });
+    // Entrega marcada como feita hoje: o cliente recebe o aviso na hora
+    let notified = 0;
+    if (status === "completed" && clientId && dueDates.includes(todayInBrazil())) {
+      notified = (await notifyClientDeliveriesForDay({ salonId, ymd: todayInBrazil(), clientId }).catch(() => ({ pushSent: 0 }))).pushSent;
+    }
+    return res.json({ success: true, data: created[0], items: created, notified });
   } catch (error: any) {
     return res.status(500).json({ error: "Erro ao salvar a entrega." });
   }
@@ -3320,13 +3329,19 @@ clientPortalRoutes.put("/clients/:id/review-link", async (req, res) => {
   try {
     const { salonId } = await getAuthenticatedUserAndSalon(req);
     if (!salonId) return res.status(403).json({ error: "Agência não identificada." });
-    const url = String(req.body?.googleReviewUrl || "").trim();
-    if (url && !/^https:\/\/[^\s]+$/i.test(url)) return res.status(400).json({ error: "Cole um link que comece com https://" });
+    const patch: Record<string, string | number> = { updatedAt: Date.now() };
+    for (const key of ["googleReviewUrl", "googleProfileUrl"] as const) {
+      if (req.body?.[key] === undefined) continue;
+      const url = String(req.body[key] || "").trim();
+      if (url && !/^https:\/\/[^\s]+$/i.test(url)) return res.status(400).json({ error: "Cole um link que comece com https://" });
+      patch[key] = url;
+    }
     const ref = getAdminDb().collection(`salons/${salonId}/clients`).doc(String(req.params.id));
     const snap = await ref.get();
     if (!snap.exists) return res.status(404).json({ error: "Cliente não encontrado." });
-    await ref.set({ googleReviewUrl: url, updatedAt: Date.now() }, { merge: true });
-    return res.json({ success: true, googleReviewUrl: url });
+    await ref.set(patch, { merge: true });
+    const saved: Record<string, unknown> = { ...snap.data(), ...patch };
+    return res.json({ success: true, googleReviewUrl: String(saved.googleReviewUrl || ""), googleProfileUrl: String(saved.googleProfileUrl || "") });
   } catch (error: any) {
     console.error("[ClientPortal review link]", error);
     return res.status(500).json({ error: "Erro ao salvar o link." });

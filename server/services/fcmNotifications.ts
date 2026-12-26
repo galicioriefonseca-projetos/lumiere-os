@@ -30,7 +30,7 @@ export interface DispatchAppointmentPushResult {
   adminUnavailable?: boolean;
 }
 
-const DEAD_TOKEN_CODES = new Set([
+export const DEAD_TOKEN_CODES = new Set([
   "messaging/registration-token-not-registered",
   "messaging/invalid-registration-token",
 ]);
@@ -42,7 +42,7 @@ function formatDateBR(ymd?: string): string {
   return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : clean;
 }
 
-function collectTokensFromDoc(
+export function collectTokensFromDoc(
   docSnap: FirebaseFirestore.DocumentSnapshot | null | undefined,
   tokenSources: Map<string, FirebaseFirestore.DocumentReference[]>
 ) {
@@ -68,7 +68,7 @@ function collectTokensFromDoc(
   }
 }
 
-async function pruneDeadToken(
+export async function pruneDeadToken(
   token: string,
   refs: FirebaseFirestore.DocumentReference[]
 ): Promise<void> {
