@@ -1086,7 +1086,12 @@ export default function ClientPortalManagementPage() {
 
         <div className="flex flex-wrap items-center gap-2.5">
           <Button
-            onClick={() => window.open('/portal', '_blank')}
+            onClick={() =>
+              window.open(
+                selectedAgencyCompanyId !== 'all' ? `/portal?previewClient=${encodeURIComponent(selectedAgencyCompanyId)}` : '/portal',
+                '_blank'
+              )
+            }
             variant="outline"
             className="border-[#DFC498]/50 bg-[#DFC498]/10 hover:bg-[#DFC498]/20 text-[#DFC498] text-xs h-10 rounded-xl gap-2 font-semibold"
           >
@@ -1194,62 +1199,95 @@ export default function ClientPortalManagementPage() {
       </div>
       )}
 
-      {/* Tabs */}
-      <div className="flex items-center gap-2 border-b border-[#17473A] pb-1 overflow-x-auto">
+      {/* Abas em duas linhas, sem rolagem lateral */}
+      <div className="space-y-2 border-b border-[#17473A] pb-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="w-full sm:w-28 text-[10px] font-bold uppercase tracking-wider text-[#8FAEA2]">Dia a dia</span>
         <button
           onClick={() => setActiveTab('clients')}
-          className={`px-4 py-2.5 text-xs font-semibold rounded-t-xl transition-all flex items-center gap-2 border-b-2 shrink-0 ${
+          className={`px-3.5 h-10 text-sm font-semibold rounded-xl transition-all flex items-center gap-2 border cursor-pointer ${
             activeTab === 'clients'
-              ? 'border-[#DFC498] text-[#DFC498] bg-[#0A261E]'
-              : 'border-transparent text-[#8FAEA2] hover:text-white'
+              ? 'border-[#DFC498] text-[#DFC498] bg-[#DFC498]/10'
+              : 'border-[#17473A] text-[#8FAEA2] hover:text-white hover:border-[#DFC498]/40'
           }`}
         >
           <Users className="w-4 h-4" />
           Clientes ({clientOverview.length})
         </button>
 
-        <button
-          onClick={() => setActiveTab('invites')}
-          className={`px-4 py-2.5 text-xs font-semibold rounded-t-xl transition-all flex items-center gap-2 border-b-2 shrink-0 ${
-            activeTab === 'invites'
-              ? 'border-[#DFC498] text-[#DFC498] bg-[#0A261E]'
-              : 'border-transparent text-[#8FAEA2] hover:text-white'
-          }`}
-        >
-          <Link2 className="w-4 h-4" />
-          Acesso dos clientes
-        </button>
-
-        <button
-          onClick={() => setActiveTab('reports')}
-          className={`px-4 py-2.5 text-xs font-semibold rounded-t-xl transition-all flex items-center gap-2 border-b-2 shrink-0 ${
-            activeTab === 'reports'
-              ? 'border-[#DFC498] text-[#DFC498] bg-[#0A261E]'
-              : 'border-transparent text-[#8FAEA2] hover:text-white'
-          }`}
-        >
-          <FileText className="w-4 h-4" />
-          Relatórios ({filteredReports.length})
-        </button>
 
         <button
           onClick={() => setActiveTab('deliverables')}
-          className={`px-4 py-2.5 text-xs font-semibold rounded-t-xl transition-all flex items-center gap-2 border-b-2 shrink-0 ${
+          className={`px-3.5 h-10 text-sm font-semibold rounded-xl transition-all flex items-center gap-2 border cursor-pointer ${
             activeTab === 'deliverables'
-              ? 'border-[#DFC498] text-[#DFC498] bg-[#0A261E]'
-              : 'border-transparent text-[#8FAEA2] hover:text-white'
+              ? 'border-[#DFC498] text-[#DFC498] bg-[#DFC498]/10'
+              : 'border-[#17473A] text-[#8FAEA2] hover:text-white hover:border-[#DFC498]/40'
           }`}
         >
           <CheckCircle2 className="w-4 h-4" />
           Entregas{selectedAgencyCompanyId !== 'all' ? ` (${filteredDeliverables.length})` : ''}
         </button>
 
+
+        <button
+          onClick={() => setActiveTab('reports')}
+          className={`px-3.5 h-10 text-sm font-semibold rounded-xl transition-all flex items-center gap-2 border cursor-pointer ${
+            activeTab === 'reports'
+              ? 'border-[#DFC498] text-[#DFC498] bg-[#DFC498]/10'
+              : 'border-[#17473A] text-[#8FAEA2] hover:text-white hover:border-[#DFC498]/40'
+          }`}
+        >
+          <FileText className="w-4 h-4" />
+          Relatórios ({filteredReports.length})
+        </button>
+
+
+        <button
+          onClick={() => setActiveTab('serviceRequests')}
+          className={`px-3.5 h-10 text-sm font-semibold rounded-xl transition-all flex items-center gap-2 border cursor-pointer ${
+            activeTab === 'serviceRequests'
+              ? 'border-[#DFC498] text-[#DFC498] bg-[#DFC498]/10'
+              : 'border-[#17473A] text-[#8FAEA2] hover:text-white hover:border-[#DFC498]/40'
+          }`}
+        >
+          <Zap className="w-4 h-4" />
+          Pedidos de Serviços ({filteredServiceRequests.length})
+        </button>
+
+        <button
+          onClick={() => setActiveTab('tickets')}
+          className={`px-3.5 h-10 text-sm font-semibold rounded-xl transition-all flex items-center gap-2 border cursor-pointer ${
+            activeTab === 'tickets'
+              ? 'border-[#DFC498] text-[#DFC498] bg-[#DFC498]/10'
+              : 'border-[#17473A] text-[#8FAEA2] hover:text-white hover:border-[#DFC498]/40'
+          }`}
+        >
+          <MessageCircle className="w-4 h-4" />
+          Chamados & Suporte ({filteredTickets.length})
+        </button>
+
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="w-full sm:w-28 text-[10px] font-bold uppercase tracking-wider text-[#8FAEA2]">Cadastro</span>
+        <button
+          onClick={() => setActiveTab('invites')}
+          className={`px-3.5 h-10 text-sm font-semibold rounded-xl transition-all flex items-center gap-2 border cursor-pointer ${
+            activeTab === 'invites'
+              ? 'border-[#DFC498] text-[#DFC498] bg-[#DFC498]/10'
+              : 'border-[#17473A] text-[#8FAEA2] hover:text-white hover:border-[#DFC498]/40'
+          }`}
+        >
+          <Link2 className="w-4 h-4" />
+          Acesso dos clientes
+        </button>
+
+
         <button
           onClick={() => setActiveTab('contracts')}
-          className={`px-4 py-2.5 text-xs font-semibold rounded-t-xl transition-all flex items-center gap-2 border-b-2 shrink-0 ${
+          className={`px-3.5 h-10 text-sm font-semibold rounded-xl transition-all flex items-center gap-2 border cursor-pointer ${
             activeTab === 'contracts'
-              ? 'border-[#DFC498] text-[#DFC498] bg-[#0A261E]'
-              : 'border-transparent text-[#8FAEA2] hover:text-white'
+              ? 'border-[#DFC498] text-[#DFC498] bg-[#DFC498]/10'
+              : 'border-[#17473A] text-[#8FAEA2] hover:text-white hover:border-[#DFC498]/40'
           }`}
         >
           <Briefcase className="w-4 h-4" />
@@ -1257,24 +1295,26 @@ export default function ClientPortalManagementPage() {
         </button>
 
 
+
         <button
           onClick={() => setActiveTab('surveys')}
-          className={`px-4 py-2.5 text-xs font-semibold rounded-t-xl transition-all flex items-center gap-2 border-b-2 shrink-0 ${
+          className={`px-3.5 h-10 text-sm font-semibold rounded-xl transition-all flex items-center gap-2 border cursor-pointer ${
             activeTab === 'surveys'
-              ? 'border-[#DFC498] text-[#DFC498] bg-[#0A261E]'
-              : 'border-transparent text-[#8FAEA2] hover:text-white'
+              ? 'border-[#DFC498] text-[#DFC498] bg-[#DFC498]/10'
+              : 'border-[#17473A] text-[#8FAEA2] hover:text-white hover:border-[#DFC498]/40'
           }`}
         >
           <MessageSquareQuote className="w-4 h-4" />
           Pesquisas
         </button>
 
+
         <button
           onClick={() => setActiveTab('missions')}
-          className={`px-4 py-2.5 text-xs font-semibold rounded-t-xl transition-all flex items-center gap-2 border-b-2 shrink-0 ${
+          className={`px-3.5 h-10 text-sm font-semibold rounded-xl transition-all flex items-center gap-2 border cursor-pointer ${
             activeTab === 'missions'
-              ? 'border-[#DFC498] text-[#DFC498] bg-[#0A261E]'
-              : 'border-transparent text-[#8FAEA2] hover:text-white'
+              ? 'border-[#DFC498] text-[#DFC498] bg-[#DFC498]/10'
+              : 'border-[#17473A] text-[#8FAEA2] hover:text-white hover:border-[#DFC498]/40'
           }`}
         >
           <CheckCircle2 className="w-4 h-4" />
@@ -1282,40 +1322,19 @@ export default function ClientPortalManagementPage() {
         </button>
 
 
-        <button
-          onClick={() => setActiveTab('tickets')}
-          className={`px-4 py-2.5 text-xs font-semibold rounded-t-xl transition-all flex items-center gap-2 border-b-2 shrink-0 ${
-            activeTab === 'tickets'
-              ? 'border-[#DFC498] text-[#DFC498] bg-[#0A261E]'
-              : 'border-transparent text-[#8FAEA2] hover:text-white'
-          }`}
-        >
-          <MessageCircle className="w-4 h-4" />
-          Chamados & Suporte ({filteredTickets.length})
-        </button>
 
         <button
-          onClick={() => setActiveTab('serviceRequests')}
-          className={`px-4 py-2.5 text-xs font-semibold rounded-t-xl transition-all flex items-center gap-2 border-b-2 shrink-0 ${
-            activeTab === 'serviceRequests'
-              ? 'border-[#DFC498] text-[#DFC498] bg-[#0A261E]'
-              : 'border-transparent text-[#8FAEA2] hover:text-white'
-          }`}
-        >
-          <Zap className="w-4 h-4" />
-          Pedidos de Serviços ({filteredServiceRequests.length})
-        </button>
-        <button
           onClick={() => setActiveTab('systemUsers')}
-          className={`px-4 py-2.5 text-xs font-semibold rounded-t-xl transition-all flex items-center gap-2 border-b-2 shrink-0 ${
+          className={`px-3.5 h-10 text-sm font-semibold rounded-xl transition-all flex items-center gap-2 border cursor-pointer ${
             activeTab === 'systemUsers'
-              ? 'border-[#DFC498] text-[#DFC498] bg-[#0A261E]'
-              : 'border-transparent text-[#8FAEA2] hover:text-white'
+              ? 'border-[#DFC498] text-[#DFC498] bg-[#DFC498]/10'
+              : 'border-[#17473A] text-[#8FAEA2] hover:text-white hover:border-[#DFC498]/40'
           }`}
         >
           <Sparkles className="w-4 h-4 text-[#DFC498]" />
           Salões no LumièreOS ({filteredSystemUsers.length})
         </button>
+        </div>
       </div>
 
       {/* CLIENTES: visão geral de cada cliente da GF, quem precisa de atenção primeiro */}
@@ -1337,12 +1356,19 @@ export default function ClientPortalManagementPage() {
               </p>
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                 {clientOverview.map(({ company: c, latestReport, hasCurrentReport, renewal, hasContract, openTickets, openRequests, deliveriesThisMonth }) => (
-                  <button
+                  <div
                     key={c.id}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => {
                       setSelectedAgencyCompanyId(c.id);
                       setActiveTab('reports');
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        setSelectedAgencyCompanyId(c.id);
+                        setActiveTab('reports');
+                      }
                     }}
                     className="text-left bg-[#0A261E] border border-[#17473A] hover:border-[#DFC498]/50 rounded-2xl p-4 transition-colors space-y-3 cursor-pointer"
                   >
@@ -1395,7 +1421,30 @@ export default function ClientPortalManagementPage() {
                         </li>
                       )}
                     </ul>
-                  </button>
+                    <div className="flex flex-wrap gap-2 pt-1 border-t border-white/5">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedAgencyCompanyId(c.id);
+                          setActiveTab('deliverables');
+                        }}
+                        className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-[#DFC498]/40 text-[#DFC498] hover:bg-[#DFC498]/10 text-xs font-semibold px-2.5 h-8 cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Registrar entrega
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          window.open(`/portal?previewClient=${encodeURIComponent(c.id)}`, '_blank');
+                        }}
+                        className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-white/10 text-[#8FAEA2] hover:text-white text-xs font-semibold px-2.5 h-8 cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5" /> Ver como o cliente vê
+                      </button>
+                    </div>
+                  </div>
                 ))}
               </div>
             </>
