@@ -1,5 +1,5 @@
 import { Role } from '../types';
-import { hasMemberPermission, ROUTE_PERMISSION, type MemberPermissions } from './memberPermissions';
+import { hasMemberPermission, routeGrantedExtra, ROUTE_PERMISSION, type MemberPermissions } from './memberPermissions';
 
 export const ROLES: Role[] = ['owner', 'manager', 'receptionist', 'attendant', 'professional', 'platform_admin'];
 
@@ -141,6 +141,8 @@ export function canAccessRoute(
   route: string,
   member?: { permissions?: MemberPermissions | null; isOwner?: boolean }
 ): boolean {
+  // Tela liberada a mais pela proprietária abre mesmo que o papel não abra
+  if (member && role && role !== 'client' && routeGrantedExtra({ role, permissions: member.permissions }, route)) return true;
   if (!canAccessRouteByRole(role, route)) return false;
   const key = ROUTE_PERMISSION[route.split('?')[0].replace(/\/$/, '')];
   if (!key || !member) return true;

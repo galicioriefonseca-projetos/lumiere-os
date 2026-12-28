@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { useAreaRole } from '@/hooks/useMemberPermission';
 import { useAuth } from "../../contexts/AuthContext";
 import { auth, db } from "@/lib/firebase";
 import { OperationType, reportFirestoreListenerError } from "@/lib/firestoreError";
@@ -147,10 +148,13 @@ export default function ServicesPage() {
   const [totalImportedCount, setTotalImportedCount] = useState(0);
 
   // Role permissions
+  // Quem recebeu esta área liberada a mais trabalha nela como gerente
+  const areaRole = useAreaRole('area_services');
   const isOwnerOrManager =
-    userData?.role === "owner" ||
-    userData?.role === "manager" ||
-    userData?.role === "platform_admin";
+    areaRole === "owner" ||
+    areaRole === "admin" ||
+    areaRole === "manager" ||
+    areaRole === "platform_admin";
 
   useEffect(() => {
     if (!salonData?.id || !currentUser?.uid) {

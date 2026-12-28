@@ -62,9 +62,15 @@ describe("permissões por pessoa", () => {
     expect(hasMemberPermission(recep, "agenda_create")).toBe(true);
   });
 
-  it("não dá mais poder do que o papel", () => {
+  it("a proprietária pode liberar a mais o que o papel não tem", () => {
     expect(roleAllows("receptionist", "area_financial")).toBe(false);
-    expect(hasMemberPermission({ role: "receptionist", permissions: { area_financial: true } }, "area_financial")).toBe(false);
+    expect(hasMemberPermission({ role: "receptionist" }, "area_financial")).toBe(false);
+    expect(hasMemberPermission({ role: "receptionist", permissions: { area_financial: true } }, "area_financial")).toBe(true);
+    // Profissional com o financeiro liberado entra na tela, mesmo o papel não abrindo
+    const pro = { permissions: { area_financial: true } };
+    expect(canAccessRoute("professional", "/dashboard/financeiro", pro)).toBe(true);
+    expect(canAccessRoute("professional", "/dashboard/estoque", pro)).toBe(false);
+    expect(canAccessRoute("professional", "/dashboard/agendamentos", { permissions: { agenda_create: true } })).toBe(true);
   });
 
   it("a gerente perde o financeiro se a dona tirar", () => {
@@ -73,8 +79,14 @@ describe("permissões por pessoa", () => {
     expect(canAccessRoute("manager", "/dashboard/estoque", gerente)).toBe(true);
   });
 
-  it("só guarda chaves conhecidas e desligadas", () => {
-    expect(sanitizeMemberPermissions({ agenda_cancel: false, agenda_create: true, hack: false })).toEqual({ agenda_cancel: false });
+  it("só guarda chaves conhecidas e o que difere do papel", () => {
+    // Recepção: criar já vem com o papel (true não precisa guardar); financeiro é liberado a mais
+    expect(sanitizeMemberPermissions({ agenda_cancel: false, agenda_create: true, area_financial: true, hack: false }, "receptionist")).toEqual({
+      agenda_cancel: false,
+      area_financial: true,
+    });
+    // Profissional: tirar o que ela não tem não precisa guardar
+    expect(sanitizeMemberPermissions({ area_reports: false, agenda_cancel: false }, "professional")).toEqual({ agenda_cancel: false });
   });
 });
 

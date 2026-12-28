@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useAreaRole } from '@/hooks/useMemberPermission';
 import { useAuth } from '../../contexts/AuthContext';
 import { useAlerts } from '../../hooks/useAlerts';
 import { db, auth } from '@/lib/firebase';
@@ -159,9 +160,10 @@ export default function ProfessionalsPage() {
   const lex = useLumiLexicon();
   const { performanceData, rankedPerformance } = useAlerts(salonData?.id, userData?.id, userData?.role);
   const isAdmin = isPlatformAdmin;
+  const teamAreaRole = useAreaRole('area_team');
   const canManageTeam =
     isAdmin ||
-    ['owner', 'manager'].includes(userData?.role || '') ||
+    ['owner', 'manager'].includes(teamAreaRole || '') ||
     (!!currentUser?.uid && salonData?.ownerId === currentUser.uid);
 
   const [professionals, setProfessionals] = useState<Professional[]>([]);
@@ -1904,6 +1906,7 @@ export default function ProfessionalsPage() {
           onUserChanged={(userId, patch) =>
             setSalonUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, ...patch } : u)))
           }
+          onUserRemoved={(userId) => setSalonUsers((prev) => prev.filter((u) => u.id !== userId))}
         />
       )}
 

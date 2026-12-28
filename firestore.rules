@@ -148,6 +148,15 @@ service cloud.firestore {
       )));
     }
 
+    // Permissão que a proprietária LIBEROU A MAIS para esta pessoa (além do papel).
+    // Só vale para conta do próprio salão e não bloqueada. Gravado só pelo servidor (/api/team/permissions).
+    function permOn(salonId, key) {
+      return isSignedIn() && exists(userDoc()) && userSalonId() == salonId &&
+        get(userDoc()).data.get('accessBlocked', false) != true &&
+        get(userDoc()).data.get('permissions', {}) is map &&
+        get(userDoc()).data.get('permissions', {}).get(key, false) == true;
+    }
+
     function canOperateFrontDesk(salonId) {
       return canUseTutorialDemo(salonId) || (!isTutorialDemoSalon(salonId) && (isSignedIn() && (
         canManageSalon(salonId) || (
@@ -391,7 +400,7 @@ service cloud.firestore {
     match /salons/{salonId}/professionals/{professionalId} {
       allow read: if isSalonMember(salonId) ;
       
-      allow create: if canManageSalon(salonId) || (
+      allow create: if canManageSalon(salonId) || permOn(salonId, 'area_team') || (
         isSignedIn() && 
         professionalId == request.auth.uid &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
@@ -403,7 +412,7 @@ service cloud.firestore {
         request.resource.data.status == "active"
       );
       
-      allow update: if canManageSalon(salonId) || (
+      allow update: if canManageSalon(salonId) || permOn(salonId, 'area_team') || (
         isSignedIn() && 
         professionalId == request.auth.uid &&
         userSalonId() == salonId &&
@@ -422,7 +431,7 @@ service cloud.firestore {
           'fcmToken', 'fcmTokens', 'pushEnabled', 'pushPreferences', 'updatedAt'
         ])
       );
-      allow delete: if canManageSalon(salonId);
+      allow delete: if canManageSalon(salonId) || permOn(salonId, 'area_team');
     }
 
     // 2. Appointments & Appointments Scheduling
@@ -439,16 +448,29 @@ service cloud.firestore {
 
     match /salons/{salonId}/appointments/{appointmentId} {
       allow read: if isSalonMember(salonId);
-      allow create: if canOperateFrontDesk(salonId) &&
+      allow create: if (canOperateFrontDesk(salonId) &&
         !(request.resource.data.get('isBlock', false) == true && permOff('agenda_block')) &&
-        !(request.resource.data.get('isBlock', false) != true && permOff('agenda_create'));
-      allow update: if canOperateFrontDesk(salonId) &&
+        !(request.resource.data.get('isBlock', false) != true && permOff('agenda_create'))) || (
+        // Liberado a mais pela proprietária
+        (request.resource.data.get('isBlock', false) == true && permOn(salonId, 'agenda_block')) ||
+        (request.resource.data.get('isBlock', false) != true && permOn(salonId, 'agenda_create'))
+      );
+      allow update: if (canOperateFrontDesk(salonId) &&
         !(statusChangedTo('canceled') && permOff('agenda_cancel')) &&
         !(statusChangedTo('no_show') && permOff('agenda_no_show')) &&
-        !(request.resource.data.diff(resource.data).affectedKeys().hasAny(['date', 'time', 'endTime', 'professionalId', 'serviceId']) && permOff('agenda_edit'));
-      allow delete: if canOperateFrontDesk(salonId) &&
+        !(request.resource.data.diff(resource.data).affectedKeys().hasAny(['date', 'time', 'endTime', 'professionalId', 'serviceId']) && permOff('agenda_edit'))) || (
+        // Liberado a mais: quem pode criar ou editar mexe no agendamento; remarcar exige "editar"
+        (permOn(salonId, 'agenda_create') || permOn(salonId, 'agenda_edit')) &&
+        !(statusChangedTo('canceled') && permOff('agenda_cancel')) &&
+        !(statusChangedTo('no_show') && permOff('agenda_no_show')) &&
+        !(request.resource.data.diff(resource.data).affectedKeys().hasAny(['date', 'time', 'endTime', 'professionalId', 'serviceId']) && !permOn(salonId, 'agenda_edit'))
+      );
+      allow delete: if (canOperateFrontDesk(salonId) &&
         !(resource.data.get('isBlock', false) == true && permOff('agenda_block')) &&
-        !(resource.data.get('isBlock', false) != true && permOff('agenda_delete'));
+        !(resource.data.get('isBlock', false) != true && permOff('agenda_delete'))) || (
+        (resource.data.get('isBlock', false) == true && permOn(salonId, 'agenda_block')) ||
+        (resource.data.get('isBlock', false) != true && permOn(salonId, 'agenda_delete'))
+      );
     }
 
     // Notifications
@@ -464,28 +486,28 @@ service cloud.firestore {
     // 3. Checklist Configurations (Templates)
     match /salons/{salonId}/checklists/{checklistId} {
       allow read: if canUseTutorialDemo(salonId) || isPlatformAdmin() || (isSignedIn() && exists(userDoc()) && userSalonId() == salonId);
-      allow write: if canManageSalon(salonId);
+      allow write: if canManageSalon(salonId) || permOn(salonId, 'area_checklist');
     }
 
     // 4. Checklist Daily Runs (Avaliações Operacionais)
     match /salons/{salonId}/checklistRuns/{runId} {
       allow read: if canUseTutorialDemo(salonId) || isPlatformAdmin() || (isSignedIn() && exists(userDoc()) && userSalonId() == salonId);
-      allow create, update: if canRecordEvaluation(salonId);
+      allow create, update: if canRecordEvaluation(salonId) || permOn(salonId, 'area_checklist');
       allow delete: if false;
     }
 
     // 5. Monthly Goals
     match /salons/{salonId}/goals/{goalId} {
       allow read: if canUseTutorialDemo(salonId) || isPlatformAdmin() || (isSignedIn() && exists(userDoc()) && userSalonId() == salonId);
-      allow write: if canManageSalon(salonId);
+      allow write: if canManageSalon(salonId) || permOn(salonId, 'area_goals');
     }
 
     // 6. Professional-assigned Goals
     match /salons/{salonId}/professionalGoals/{goalId} {
-      allow read: if canManageSalon(salonId) || (
+      allow read: if canManageSalon(salonId) || permOn(salonId, 'area_goals') || (
         isSalonProfessional(salonId) && (resource != null && resource.data.professionalId == request.auth.uid)
       );
-      allow create, update, delete: if canManageSalon(salonId);
+      allow create, update, delete: if canManageSalon(salonId) || permOn(salonId, 'area_goals');
     }
 
     // 7. Clients
@@ -497,26 +519,28 @@ service cloud.firestore {
     }
 
     match /salons/{salonId}/clients/{clientId} {
-      allow get: if canOperateFrontDesk(salonId) || (isSalonProfessional(salonId) && professionalsMayContactClients(salonId));
-      allow list: if canOperateFrontDesk(salonId) || (
+      allow get: if canOperateFrontDesk(salonId) || permOn(salonId, 'clients_edit') || permOn(salonId, 'clients_delete') || permOn(salonId, 'agenda_create') || (isSalonProfessional(salonId) && professionalsMayContactClients(salonId));
+      allow list: if canOperateFrontDesk(salonId) || permOn(salonId, 'clients_edit') || permOn(salonId, 'clients_delete') || permOn(salonId, 'agenda_create') || (
         isSalonProfessional(salonId) &&
         professionalsMayContactClients(salonId) &&
         resource != null &&
         resource.data.responsibleId == request.auth.uid
       );
-      allow create: if canUseTutorialDemo(salonId) || canOperateFrontDesk(salonId);
-      allow update: if canUseTutorialDemo(salonId) || (
+      allow create: if canUseTutorialDemo(salonId) || canOperateFrontDesk(salonId) || permOn(salonId, 'clients_edit');
+      allow update: if canUseTutorialDemo(salonId) || (permOn(salonId, 'clients_edit') && (
+          !('crmStage' in request.resource.data) || ('crmStage' in resource.data && request.resource.data.crmStage == resource.data.crmStage) || permOn(salonId, 'area_crm')
+        )) || (
         canOperateFrontDesk(salonId) && (
           canModifyCrmStage(salonId) || 
           (!('crmStage' in request.resource.data) && !('crmStage' in resource.data)) ||
           (('crmStage' in request.resource.data) && ('crmStage' in resource.data) && request.resource.data.crmStage == resource.data.crmStage)
         )
       );
-      allow delete: if canManageSalon(salonId);
+      allow delete: if canManageSalon(salonId) || permOn(salonId, 'clients_delete');
 
       // History logs subcollection
       match /history/{historyId} {
-        allow get, list: if canOperateFrontDesk(salonId) || (isSalonProfessional(salonId) && professionalsMayContactClients(salonId));
+        allow get, list: if canOperateFrontDesk(salonId) || permOn(salonId, 'clients_edit') || (isSalonProfessional(salonId) && professionalsMayContactClients(salonId));
         allow create, update: if canOperateFrontDesk(salonId) || isSalonProfessional(salonId);
         allow delete: if canManageSalon(salonId);
       }
@@ -536,79 +560,79 @@ service cloud.firestore {
 
     // 7d. CRM 360° Omnichannel Conversations & Nested Messages
     match /salons/{salonId}/crmConversations/{conversationId} {
-      allow read: if canOperateFrontDesk(salonId);
-      allow create, update: if canOperateFrontDesk(salonId);
-      allow delete: if canManageSalon(salonId);
+      allow read: if (canOperateFrontDesk(salonId) || permOn(salonId, 'area_crm'));
+      allow create, update: if (canOperateFrontDesk(salonId) || permOn(salonId, 'area_crm'));
+      allow delete: if (canManageSalon(salonId) || permOn(salonId, 'area_crm'));
 
       match /messages/{messageId} {
-        allow read: if canOperateFrontDesk(salonId);
-        allow create: if canOperateFrontDesk(salonId);
-        allow update, delete: if canManageSalon(salonId);
+        allow read: if (canOperateFrontDesk(salonId) || permOn(salonId, 'area_crm'));
+        allow create: if (canOperateFrontDesk(salonId) || permOn(salonId, 'area_crm'));
+        allow update, delete: if (canManageSalon(salonId) || permOn(salonId, 'area_crm'));
       }
     }
 
     // 7e. CRM 360° Funnel Opportunities
     match /salons/{salonId}/crmOpportunities/{opportunityId} {
-      allow read: if canOperateFrontDesk(salonId);
-      allow create, update: if canOperateFrontDesk(salonId);
-      allow delete: if canModifyCrmStage(salonId);
+      allow read: if (canOperateFrontDesk(salonId) || permOn(salonId, 'area_crm'));
+      allow create, update: if (canOperateFrontDesk(salonId) || permOn(salonId, 'area_crm'));
+      allow delete: if (canModifyCrmStage(salonId) || permOn(salonId, 'area_crm'));
     }
 
     // 7f. CRM 360° Automated Campaigns & Dispatch Logs
     match /salons/{salonId}/crmCampaigns/{campaignId} {
-      allow read: if canOperateFrontDesk(salonId);
-      allow write: if canManageSalon(salonId);
+      allow read: if (canOperateFrontDesk(salonId) || permOn(salonId, 'area_crm'));
+      allow write: if (canManageSalon(salonId) || permOn(salonId, 'area_crm'));
     }
 
     match /salons/{salonId}/crmCampaignDispatches/{dispatchId} {
-      allow read: if canOperateFrontDesk(salonId);
-      allow create, update: if canOperateFrontDesk(salonId);
-      allow delete: if canManageSalon(salonId);
+      allow read: if (canOperateFrontDesk(salonId) || permOn(salonId, 'area_crm'));
+      allow create, update: if (canOperateFrontDesk(salonId) || permOn(salonId, 'area_crm'));
+      allow delete: if (canManageSalon(salonId) || permOn(salonId, 'area_crm'));
     }
 
     // 7g. CRM 360° Quick Replies (/atalho)
     match /salons/{salonId}/crmQuickReplies/{replyId} {
-      allow read: if canOperateFrontDesk(salonId);
-      allow create, update, delete: if canOperateFrontDesk(salonId);
+      allow read: if (canOperateFrontDesk(salonId) || permOn(salonId, 'area_crm'));
+      allow create, update, delete: if (canOperateFrontDesk(salonId) || permOn(salonId, 'area_crm'));
     }
 
     // 7h. CRM 360° Attendants & Team Settings
     match /salons/{salonId}/crmAttendants/{attendantId} {
       allow read: if isSalonMember(salonId);
-      allow create, delete: if canManageSalon(salonId);
-      allow update: if canManageSalon(salonId) || (
-        canOperateFrontDesk(salonId) &&
+      allow create, delete: if (canManageSalon(salonId) || permOn(salonId, 'area_crm'));
+      allow update: if (canManageSalon(salonId) || permOn(salonId, 'area_crm')) || (
+        (canOperateFrontDesk(salonId) || permOn(salonId, 'area_crm')) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isOnline', 'lastSeenAt', 'updatedAt'])
       );
     }
 
     match /salons/{salonId}/crmSettings/{settingId} {
-      allow read: if canOperateFrontDesk(salonId);
-      allow write: if canManageSalon(salonId);
+      allow read: if (canOperateFrontDesk(salonId) || permOn(salonId, 'area_crm'));
+      allow write: if (canManageSalon(salonId) || permOn(salonId, 'area_crm'));
     }
 
     // 8. Services Catalogue
     match /salons/{salonId}/services/{serviceId} {
       allow read: if isSalonStaff(salonId);
-      allow create, update, delete: if canManageSalon(salonId);
+      allow create, update, delete: if (canManageSalon(salonId) || permOn(salonId, 'area_services'));
     }
 
     // 8b. Service Packages & Combos
     match /salons/{salonId}/packages/{packageId} {
       allow read: if isSalonStaff(salonId);
-      allow create, update, delete: if canManageSalon(salonId);
+      allow create, update, delete: if (canManageSalon(salonId) || permOn(salonId, 'area_services'));
     }
 
     // 8c. Rooms, Cabins & Equipment Resources
     match /salons/{salonId}/resources/{resourceId} {
       allow read: if isSalonStaff(salonId);
-      allow create, update, delete: if canManageSalon(salonId);
+      allow create, update, delete: if (canManageSalon(salonId) || permOn(salonId, 'area_services'));
     }
 
     // 9. Categories
     match /salons/{salonId}/categories/{categoryId} {
       allow read: if isSalonStaff(salonId);
-      allow create, update, delete: if canManageSalon(salonId);
+      allow create, update, delete: if (canManageSalon(salonId) || permOn(salonId, 'area_services'));
     }
 
     // 10. Audit Logs (Append-Only, restricted read)
@@ -620,27 +644,28 @@ service cloud.firestore {
 
     // 11. Financial Transactions
     match /salons/{salonId}/financialTransactions/{transactionId} {
-      allow read, write: if canManageSalon(salonId);
+      allow read, write: if canManageSalon(salonId) || permOn(salonId, 'area_financial');
+      allow read: if permOn(salonId, 'area_reports');
     }
 
     // 11b. Commission Adjustments (Bonus & Discounts)
     match /salons/{salonId}/commissionAdjustments/{adjustmentId} {
-      allow read: if canManageSalon(salonId) || isSalonProfessional(salonId);
-      allow create, update, delete: if canManageSalon(salonId);
+      allow read: if (canManageSalon(salonId) || permOn(salonId, 'area_commissions')) || isSalonProfessional(salonId);
+      allow create, update, delete: if (canManageSalon(salonId) || permOn(salonId, 'area_commissions'));
     }
 
     // 11c. Commission Payout Batches
     match /salons/{salonId}/commissionPayouts/{payoutId} {
-      allow read: if canManageSalon(salonId) || isSalonProfessional(salonId);
-      allow create, update, delete: if canManageSalon(salonId);
+      allow read: if (canManageSalon(salonId) || permOn(salonId, 'area_commissions')) || isSalonProfessional(salonId);
+      allow create, update, delete: if (canManageSalon(salonId) || permOn(salonId, 'area_commissions'));
     }
 
     // 12. Inventory / Stock Management & Supply Chain
     match /salons/{salonId}/inventory/{itemId} {
       allow read: if isSalonMember(salonId);
-      allow create, delete: if canManageSalon(salonId);
-      allow update: if canManageSalon(salonId) || (
-        canOperateFrontDesk(salonId) &&
+      allow create, delete: if (canManageSalon(salonId) || permOn(salonId, 'area_inventory'));
+      allow update: if (canManageSalon(salonId) || permOn(salonId, 'area_inventory')) || (
+        (canOperateFrontDesk(salonId) || permOn(salonId, 'area_inventory')) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quantity', 'updatedAt']) &&
         request.resource.data.quantity is number &&
         request.resource.data.quantity >= 0
@@ -649,27 +674,27 @@ service cloud.firestore {
 
     // 12b. Suppliers
     match /salons/{salonId}/suppliers/{supplierId} {
-      allow read: if canOperateFrontDesk(salonId);
-      allow write: if canManageSalon(salonId);
+      allow read: if (canOperateFrontDesk(salonId) || permOn(salonId, 'area_inventory'));
+      allow write: if (canManageSalon(salonId) || permOn(salonId, 'area_inventory'));
     }
 
     // 12c. Purchase Orders & NF-e Imports
     match /salons/{salonId}/purchaseOrders/{orderId} {
-      allow read: if canOperateFrontDesk(salonId);
-      allow write: if canManageSalon(salonId);
+      allow read: if (canOperateFrontDesk(salonId) || permOn(salonId, 'area_inventory'));
+      allow write: if (canManageSalon(salonId) || permOn(salonId, 'area_inventory'));
     }
 
     // 12d. Stock Movements (Kardex)
     match /salons/{salonId}/stockMovements/{movementId} {
       allow read: if isSalonMember(salonId);
-      allow create: if canOperateFrontDesk(salonId);
-      allow update, delete: if canManageSalon(salonId);
+      allow create: if (canOperateFrontDesk(salonId) || permOn(salonId, 'area_inventory'));
+      allow update, delete: if (canManageSalon(salonId) || permOn(salonId, 'area_inventory'));
     }
 
     // 12e. Physical Stock Inventory Audits
     match /salons/{salonId}/stockInventories/{inventoryId} {
-      allow read: if canOperateFrontDesk(salonId);
-      allow write: if canManageSalon(salonId);
+      allow read: if (canOperateFrontDesk(salonId) || permOn(salonId, 'area_inventory'));
+      allow write: if (canManageSalon(salonId) || permOn(salonId, 'area_inventory'));
     }
 
     // 12f. Staff Stock Requisitions (Solicitações de Saída)
@@ -680,7 +705,7 @@ service cloud.firestore {
         request.resource.data.status == 'pending' &&
         request.resource.data.quantity is number &&
         request.resource.data.quantity > 0;
-      allow update, delete: if canManageSalon(salonId);
+      allow update, delete: if (canManageSalon(salonId) || permOn(salonId, 'area_inventory'));
     }
 
     // 13. Marketing Coupons

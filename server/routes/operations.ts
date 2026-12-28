@@ -32,7 +32,9 @@ interface AuthContext {
 async function authorizeSalonAccess(
   req: Request,
   salonId: string,
-  allowedRoles: Set<string>
+  allowedRoles: Set<string>,
+  /** Permissões que a proprietária pode liberar a mais para quem não tem o papel. */
+  grantKeys: string[] = []
 ): Promise<{ ok: true; ctx: AuthContext } | { ok: false; status: number; error: string }> {
   let decoded: {
     uid?: string;
@@ -120,7 +122,9 @@ async function authorizeSalonAccess(
     return { ok: false, status: 403, error: "Acesso negado para este estabelecimento." };
   }
 
-  if (!allowedRoles.has(userRole)) {
+  const perms = (uData.permissions || {}) as Record<string, unknown>;
+  const grantedExtra = uData.accessBlocked !== true && grantKeys.some((k) => perms[k] === true);
+  if (!allowedRoles.has(userRole) && !grantedExtra) {
     return {
       ok: false,
       status: 403,
@@ -130,7 +134,7 @@ async function authorizeSalonAccess(
 
   return {
     ok: true,
-    ctx: { uid, email, name: displayName, role: userRole },
+    ctx: { uid, email, name: displayName, role: allowedRoles.has(userRole) ? userRole : "manager" },
   };
 }
 
@@ -192,7 +196,7 @@ router.post("/comandas/finalize", adminLimiter, async (req: Request, res: Respon
   }
 
   const input = parsed.data;
-  const auth = await authorizeSalonAccess(req, input.salonId, FRONTDESK_ROLES);
+  const auth = await authorizeSalonAccess(req, input.salonId, FRONTDESK_ROLES, ["comanda_close", "comanda_discount", "comanda_internal"]);
   if ("error" in auth) {
     return res.status(auth.status).json({ error: auth.error });
   }
@@ -482,7 +486,7 @@ router.post("/comandas/reopen", adminLimiter, async (req: Request, res: Response
   }
 
   const { salonId, comandaId } = parsed.data;
-  const auth = await authorizeSalonAccess(req, salonId, MANAGEMENT_ROLES);
+  const auth = await authorizeSalonAccess(req, salonId, MANAGEMENT_ROLES, ["comanda_cancel"]);
   if ("error" in auth) {
     return res.status(auth.status).json({ error: auth.error });
   }
@@ -549,7 +553,7 @@ router.post("/commissions/pay-batch", adminLimiter, async (req: Request, res: Re
   }
 
   const input = parsed.data;
-  const auth = await authorizeSalonAccess(req, input.salonId, MANAGEMENT_ROLES);
+  const auth = await authorizeSalonAccess(req, input.salonId, MANAGEMENT_ROLES, ["area_commissions"]);
   if ("error" in auth) {
     return res.status(auth.status).json({ error: auth.error });
   }

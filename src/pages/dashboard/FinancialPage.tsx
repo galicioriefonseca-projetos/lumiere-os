@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { useAreaRole } from '@/hooks/useMemberPermission';
 import { useAuth } from "../../contexts/AuthContext";
 import { db } from "@/lib/firebase";
 import { OperationType, reportFirestoreListenerError } from "@/lib/firestoreError";
@@ -98,10 +99,13 @@ function getMonthBounds() {
 export default function FinancialPage() {
   const { userData, currentUser } = useAuth();
   const salonId = userData?.salonId || "";
+  // Quem recebeu esta área liberada a mais trabalha nela como gerente
+  const areaRole = useAreaRole('area_financial');
   const isOwnerOrManager =
-    userData?.role === "owner" ||
-    userData?.role === "manager" ||
-    userData?.role === "platform_admin";
+    areaRole === "owner" ||
+    areaRole === "admin" ||
+    areaRole === "manager" ||
+    areaRole === "platform_admin";
 
   const [activeTab, setActiveTab] = useState<FinancialTab>("overview");
   const [transactions, setTransactions] = useState<FinancialTransaction[]>([]);

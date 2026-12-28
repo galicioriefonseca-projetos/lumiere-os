@@ -2,8 +2,9 @@
  * Permissões por pessoa da equipe.
  *
  * Regra: cada papel (gerente, recepção, atendente, profissional) começa com o que já podia fazer.
- * A proprietária pode TIRAR qualquer uma dessas permissões de qualquer pessoa, inclusive da gerente.
- * Para dar mais poder do que o papel tem, muda-se o papel (ex.: recepção → gerente).
+ * A proprietária tem poder total sobre isso: pode TIRAR qualquer permissão (false) e também
+ * LIBERAR a mais qualquer uma que o papel não tem (true), para qualquer pessoa da equipe.
+ * O mapa guarda só as diferenças em relação ao papel.
  * A proprietária e o admin da plataforma sempre podem tudo.
  *
  * As chaves usam "_" porque também são lidas pelas regras do Firestore (users/{uid}.permissions).
@@ -115,19 +116,73 @@ export interface PermissionSubject {
 
 export function hasMemberPermission(subject: PermissionSubject, key: MemberPermissionKey): boolean {
   if (subject.isOwner || subject.role === 'owner' || subject.role === 'admin' || subject.role === 'platform_admin') return true;
-  if (!roleAllows(subject.role, key)) return false;
-  return subject.permissions?.[key] !== false;
+  const value = subject.permissions?.[key];
+  if (value === true) return true; // liberada a mais pela proprietária
+  if (value === false) return false; // tirada pela proprietária
+  return roleAllows(subject.role, key);
 }
 
-/** Limpa o que veio do formulário: só chaves conhecidas, e só guarda o que foi tirado (false). */
-export function sanitizeMemberPermissions(input: unknown): MemberPermissions {
+/** A proprietária liberou esta permissão a mais (além do papel). */
+export function isGrantedExtra(subject: PermissionSubject, key: MemberPermissionKey): boolean {
+  return subject.permissions?.[key] === true && !roleAllows(subject.role, key);
+}
+
+/**
+ * Limpa o que veio do formulário: só chaves conhecidas e só o que difere do papel
+ * (false = tirada do papel; true = liberada a mais).
+ */
+export function sanitizeMemberPermissions(input: unknown, role?: string): MemberPermissions {
   const out: MemberPermissions = {};
   if (!input || typeof input !== 'object') return out;
   for (const key of MEMBER_PERMISSION_KEYS) {
     const value = (input as Record<string, unknown>)[key];
-    if (value === false) out[key] = false;
+    const byRole = roleAllows(role, key);
+    if (value === false && byRole) out[key] = false;
+    else if (value === true && !byRole) out[key] = true;
   }
   return out;
+}
+
+/**
+ * Telas que abrem quando a proprietária libera a mais alguma destas permissões
+ * (mesmo que o papel da pessoa não abra a tela).
+ */
+export const GRANT_ROUTES: Record<string, MemberPermissionKey[]> = {
+  // As comandas ficam dentro da agenda
+  '/dashboard/agendamentos': ['agenda_create', 'agenda_edit', 'agenda_block', 'agenda_delete', 'comanda_discount', 'comanda_close', 'comanda_cancel', 'comanda_internal'],
+  '/dashboard/clientes': ['clients_edit', 'clients_delete'],
+  '/dashboard/crm': ['area_crm'],
+  '/dashboard/checklist': ['area_checklist'],
+  '/dashboard/financeiro': ['area_financial'],
+  '/dashboard/relatorios': ['area_reports'],
+  '/dashboard/estoque': ['area_inventory'],
+  '/dashboard/servicos': ['area_services'],
+  '/dashboard/categorias': ['area_services'],
+  '/dashboard/precificacao': ['area_services'],
+  '/dashboard/comissoes': ['area_commissions'],
+  '/dashboard/metas': ['area_goals'],
+  '/dashboard/equipe': ['area_team'],
+};
+
+/** A pessoa ganhou acesso a esta tela por uma permissão liberada a mais. */
+export function routeGrantedExtra(subject: PermissionSubject, route: string): boolean {
+  const keys = GRANT_ROUTES[route.split('?')[0].replace(/\/$/, '')];
+  return !!keys && keys.some((k) => subject.permissions?.[k] === true);
+}
+
+/**
+ * Papel efetivo dentro de uma área: quem recebeu a área liberada a mais trabalha nela
+ * como gerente (só nela). Fora disso, vale o papel real.
+ */
+export function effectiveRoleFor(
+  subject: PermissionSubject,
+  keys: MemberPermissionKey | MemberPermissionKey[],
+  elevated: 'manager' | 'receptionist' = 'manager'
+): string | undefined {
+  const list = Array.isArray(keys) ? keys : [keys];
+  if (subject.isOwner || ['owner', 'admin', 'platform_admin', 'manager'].includes(String(subject.role))) return subject.role;
+  if (elevated === 'receptionist' && ['receptionist', 'attendant'].includes(String(subject.role))) return subject.role;
+  return list.some((k) => subject.permissions?.[k] === true) ? elevated : subject.role;
 }
 
 /** Área do sistema exigida por cada rota do painel. */

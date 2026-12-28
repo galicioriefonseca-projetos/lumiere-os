@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useAreaRole } from '@/hooks/useMemberPermission';
 import { Link } from 'react-router-dom';
 import {
   BarChart3,
@@ -54,7 +55,7 @@ interface ProfDoc {
 export default function CrmHubPage() {
   const { salonData, currentUser, userData } = useAuth();
   const salonId = salonData?.id || '';
-  const userRole = userData?.role || '';
+  const userRole = useAreaRole('area_crm') || '';
   const hasCrmAccess = ['owner', 'admin', 'manager', 'receptionist', 'attendant', 'platform_admin'].includes(
     userRole
   );
