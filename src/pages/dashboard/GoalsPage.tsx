@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { useAreaRole } from '@/hooks/useMemberPermission';
 import { useAuth } from "../../contexts/AuthContext";
 import { db } from "@/lib/firebase";
 import { logAuditEvent } from "../../lib/audit";
@@ -53,6 +54,7 @@ import { Progress } from "@/components/ui/progress";
 
 export default function GoalsPage() {
   const { salonData, userData, currentUser } = useAuth();
+  const areaRole = useAreaRole('area_goals');
 
   // Tabs state
   const [activeTab, setActiveTab] = useState<"salon" | "professionals">("salon");
@@ -699,7 +701,7 @@ export default function GoalsPage() {
   }, [rankedProfGoals, rankingFilter]);
 
   // Check authorization after all hooks
-  if (userData && !canManageGoals(userData.role)) {
+  if (userData && !canManageGoals(areaRole as any)) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center p-4 font-sans">
         <div className="max-w-md w-full bg-card border border-border p-8 rounded-2xl shadow-2xl backdrop-blur-xl text-center">

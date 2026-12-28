@@ -37,8 +37,11 @@ router.post("/access", adminLimiter, async (req: Request, res: Response) => {
     const caller = callerSnap.data() || {};
     const isMaster = await resolvePlatformAdmin(decoded, adminDb);
     const callerIsOwner = salon.ownerId === callerUid;
+    const callerGrantedTeam =
+      caller.salonId === salonId && caller.accessBlocked !== true && (caller.permissions || {}).area_team === true;
     const callerManages =
       callerIsOwner ||
+      callerGrantedTeam ||
       (caller.salonId === salonId &&
         MANAGERS.has(String(caller.role || "")) &&
         caller.accessBlocked !== true &&
@@ -50,7 +53,7 @@ router.post("/access", adminLimiter, async (req: Request, res: Response) => {
     if (target.salonId !== salonId) return res.status(403).json({ error: "Essa conta não pertence a este salão." });
     if (userId === callerUid) return res.status(400).json({ error: "Você não pode bloquear o seu próprio acesso." });
     if (userId === salon.ownerId || target.role === "owner") return res.status(400).json({ error: "O acesso da proprietária não pode ser bloqueado." });
-    if (!isMaster && !callerIsOwner && target.role === "manager" && caller.role === "manager") {
+    if (!isMaster && !callerIsOwner && target.role === "manager") {
       return res.status(403).json({ error: "Só a proprietária pode bloquear outra gerente." });
     }
 
@@ -92,7 +95,8 @@ const permissionsSchema = z.object({
 
 /**
  * Só a proprietária (ou o admin da plataforma) define o que cada pessoa pode fazer,
- * inclusive a gerente. Grava em users/{uid}.permissions apenas o que foi tirado (false).
+ * inclusive a gerente. Grava em users/{uid}.permissions só as diferenças do papel:
+ * false = tirada, true = liberada a mais.
  */
 router.post("/permissions", adminLimiter, async (req: Request, res: Response) => {
   const parsed = permissionsSchema.safeParse(req.body);
@@ -122,7 +126,7 @@ router.post("/permissions", adminLimiter, async (req: Request, res: Response) =>
       return res.status(400).json({ error: "A proprietária sempre tem acesso total." });
     }
 
-    const permissions = sanitizeMemberPermissions(parsed.data.permissions);
+    const permissions = sanitizeMemberPermissions(parsed.data.permissions, String(target.role || ""));
     const now = Date.now();
     const byName = String(caller.fullName || caller.name || decoded.email?.split("@")[0] || "Proprietária").slice(0, 80);
     // Substitui o mapa inteiro (sem merge), para que liberar de novo apague a restrição.
@@ -134,6 +138,7 @@ router.post("/permissions", adminLimiter, async (req: Request, res: Response) =>
     });
 
     const removed = MEMBER_PERMISSIONS.filter((p) => permissions[p.key] === false).map((p) => p.label);
+    const granted = MEMBER_PERMISSIONS.filter((p) => permissions[p.key] === true).map((p) => p.label);
     const targetName = String(target.fullName || target.name || target.email || "membro da equipe");
     const logRef = adminDb.collection(`salons/${salonId}/auditLogs`).doc();
     await logRef
@@ -147,9 +152,12 @@ router.post("/permissions", adminLimiter, async (req: Request, res: Response) =>
         action: "update",
         targetEntity: "user",
         targetId: userId,
-        description: removed.length
-          ? `${byName} ajustou as permissões de ${targetName} (${ROLE_LABEL[String(target.role)] || target.role}): sem ${removed.join(", ")}.`
-          : `${byName} liberou todas as permissões do papel para ${targetName}.`,
+        description:
+          removed.length || granted.length
+            ? `${byName} ajustou as permissões de ${targetName} (${ROLE_LABEL[String(target.role)] || target.role}):` +
+              (granted.length ? ` liberou a mais ${granted.join(", ")}.` : "") +
+              (removed.length ? ` tirou ${removed.join(", ")}.` : "")
+            : `${byName} deixou ${targetName} com as permissões padrão do papel.`,
         details: { permissions },
         createdAt: now,
       })
@@ -162,6 +170,88 @@ router.post("/permissions", adminLimiter, async (req: Request, res: Response) =>
     const status = /token|auth/i.test(message) ? 401 : 500;
     console.error("[team/permissions]", salonId, err);
     return res.status(status).json({ error: status === 401 ? "Sessão expirada. Entre de novo." : "Não foi possível salvar as permissões." });
+  }
+});
+
+const removeSchema = z.object({
+  salonId: z.string().regex(SAFE_ID),
+  userId: z.string().regex(SAFE_ID),
+});
+
+/**
+ * Tira uma conta da equipe do salão (ex.: conta de teste ou pessoa que saiu).
+ * Não apaga o login nem o histórico: só desliga a conta deste salão.
+ * Só a proprietária (ou o admin da plataforma).
+ */
+router.post("/remove", adminLimiter, async (req: Request, res: Response) => {
+  const parsed = removeSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "Pedido inválido." });
+  const { salonId, userId } = parsed.data;
+  try {
+    const decoded = (await verifyIdToken(req)) as { uid?: string; email?: string };
+    const callerUid = String(decoded.uid || "");
+    const adminDb = getAdminDb();
+    const [salonSnap, callerSnap, targetSnap] = await Promise.all([
+      adminDb.doc(`salons/${salonId}`).get(),
+      adminDb.doc(`users/${callerUid}`).get(),
+      adminDb.doc(`users/${userId}`).get(),
+    ]);
+    const salon = salonSnap.data() || {};
+    const caller = callerSnap.data() || {};
+    const isMaster = await resolvePlatformAdmin(decoded, adminDb);
+    const callerIsOwner =
+      salon.ownerId === callerUid || (caller.salonId === salonId && (caller.role === "owner" || caller.role === "admin"));
+    if (!isMaster && !callerIsOwner) return res.status(403).json({ error: "Só a proprietária pode tirar alguém da equipe." });
+    if (!targetSnap.exists) return res.status(404).json({ error: "Conta não encontrada." });
+    const target = targetSnap.data() || {};
+    if (target.salonId !== salonId) return res.status(403).json({ error: "Essa conta não pertence a este salão." });
+    if (userId === callerUid || userId === salon.ownerId || target.role === "owner" || target.role === "admin") {
+      return res.status(400).json({ error: "A conta da proprietária não pode ser tirada da equipe." });
+    }
+
+    const now = Date.now();
+    const byName = String(caller.fullName || caller.name || decoded.email?.split("@")[0] || "Proprietária").slice(0, 80);
+    const { FieldValue } = await import("firebase-admin/firestore");
+    await adminDb.doc(`users/${userId}`).update({
+      salonId: FieldValue.delete(),
+      role: FieldValue.delete(),
+      permissions: FieldValue.delete(),
+      removedFromSalonId: salonId,
+      removedFromSalonAt: now,
+      removedFromSalonByName: byName,
+      updatedAt: now,
+    });
+    // Desativa (não apaga) o cadastro de profissional ligado, para a agenda e o histórico continuarem
+    const profs = await adminDb.collection(`salons/${salonId}/professionals`).where("userId", "==", userId).get().catch(() => null);
+    const direct = await adminDb.doc(`salons/${salonId}/professionals/${userId}`).get().catch(() => null);
+    const refs = [...(profs?.docs.map((d) => d.ref) || []), ...(direct?.exists ? [direct.ref] : [])];
+    await Promise.all(refs.map((ref) => ref.set({ isActive: false, status: "inactive", userId: null, updatedAt: now }, { merge: true }).catch(() => null)));
+    await getAdminAuth().revokeRefreshTokens(userId).catch(() => null);
+
+    const targetName = String(target.fullName || target.name || target.email || "membro da equipe");
+    const logRef = adminDb.collection(`salons/${salonId}/auditLogs`).doc();
+    await logRef
+      .set({
+        id: logRef.id,
+        salonId,
+        userId: callerUid,
+        userName: byName,
+        userEmail: String(decoded.email || ""),
+        userRole: isMaster ? "platform_admin" : "owner",
+        action: "delete",
+        targetEntity: "user",
+        targetId: userId,
+        description: `${byName} tirou ${targetName} (${String(target.email || "")}) da equipe.`,
+        createdAt: now,
+      })
+      .catch(() => null);
+    return res.json({ ok: true });
+  } catch (err: unknown) {
+    if (isFirebaseAdminCredentialError(err)) return res.status(503).json({ error: "Serviço administrativo indisponível." });
+    const message = err instanceof Error ? err.message : "";
+    const status = /token|auth/i.test(message) ? 401 : 500;
+    console.error("[team/remove]", salonId, err);
+    return res.status(status).json({ error: status === 401 ? "Sessão expirada. Entre de novo." : "Não foi possível tirar da equipe." });
   }
 });
 

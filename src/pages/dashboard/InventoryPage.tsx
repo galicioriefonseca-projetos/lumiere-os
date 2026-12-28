@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useAreaRole } from '@/hooks/useMemberPermission';
 import { useAuth } from '@/contexts/AuthContext';
 import { canManageSalonOperations } from '@/lib/permissions';
 import {
@@ -54,7 +55,8 @@ export default function InventoryPage() {
   const salonId = userData?.salonId || '';
   const operatorName = userData?.fullName || currentUser?.email || 'Gestor';
   const currentUserId = currentUser?.uid || 'system';
-  const canManage = canManageSalonOperations(userData?.role);
+  const areaRole = useAreaRole('area_inventory');
+  const canManage = canManageSalonOperations(areaRole);
 
   const [activeTab, setActiveTab] = useState<InventoryTabId>('products');
   const [loading, setLoading] = useState(true);

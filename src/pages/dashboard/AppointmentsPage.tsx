@@ -1,4 +1,5 @@
 import { useMemberPermission, NO_PERMISSION_MESSAGE } from '@/hooks/useMemberPermission';
+import { useAreaRole } from '@/hooks/useMemberPermission';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { db } from '@/lib/firebase';
@@ -76,7 +77,8 @@ export default function AppointmentsPage() {
     isFreelancer,
     uiPreferences
   } = useLexicon();
-  const userRole = userData?.role || 'professional';
+  // Profissional com agenda ou comandas liberadas a mais usa a agenda como a recepção
+  const userRole = useAreaRole(['agenda_create', 'agenda_edit', 'agenda_block', 'agenda_delete', 'comanda_discount', 'comanda_close', 'comanda_cancel', 'comanda_internal'], 'receptionist') || 'professional';
   // Quem está usando o sistema agora: vai junto em cada agendamento criado, confirmado ou cancelado
   const auditActor = actorFrom(userData, currentUser?.uid);
   const can = useMemberPermission();

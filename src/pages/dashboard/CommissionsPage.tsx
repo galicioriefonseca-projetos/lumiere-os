@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { useAreaRole } from '@/hooks/useMemberPermission';
 import { useAuth } from "../../contexts/AuthContext";
 import { db } from "@/lib/firebase";
 import { OperationType, reportFirestoreListenerError } from "@/lib/firestoreError";
@@ -138,10 +139,13 @@ export default function CommissionsPage() {
   const [launchMode, setLaunchMode] = useState<"set" | "add">("set");
   const [launchMonth, setLaunchMonth] = useState(initialMonth);
 
+  // Quem recebeu esta área liberada a mais trabalha nela como gerente
+  const areaRole = useAreaRole('area_commissions');
   const isOwnerOrManager =
-    userData?.role === "owner" ||
-    userData?.role === "manager" ||
-    userData?.role === "platform_admin";
+    areaRole === "owner" ||
+    areaRole === "admin" ||
+    areaRole === "manager" ||
+    areaRole === "platform_admin";
 
   const handleMonthSelect = (ym: string) => {
     setSelectedMonth(ym);
@@ -164,7 +168,7 @@ export default function CommissionsPage() {
     }
     setLoading(true);
     const unsubs: (() => void)[] = [];
-    const role = userData?.role || "";
+    const role = areaRole || "";
     const targetUserId = userData?.id || currentUser.uid;
     const canListAllGoals = Boolean(
       isPlatformAdmin || ["owner", "admin", "manager", "platform_admin"].includes(role)
@@ -294,7 +298,7 @@ export default function CommissionsPage() {
     );
 
     return () => unsubs.forEach((u) => u());
-  }, [salonId, currentUser?.uid, userData?.role, userData?.id, isPlatformAdmin]);
+  }, [salonId, currentUser?.uid, areaRole, userData?.id, isPlatformAdmin]);
 
   const availableMonths = useMemo(() => {
     const months = [];

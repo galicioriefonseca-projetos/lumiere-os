@@ -67,7 +67,8 @@ async function authorizeSalon(req: Request, salonId: string) {
   const uData = userSnap.data();
   if (
     uData?.salonId === salonId &&
-    FRONT_DESK_ROLES.has(String(uData?.role || "").toLowerCase())
+    uData?.accessBlocked !== true &&
+    (FRONT_DESK_ROLES.has(String(uData?.role || "").toLowerCase()) || (uData?.permissions || {}).area_crm === true)
   ) {
     return { adminDb, uid: decoded.uid, role: String(uData.role), salonData: salonSnap.data() };
   }

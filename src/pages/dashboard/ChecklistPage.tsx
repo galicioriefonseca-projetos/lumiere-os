@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { useAreaRole } from '@/hooks/useMemberPermission';
 import { useAuth } from "../../contexts/AuthContext";
 import { db } from "@/lib/firebase";
 import { logAuditEvent } from "../../lib/audit";
@@ -102,6 +103,7 @@ const absenceClassification = (period?: string) =>
 
 export default function ChecklistPage() {
   const { salonData, userData, currentUser } = useAuth();
+  const areaRole = useAreaRole('area_checklist');
 
   // Garante que o dia permaneça ativo até as 00:00 (fuso local) sem virar prematuramente
   const todayStr = getLocalDateString(new Date());
@@ -235,7 +237,7 @@ export default function ChecklistPage() {
   const [mobileStep, setMobileStep] = useState<"list" | "evaluation" | "completed">("list");
   const [incompleteValidationCategories, setIncompleteValidationCategories] = useState<string[]>([]);
 
-  if (userData && !canAccessOperationalChecklist(userData.role)) {
+  if (userData && !canAccessOperationalChecklist(areaRole as any)) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center p-4 font-sans">
         <div className="max-w-md w-full bg-card border border-border p-8 rounded-2xl shadow-2xl backdrop-blur-xl text-center">
@@ -1450,7 +1452,7 @@ export default function ChecklistPage() {
       <div className="space-y-6">
         
         {/* A) Avaliação Diária Lumière */}
-        {canEvaluateTeam(userData?.role) && (
+        {canEvaluateTeam(areaRole as any) && (
           <div className="border border-[#D4AF37]/15 bg-zinc-950/60 rounded-2xl overflow-hidden shadow-xl hover:border-[#D4AF37]/30 transition-all">
             {/* Clickable Header */}
             <div 
@@ -2497,7 +2499,7 @@ export default function ChecklistPage() {
         )}
 
         {/* B) Relatórios de Avaliação */}
-        {canEvaluateTeam(userData?.role) && (
+        {canEvaluateTeam(areaRole as any) && (
           <div className="border border-white/5 bg-zinc-950/60 rounded-2xl overflow-hidden shadow-xl hover:border-white/10 transition-all font-sans">
             {/* Header */}
             <div 

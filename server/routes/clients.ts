@@ -100,7 +100,8 @@ router.post("/bulk-delete", async (req, res) => {
         const uData = userSnap.data() || {};
         if (
           uData.salonId === salonId &&
-          ALLOWED_ROLES.has(String(uData.role || "").trim())
+          uData.accessBlocked !== true &&
+          (ALLOWED_ROLES.has(String(uData.role || "").trim()) || (uData.permissions || {}).clients_delete === true)
         ) {
           authorized = true;
         }

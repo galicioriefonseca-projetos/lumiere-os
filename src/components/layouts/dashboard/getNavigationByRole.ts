@@ -23,7 +23,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { detectBusinessSegment, SEGMENTS } from '../../../config/segments';
-import { hasMemberPermission, ROUTE_PERMISSION } from '../../../lib/memberPermissions';
+import { hasMemberPermission, routeGrantedExtra, ROUTE_PERMISSION } from '../../../lib/memberPermissions';
 
 export interface NavigationItem {
   name: string;
@@ -242,13 +242,27 @@ export const getNavigationByRole = (role: string | undefined, salonData?: any, u
   const nav = buildNavigationByRole(role, salonData, userEmail, userData);
   const isOwner = !!salonData?.ownerId && !!userData?.id && salonData.ownerId === userData.id;
   const subject = { role, permissions: userData?.permissions, isOwner };
-  return nav
+  const clean = (href: string) => href.split('?')[0].replace(/\/$/, '');
+  const filtered = nav
     .map((cat) => ({
       ...cat,
       items: cat.items.filter((item) => {
-        const key = ROUTE_PERMISSION[item.href.split('?')[0].replace(/\/$/, '')];
+        const key = ROUTE_PERMISSION[clean(item.href)];
         return !key || hasMemberPermission(subject, key);
       }),
     }))
     .filter((cat) => cat.items.length > 0);
+
+  // Telas que a proprietária liberou a mais e que o menu do papel não tem
+  if (isOwner || !userData?.permissions || ['owner', 'admin', 'platform_admin', 'manager', 'client'].includes(String(role))) return filtered;
+  const present = new Set(filtered.flatMap((c) => c.items.map((i) => clean(i.href))));
+  const extra = buildNavigationByRole('manager', salonData, userEmail, userData)
+    .flatMap((c) => c.items)
+    .filter((item) => {
+      const href = clean(item.href);
+      if (present.has(href) || !routeGrantedExtra(subject, href)) return false;
+      present.add(href);
+      return true;
+    });
+  return extra.length ? [...filtered, { category: 'Liberado pela proprietária', items: extra }] : filtered;
 };

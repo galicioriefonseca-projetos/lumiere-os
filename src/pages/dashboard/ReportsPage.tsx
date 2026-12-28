@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useAreaRole } from '@/hooks/useMemberPermission';
 import { collection, onSnapshot, query } from 'firebase/firestore';
 import { BarChart3, Flame, LayoutDashboard, Star } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
@@ -119,10 +120,11 @@ export default function ReportsPage() {
     rows: [],
   });
 
+  const areaRole = useAreaRole('area_reports');
   const canManageSalon = useMemo(() => {
-    const role = userData?.role;
-    return role === 'owner' || role === 'manager' || role === 'platform_admin';
-  }, [userData?.role]);
+    const role = areaRole;
+    return role === 'owner' || role === 'admin' || role === 'manager' || role === 'platform_admin';
+  }, [areaRole]);
 
   useEffect(() => {
     if (!salonData?.id || !currentUser?.uid) {

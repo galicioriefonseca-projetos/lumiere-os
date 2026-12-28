@@ -572,6 +572,36 @@ describe('LumièreOS Firestore Rules Tests', () => {
     await expect(updateDoc(doc(db, 'users', receptionistUid), { permissions: {} })).rejects.toThrow();
   });
 
+  it('respeita o que a proprietária liberou a mais para uma profissional', async () => {
+    const proUid = 'pro_liberada';
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, 'salons', salonId), { ownerId: 'owner_x', name: 'Salão' });
+      await setDoc(doc(db, 'users', proUid), {
+        fullName: 'Jonas', email: 'jonas@salao.com', role: 'professional', salonId,
+        permissions: { agenda_create: true, area_financial: true },
+      });
+      await setDoc(doc(db, 'salons', salonId, 'appointments', 'a2'), { status: 'scheduled', date: '2026-12-20', time: '10:00' });
+    });
+    const db = testEnv.authenticatedContext(proUid).firestore();
+    // Liberado: criar agendamento e usar o financeiro
+    await expect(setDoc(doc(db, 'salons', salonId, 'appointments', 'novo'), { status: 'scheduled', date: '2026-12-21', time: '09:00' })).resolves.toBeUndefined();
+    await expect(setDoc(doc(db, 'salons', salonId, 'financialTransactions', 't1'), { amount: 10 })).resolves.toBeUndefined();
+    // Não liberado: remarcar (precisa de "editar") e mexer no estoque
+    await expect(updateDoc(doc(db, 'salons', salonId, 'appointments', 'a2'), { time: '11:00' })).rejects.toThrow();
+    await expect(setDoc(doc(db, 'salons', salonId, 'suppliers', 's1'), { name: 'X' })).rejects.toThrow();
+  });
+
+  it('impede que a pessoa libere permissões para si mesma', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), 'users', receptionistUid), {
+        fullName: 'Amanda', email: 'amanda@salao.com', role: 'receptionist', salonId,
+      });
+    });
+    const db = testEnv.authenticatedContext(receptionistUid, { email: 'amanda@salao.com' }).firestore();
+    await expect(updateDoc(doc(db, 'users', receptionistUid), { permissions: { area_financial: true } })).rejects.toThrow();
+  });
+
   it('impede leitura pública de appointments e salão', async () => {
     await testEnv.withSecurityRulesDisabled(async (context) => {
       const db = context.firestore();

@@ -3,7 +3,7 @@ import { auth } from '@/lib/firebase';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from 'sonner';
-import { Loader2, Lock, LockOpen, ShieldCheck, SlidersHorizontal } from 'lucide-react';
+import { Loader2, Lock, LockOpen, ShieldCheck, SlidersHorizontal, UserMinus } from 'lucide-react';
 import type { User } from '../../types';
 import {
   MEMBER_PERMISSIONS,
@@ -18,8 +18,10 @@ interface TeamAccessPanelProps {
   ownerId?: string;
   currentUserId?: string;
   users: User[];
-  /** Proprietária ou admin da plataforma: define permissões. */
+  /** Proprietária ou admin da plataforma: define permissões e tira contas da equipe. */
   canEditPermissions: boolean;
+  /** Avisa que a conta saiu da equipe (some da lista). */
+  onUserRemoved?: (userId: string) => void;
   /** Quem pode bloquear o login (dona e gerente). */
   canBlock: boolean;
   onUserChanged: (userId: string, patch: Partial<User>) => void;
@@ -53,6 +55,7 @@ export function TeamAccessPanel({
   canEditPermissions,
   canBlock,
   onUserChanged,
+  onUserRemoved,
   professionalsCanContactClients = false,
 }: TeamAccessPanelProps) {
   const [contactPolicy, setContactPolicy] = useState(professionalsCanContactClients);
@@ -93,6 +96,11 @@ export function TeamAccessPanel({
 
   const restrictedCount = (u: User) =>
     MEMBER_PERMISSIONS.filter((p) => roleAllows(u.role, p.key) && u.permissions?.[p.key] === false).length;
+  const grantedCount = (u: User) =>
+    MEMBER_PERMISSIONS.filter((p) => !roleAllows(u.role, p.key) && u.permissions?.[p.key] === true).length;
+
+  // Ligada = a pessoa pode. O mapa guarda só o que difere do papel.
+  const isOn = (key: MemberPermissionKey) => (draft[key] === undefined ? roleAllows(editing?.role, key) : draft[key] === true);
 
   const openEditor = (u: User) => {
     setEditing(u);
@@ -102,10 +110,43 @@ export function TeamAccessPanel({
   const toggle = (key: MemberPermissionKey) => {
     setDraft((prev) => {
       const next = { ...prev };
-      if (next[key] === false) delete next[key];
-      else next[key] = false;
+      const byRole = roleAllows(editing?.role, key);
+      const current = prev[key] === undefined ? byRole : prev[key] === true;
+      const wanted = !current;
+      if (wanted === byRole) delete next[key];
+      else next[key] = wanted;
       return next;
     });
+  };
+
+  const setAll = (value: boolean) => {
+    if (!editing) return;
+    const next: MemberPermissions = {};
+    MEMBER_PERMISSIONS.forEach((p) => {
+      if (value !== roleAllows(editing.role, p.key)) next[p.key] = value;
+    });
+    setDraft(next);
+  };
+
+  const removeFromTeam = async (u: User) => {
+    const name = u.fullName || u.email;
+    if (
+      !window.confirm(
+        `Tirar ${name} da equipe?\n\nA conta deixa de fazer parte deste salão e sai da lista. O histórico (agenda, comandas e comissões) continua guardado. Dá para chamar de novo pelo convite.`
+      )
+    ) {
+      return;
+    }
+    setBusyId(u.id);
+    try {
+      await postTeam('remove', { salonId, userId: u.id });
+      onUserRemoved?.(u.id);
+      toast.success(`${name} saiu da equipe.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Não foi possível tirar da equipe.');
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const save = async () => {
@@ -156,7 +197,7 @@ export function TeamAccessPanel({
           </h2>
           <p className="text-xs text-[#6B6B6B]">
             {canEditPermissions
-              ? 'Você define o que cada pessoa pode fazer no sistema, inclusive a gerente.'
+              ? 'Você tem o controle total: libera ou tira qualquer permissão de qualquer pessoa, inclusive da gerente.'
               : 'Só a proprietária muda as permissões.'}
           </p>
         </div>
@@ -183,15 +224,21 @@ export function TeamAccessPanel({
       <div className="divide-y divide-[#E5E2DC] border border-[#E5E2DC] rounded-xl">
         {members.map((u) => {
           const restricted = restrictedCount(u);
+          const granted = grantedCount(u);
           return (
             <div key={u.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3">
               <div className="min-w-0">
                 <div className="text-sm font-semibold text-[#171717] truncate">{u.fullName || u.email}</div>
                 <div className="text-[11px] text-[#6B6B6B] flex flex-wrap items-center gap-1.5">
                   <span>{ROLE_LABEL[u.role] || u.role}</span>
+                  {granted > 0 && (
+                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800">
+                      {granted} liberada(s) a mais
+                    </span>
+                  )}
                   {restricted > 0 && (
                     <span className="rounded-full bg-amber-50 px-2 py-0.5 font-semibold text-amber-800">
-                      {restricted} permissão(ões) tirada(s)
+                      {restricted} tirada(s)
                     </span>
                   )}
                   {u.accessBlocked && (
@@ -210,6 +257,19 @@ export function TeamAccessPanel({
                     className="h-8 px-3 text-xs border-[#E5E2DC] rounded-lg"
                   >
                     <SlidersHorizontal className="w-3.5 h-3.5 mr-1.5" /> Permissões
+                  </Button>
+                )}
+                {canEditPermissions && u.id !== currentUserId && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={busyId === u.id}
+                    onClick={() => removeFromTeam(u)}
+                    className="h-8 px-2.5 text-xs rounded-lg text-[#6B6B6B] hover:bg-red-50 hover:text-red-700"
+                    title="Tirar da equipe"
+                    aria-label={`Tirar ${u.fullName || u.email} da equipe`}
+                  >
+                    <UserMinus className="w-3.5 h-3.5" />
                   </Button>
                 )}
                 {canBlock && u.id !== currentUserId && (
@@ -243,36 +303,52 @@ export function TeamAccessPanel({
               Permissões de {editing?.fullName || editing?.email}
             </DialogTitle>
             <DialogDescription className="text-xs text-[#6B6B6B]">
-              Papel: {editing ? ROLE_LABEL[editing.role] || editing.role : ''}. Desligue o que esta pessoa não deve fazer.
-              Itens apagados não fazem parte deste papel. Para dar mais poder, mude o papel dela.
+              Papel: {editing ? ROLE_LABEL[editing.role] || editing.role : ''}. Você escolhe tudo: ligue o que quer liberar e desligue o
+              que não quer. O que vem com o papel aparece como "padrão do papel"; o que você liberar a mais fica marcado em verde.
             </DialogDescription>
           </DialogHeader>
 
           {editing && (
             <div className="space-y-4 text-xs">
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="outline" onClick={() => setDraft({})} className="h-8 text-[11px] border-[#E5E2DC]">
+                  Voltar ao padrão do papel
+                </Button>
+                <Button type="button" variant="outline" onClick={() => setAll(true)} className="h-8 text-[11px] border-[#E5E2DC]">
+                  Liberar tudo
+                </Button>
+                <Button type="button" variant="outline" onClick={() => setAll(false)} className="h-8 text-[11px] border-[#E5E2DC]">
+                  Tirar tudo
+                </Button>
+              </div>
               {GROUPS.map((group) => (
                 <div key={group} className="space-y-1.5">
                   <div className="font-semibold text-[#8A6D36] uppercase tracking-wide text-[10px]">{group}</div>
                   {MEMBER_PERMISSIONS.filter((p) => p.group === group).map((p) => {
-                    const available = roleAllows(editing.role, p.key);
-                    const on = available && draft[p.key] !== false;
+                    const byRole = roleAllows(editing.role, p.key);
+                    const on = isOn(p.key);
+                    const extra = on && !byRole;
+                    const removed = !on && byRole;
                     return (
                       <label
                         key={p.key}
-                        className={`flex items-start justify-between gap-3 rounded-lg border px-3 py-2 ${
-                          available ? 'border-[#E5E2DC] cursor-pointer hover:bg-[#FAF9F7]' : 'border-dashed border-[#E5E2DC] opacity-50'
+                        className={`flex items-start justify-between gap-3 rounded-lg border px-3 py-2 cursor-pointer hover:bg-[#FAF9F7] ${
+                          extra ? 'border-emerald-300 bg-emerald-50/60' : removed ? 'border-amber-300 bg-amber-50/50' : 'border-[#E5E2DC]'
                         }`}
                       >
                         <span>
                           <span className="font-medium text-[#171717] block">{p.label}</span>
-                          {p.hint && <span className="text-[11px] text-[#6B6B6B]">{p.hint}</span>}
-                          {!available && <span className="text-[11px] text-[#6B6B6B]">Não faz parte deste papel.</span>}
+                          {p.hint && <span className="text-[11px] text-[#6B6B6B] block">{p.hint}</span>}
+                          <span
+                            className={`text-[10px] font-semibold ${extra ? 'text-emerald-700' : removed ? 'text-amber-700' : 'text-[#9E9889]'}`}
+                          >
+                            {extra ? 'Liberado a mais por você' : removed ? 'Tirado por você' : byRole ? 'Padrão do papel' : 'Não vem com o papel'}
+                          </span>
                         </span>
                         <input
                           type="checkbox"
                           className="mt-1 h-4 w-4 accent-[#8A6D36]"
                           checked={on}
-                          disabled={!available}
                           onChange={() => toggle(p.key)}
                         />
                       </label>

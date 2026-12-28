@@ -1,4 +1,5 @@
 import { useMemberPermission, NO_PERMISSION_MESSAGE } from '@/hooks/useMemberPermission';
+import { useAreaRole } from '@/hooks/useMemberPermission';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
@@ -78,9 +79,10 @@ const CRM_STAGES = [
 export default function ClientsPage() {
   const { salonData, currentUser, userData } = useAuth();
   const lex = useLumiLexicon();
-  const userRole = userData?.role || 'professional';
+  // Profissional com clientes liberadas a mais usa a tela como a recepção
+  const userRole = useAreaRole(['clients_edit', 'clients_delete'], 'receptionist') || 'professional';
   const can = useMemberPermission();
-  const canBulkDelete = ['owner', 'admin', 'manager', 'platform_admin'].includes(userRole) && can('clients_delete');
+  const canBulkDelete = can('clients_delete');
   const canConfigureSchemas = ['owner', 'admin', 'manager', 'platform_admin'].includes(userRole);
   const canManageNotices = ['owner', 'admin', 'manager', 'receptionist', 'attendant', 'platform_admin'].includes(userRole);
 
